@@ -1163,7 +1163,7 @@ function applyTestUi(round, thrPct) {
   if (CC.renderTestGuide) CC.renderTestGuide($('#b-guide'), testId, { device: rhythm ? 'phone' : 'laptop' });
   $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : rhythm ? 'Testul cu ritm' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
   $('#b-tip').innerHTML = iris
-    ? '<b>Instrucțiune (~12 s):</b> apropie <b>un ochi</b> de cameră (~15–20 cm), în centrul imaginii, și privește drept în lentilă. La un moment aleatoriu ecranul se face <b>alb</b>, apoi <b>negru</b>: nu clipi și nu te mișca. Pupila unui ochi viu se strânge la lumină și se lărgește la întuneric. Merge cel mai bine într-o cameră nu foarte luminoasă.'
+    ? '<b>Instrucțiune (~12 s):</b> apropie <b>un ochi</b> de cameră (~15–20 cm), în centrul imaginii, și privește drept în lentilă. La un moment aleatoriu ecranul se face <b>alb</b>, apoi <b>negru</b>: nu clipi și nu te mișca. Pupila unui ochi viu se strânge la lumină și se lărgește la întuneric. Testul măsoară cât de luminoasă e încăperea și își adaptează pragurile; într-o cameră foarte luminoasă îți va cere să micșorezi lumina.'
     : '<b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.';
   $('#b-amb-row').hidden = iris;
   $('#b-amb-fine').hidden = iris;

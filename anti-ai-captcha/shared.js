@@ -121,7 +121,7 @@
       title: 'Cum efectuezi Testul „Ochi viu” (reflex pupilar)',
       duration: '~12 secunde',
       principle: 'Măsoară reflexul involuntar al pupilei la lumină și întuneric, plus consistența culorii irisului tău față de testele anterioare.',
-      prep: 'Pune luminozitatea ecranului la MAXIM (100%) și întoarce-te cu spatele la fereastră sau la becuri puternice. Dacă porți ochelari cu reflexii puternice pe lentilă, înclină ușor capul sau scoate-i pe durata testului.',
+      prep: 'Lumina din încăpere contează: testul măsoară cât din lumina de pe ochi vine de la ecran și își adaptează pragurile. Dacă ecranul aduce sub ~12% din lumină (cameră foarte luminoasă), reflexul nu se poate măsura și ți se cere reluarea. Pune luminozitatea ecranului la MAXIM (100%), micșorează lumina din cameră dacă poți și întoarce-te cu spatele la fereastră sau la becuri puternice. Dacă porți ochelari cu reflexii puternice pe lentilă, înclină ușor capul sau scoate-i pe durata testului.',
       steps: [
         { title: 'Încadrare și calibrare (1,5 s)', text: 'Adu UN SINGUR OCHI în centrul imaginii, la ~10–15 cm de cameră, încă din primele secunde, și privește drept în lentilă.' },
         { title: 'Stabilizare înainte de flash', text: 'Rămâi nemișcat în poziție ca expunerea camerei să se blocheze corect pe ochi și iris.' },
@@ -765,7 +765,9 @@
       if (!t) return null;
       const st = t.getSettings ? t.getSettings() : {};
       return { label: t.label || '', width: st.width, height: st.height, frameRate: st.frameRate ? Math.round(st.frameRate) : undefined,
-        facingMode: st.facingMode, exposureMode: st.exposureMode, focusMode: st.focusMode, whiteBalanceMode: st.whiteBalanceMode };
+        facingMode: st.facingMode, exposureMode: st.exposureMode, focusMode: st.focusMode, whiteBalanceMode: st.whiteBalanceMode,
+        // Unde camera le raportează: timpul de expunere și ISO arată absolut cât de luminoasă e încăperea.
+        exposureTime: st.exposureTime, iso: st.iso, exposureCompensation: st.exposureCompensation };
     } catch { return null; }
   }
   function deviceInfo(camera) {
@@ -1629,6 +1631,19 @@
     return 'nedefinit';
   }
 
+  // Lumina din încăpere: cât din lumina de pe față vine de la ecran când acesta e alb.
+  // La negru rămâne doar lumina camerei (A); la alb se adaugă ecranul (S). Ponderea ecranului S / (A + S)
+  // nu depinde de expunerea camerei, deci e o măsură directă a cât de luminoasă e încăperea față de ecran.
+  // Reflexul pupilar crește cu logaritmul raportului de lumină, ln((A + S) / A): într-o cameră luminoasă
+  // flash-ul schimbă puțin lumina de pe retină, iar reacția așteptată e proporțional mai mică.
+  const ROOM = {
+    tooBright: 0.12,   // sub 12% din lumină de la ecran: reflexul nu se poate măsura → reluare cu sfaturi
+    levels: [[0.45, 'întunecată'], [0.25, 'normală'], [0.12, 'luminoasă'], [0, 'foarte luminoasă']],
+    fullLnR: 0.7,      // ln(raport) de la care așteptăm reacția completă (ecranul cel puțin dublează lumina)
+    maxOutliers: 0.28, // peste 28% cadre cu pupila „sărită” (gene, ochelari, reflexii) → imagine instabilă
+  };
+  const roomName = (share) => ROOM.levels.find(([v]) => share >= v)[1];
+
   function summarizePupil(data) {
     const frames = data.frames || [];
     const calEnd = data.calEnd ?? PUPIL.calMs;
@@ -1639,69 +1654,66 @@
       return { score: 0.25, tel: null, p0: 0, b0: 0, flashAt, darkAt, features: [
         F('Contracția pupilei la lumină', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.12)] };
     }
-    const pS = movingAvg(frames.map((f) => f.p), 5);
-    const bS = movingAvg(frames.map((f) => f.b), 3);
-    // Fereastra stabilizată imediat înainte de flash: utilizatorul e deja poziționat cu ochiul în centru.
-    const preStart = Math.max(calEnd * 0.6, flashAt - 750);
-    const preIdx = frames.map((f, i) => (f.t >= preStart && f.t <= flashAt ? i : -1)).filter((i) => i >= 0);
-    const calIdx = frames.map((f, i) => (f.t <= calEnd ? i : -1)).filter((i) => i >= 0);
-    const idx = preIdx.length >= 4 ? preIdx : (calIdx.length >= 4 ? calIdx : frames.map((_, i) => i).slice(0, 12));
-    const p0 = Math.max(1e-4, median(idx.map((i) => pS[i])));
-    const b0 = Math.max(1, median(idx.map((i) => bS[i])));
-    const at = (t0) => { const i = frames.findIndex((f) => f.t >= t0); return i < 0 ? frames.length - 1 : i; };
-    const pIn = (t0, t1) => frames.map((f, i) => (f.t >= t0 && f.t <= t1 ? pS[i] : null)).filter((v) => v != null);
-    const bIn = (t0, t1) => frames.filter((f) => f.t >= t0 && f.t <= t1).map((f) => f.b);
+    // Pupila: mediană glisantă (elimină cadrele în care pata „curge” peste gene sau dispare o clipă).
+    const pS = despike(frames.map((f) => f.p), 2);
+    const bS = frames.map((f) => f.b);
+    const pick = (arr, t0, t1) => arr.filter((_, i) => frames[i].t >= t0 && frames[i].t < t1);
+    const medIn = (arr, t0, t1, fb) => { const v = pick(arr, t0, t1); return v.length ? median(v) : fb; };
 
-    // Schimbarea SUSȚINUTĂ a pupilei după ce lumina s-a stabilizat (cu platou limitat la primele 220 ms,
-    // ca deriva lentă a auto-expunerii camerei să nu împingă măsurătoarea după reflexul fiziologic).
-    function afterPlateau(tStart, tEnd, dir) {
-      let bExt = dir < 0 ? -Infinity : Infinity;
+    // Momentele reale în care camera vede flash-ul și întunericul (telefoanele întârzie cadrele cu ~150–250 ms).
+    const bPre = Math.max(1, medIn(bS, flashAt - 700, flashAt, median(bS.slice(0, 12))));
+    const bWhiteRough = medIn(bS, flashAt + 400, darkAt, bPre);
+    const bBlackRough = medIn(bS, darkAt + 300, darkAt + 700, bWhiteRough);
+    const onset = (from, test) => {
       for (let i = 0; i < frames.length; i++) {
-        if (frames[i].t < tStart || frames[i].t >= tEnd) continue;
-        bExt = dir < 0 ? Math.max(bExt, bS[i]) : Math.min(bExt, bS[i]);
+        if (frames[i].t >= from - 50 && frames[i].t <= from + 500 && test(bS[i])) return frames[i].t;
       }
-      const bFrom = bS[at(tStart)];
-      const range = Math.abs(bExt - bFrom);
-      let plateauT = tStart + 110;
-      if (range > 2) {
-        for (let i = 0; i < frames.length; i++) {
-          if (frames[i].t < tStart) continue;
-          if (Math.abs(bS[i] - bFrom) >= 0.90 * range) { plateauT = frames[i].t + 30; break; }
-        }
-      }
-      plateauT = Math.min(plateauT, tStart + 220);
-      const startV = pIn(tStart + 60, Math.max(tStart + 220, plateauT + 120));
-      const endV = pIn(tStart + 480, Math.max(tStart + 850, tEnd - 40));
-      const pStart = startV.length ? median(startV) : pS[at(plateauT)];
-      const pEnd = endV.length ? median(endV) : pStart;
-      const change = dir < 0 ? (pStart - pEnd) / p0 : (pEnd - pStart) / p0;
-      let t90 = plateauT;
-      const target = pStart + 0.9 * (pEnd - pStart);
-      for (let i = at(plateauT); i < frames.length && frames[i].t <= tEnd; i++) {
-        if (dir < 0 ? pS[i] <= target : pS[i] >= target) { t90 = frames[i].t; break; }
-      }
-      const bStart = median(bIn(tStart + 60, tStart + 220)) || bFrom;
-      const bEnd = median(bIn(tStart + 480, tEnd - 40)) || bStart;
-      return { change, pStart, pEnd, t90, range, bDrift: Math.abs(bEnd - bStart) / Math.max(1, bStart) };
-    }
-    const fl = afterPlateau(flashAt, darkAt, -1);
-    const dk = afterPlateau(darkAt, darkAt + PUPIL.darkMs, +1);
-    const pct80 = (arr) => { if (!arr.length) return 0; const q = [...arr].sort((x, y) => x - y); return q[Math.floor(0.8 * (q.length - 1))]; };
-    const flashB = pct80(bIn(flashAt + 50, flashAt + 600));
-    const darkB = median(bIn(darkAt + 120, darkAt + 800)) || flashB;
-    const flashLift = (flashB - b0) / b0;
-    const darkDip = (flashB - darkB) / Math.max(1, flashB);
+      return from;
+    };
+    const tF = onset(flashAt, (v) => v >= bPre + 0.5 * (bWhiteRough - bPre));
+    const tD = Math.max(tF + 300, onset(darkAt, (v) => v <= bWhiteRough - 0.5 * (bWhiteRough - bBlackRough)));
+    const bWhite = Math.max(1, medIn(bS, tF + 60, tD - 30, bWhiteRough));
+    const bBlack = Math.max(1, medIn(bS, tD + 60, tD + 400, bBlackRough));
+    const screenShare = clamp01((bWhite - bBlack) / bWhite);
+    const lnR = Math.log(bWhite / bBlack);
+    const flashLift = (bWhite - bPre) / bPre;
+    const roomLabel = roomName(screenShare);
+    const expected = clamp01(lnR / ROOM.fullLnR);   // 1 = reacție completă; mai mic în încăperi luminoase
+    // Auto-expunerea care „mănâncă” flash-ul (camera nu a putut fi blocată): luminozitatea scade în timpul flash-ului.
+    const bDrift = Math.abs(medIn(bS, tD - 400, tD - 30, bWhite) - medIn(bS, tF + 60, tF + 300, bWhite)) / bWhite;
 
-    const calB = idx.map((i) => frames[i].b).sort((x, y) => x - y);
+    const p0 = Math.max(1e-4, medIn(pS, tF - 650, tF - 30, median(pS.slice(0, 12))));
+    const b0 = bPre;
+    const outliers = frames.filter((f) => f.p > 2.2 * p0 || f.p < 0.3 * p0).length / frames.length;
+    const calB = pick(bS, tF - 650, tF - 30).sort((x, y) => x - y);
     const calSpread = calB.length > 3 ? (calB[Math.floor(0.9 * (calB.length - 1))] - calB[Math.floor(0.1 * (calB.length - 1))]) / b0 : 0;
-    const bright = b0 > 150 || flashLift < 0.10;
-    const roomLabel = b0 > 170 ? 'foarte luminoasă' : b0 > 120 ? 'luminoasă' : b0 > 60 ? 'normală' : 'întunecată';
-    const brightOk = (flashLift >= 0.015 && darkDip >= 0.012)
-      || (flashLift + darkDip >= 0.08 && Math.max(flashLift, darkDip) >= 0.05);
     const pupilFound = p0 > 0.0012 && p0 < 0.112;
 
+    // Pupila în ferestre aliniate la momentele reale. Primele ~90 ms după schimbarea luminii sunt excluse:
+    // acolo apare doar saltul optic instantaneu (reflexia ecranului), reflexul are latență ≥ 200 ms.
+    const pF1 = medIn(pS, tF + 90, tF + 300, p0), pF2 = medIn(pS, tF + 700, tD - 30, pF1);
+    const pD1 = medIn(pS, tD + 90, tD + 300, pF2), pD2 = medIn(pS, tD + 800, tD + 1400, pD1);
+    const conPct = (pF1 - pF2) / p0 * 100;     // contracția treptată la lumină
+    const dilPct = (pD2 - pD1) / p0 * 100;     // dilatarea treptată la întuneric
+    // Reflexia ecranului pe cornee: corneea vie, umedă și curbată reflectă ecranul alb ca o pată luminoasă
+    // chiar în pupilă, deci pata întunecată se micșorează instant, mult mai mult decât crește lumina globală,
+    // și revine instant la negru. O poză mată se luminează doar proporțional (salt mic).
+    const glintStep = (p0 - pF1) / p0;
+    const glintRatio = glintStep * 100 / Math.max(3, flashLift * 100);
+    const glint = glintStep >= 0.2 && glintRatio >= 1.5 && (pD1 - pF2) / p0 >= 0.5 * glintStep;
+
+    // Latența: de la momentul real al flash-ului până la 90% din contracția treptată.
+    let latencyMs = 0;
+    if (conPct >= 3 && !glint) {
+      const target = pF1 - 0.9 * (pF1 - pF2);
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i].t < tF + 90 || frames[i].t >= tD) continue;
+        if (pS[i] <= target) { latencyMs = Math.round(frames[i].t - tF); break; }
+      }
+    }
+
     // Profilul ochiului: culoarea irisului (RGB, HSL, cromaticitate normalizată) și contrastul pupilă–iris.
-    const eyeFrames = idx.map((i) => frames[i]).filter((f) => f.ir || f.ig || f.ib);
+    const eyeFrames = frames.filter((f) => f.t >= tF - 650 && f.t < tF - 30 && (f.ir || f.ig || f.ib));
     const eye = eyeFrames.length >= 3 ? (() => {
       const r = median(eyeFrames.map((f) => f.ir)), g = median(eyeFrames.map((f) => f.ig)), bl = median(eyeFrames.map((f) => f.ib));
       const hsl = rgbToHsl(r, g, bl);
@@ -1717,52 +1729,58 @@
       };
     })() : null;
 
-    const latencyMs = Math.round(fl.t90 - flashAt);
+    // Pragurile reacției scalate după lumina din încăpere (reacția așteptată).
+    const respLo = Math.max(4, 6 * expected), respHi = Math.max(10, 24 * expected);
     const diag = {
-      cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0), incapere: roomLabel, modLuminos: bright,
-      cresteLuminaPct: +(flashLift * 100).toFixed(1), scadeLuminaIntunericPct: +(darkDip * 100).toFixed(1),
-      fluctuatieCalibrarePct: +(calSpread * 100).toFixed(1), pupilaGasita: pupilFound,
-      raspunsMinimPct: 6, contractieDupaPlatou: +(fl.change * 100).toFixed(1),
-      latentaMs: latencyMs, dilatareDupaPlatou: +(dk.change * 100).toFixed(1), derivaExpunereFlash: +(fl.bDrift * 100).toFixed(1),
+      cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0), incapere: roomLabel,
+      lumineEcranPct: Math.round(screenShare * 100), raportLumina: +Math.exp(lnR).toFixed(2), reactieAsteptataPct: Math.round(expected * 100),
+      pragReactie: `${fmt(respLo, 1)}–${fmt(respHi, 1)}%`, modLuminos: expected < 1,
+      cresteLuminaPct: +(flashLift * 100).toFixed(1),
+      intarziereCameraMs: Math.round(tF - flashAt), fluctuatieCalibrarePct: +(calSpread * 100).toFixed(1),
+      cadreInstabilePct: Math.round(outliers * 100), pupilaGasita: pupilFound,
+      contractieTreptata: +conPct.toFixed(1), dilatareTreptata: +dilPct.toFixed(1), latentaMs: latencyMs,
+      reflexieCornee: glint, saltReflexiePct: Math.round(glintStep * 100), derivaExpunereFlash: +(bDrift * 100).toFixed(1),
       expunereBlocata: !!data.expoLocked, ochi: eye,
     };
+    const base = { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [] };
     if (!pupilFound) {
-      return { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
-        message: 'Nu am găsit pupila în centrul imaginii. Ține un ochi deschis în mijlocul imaginii, la ~10–15 cm de cameră, privind drept în lentilă, și reîncearcă.' };
+      return { ...base, message: 'Nu am găsit pupila în centrul imaginii. Ține un ochi deschis în mijlocul imaginii, la ~10–15 cm de cameră, privind drept în lentilă, și reîncearcă.' };
     }
-    if (!brightOk) {
-      return { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
-        message: bright
-          ? 'Încăperea e foarte luminoasă și flash-ul ecranului abia se vede pe ochi. Apropie ochiul la ~8–10 cm de ecran, pune luminozitatea ecranului la maxim (sau stai cu spatele la fereastră/lampă) și reîncearcă.'
-          : 'Flash-ul ecranului nu s-a văzut pe față, deci nu am putut măsura pupila. Apropie ochiul la ~10–15 cm, pune luminozitatea ecranului la maxim și reîncearcă.' };
+    if (screenShare < ROOM.tooBright) {
+      return { ...base, message: `Încăperea e prea luminoasă: ecranul aduce doar ${Math.round(screenShare * 100)}% din lumina de pe ochi, așa că pupila aproape nu are la ce să reacționeze. Stinge sau micșorează lumina (sau stai cu spatele la fereastră / lampă), pune luminozitatea ecranului la maxim, apropie ochiul la ~8–10 cm și reîncearcă. Dacă nu se poate, alege alt test.` };
+    }
+    if (outliers > ROOM.maxOutliers) {
+      return { ...base, message: 'Imaginea pupilei a fost instabilă (gene, ochelari sau reflexii o acoperă des). Scoate ochelarii dacă poți, deschide bine ochiul, ține telefonul nemișcat și reîncearcă.' };
     }
 
-    const aeNote = (d) => (d > 0.08 ? ' (luminozitatea camerei a mai variat după flash — auto-expunere, încredere redusă)' : '');
-    // Răspunsul total = contracția la lumină + dilatarea la întuneric. Pe o poză ambele sunt doar zgomot
-    // (±~3,5%, independente), deci suma rămâne mică; la un ochi viu ambele sunt reale și se adună.
-    // În încăperea foarte luminoasă reacția e mai mică, așa că pragul de „plin” coboară.
-    const resp = (fl.change + dk.change) * 100;
-    const respLo = 6, respHi = bright ? 14 : 24;
-    const aeFactor = Math.max(fl.bDrift, dk.bDrift) > 0.08 ? 0.75 : 1;
+    // Cu reflexia pe cornee, pata din pupilă e acoperită cât timp ecranul e alb, deci contracția nu se poate
+    // citi; rămâne dilatarea de la întuneric (reflexia dispare) plus reflexia însăși ca dovadă de cornee vie.
+    const resp = glint ? 2 * Math.max(0, dilPct) : conPct + dilPct;
+    const aeFactor = bDrift > 0.08 ? 0.85 : 1;
     const f = [];
     const rScore = resp < respLo ? 0.1 : clamp01(0.3 + 0.7 * ramp(resp, respLo, respHi)) * aeFactor;
     f.push(F('Reacția pupilei (contracție + dilatare)', `${fmt(resp, 1)}%`, rScore,
-      resp < respLo
-        ? 'Pupila nu a reacționat peste zgomotul camerei — tipic unei imagini plate (poză/ecran), nu unui ochi viu.'
-        : 'Pupila s-a strâns la lumină și s-a lărgit la întuneric, după stabilizarea luminii — reflex fiziologic.'
-          + (bright ? ' Prag adaptat încăperii luminoase.' : '') + aeNote(Math.max(fl.bDrift, dk.bDrift)), 0.14));
-    const cPct = fl.change * 100, dPct = dk.change * 100;
-    f.push(F('Contracția pupilei la lumină', `−${Math.max(0, Math.round(cPct))}% pupilă`, cPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(cPct, 2, bright ? 7 : 12)),
-      cPct < 2 ? 'Nicio contracție măsurabilă după flash.' : 'Pupila s-a micșorat după ce lumina s-a stabilizat.', 0.04));
-    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dPct))}% pupilă`, dPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(dPct, 2, bright ? 7 : 12)),
-      dPct < 2 ? 'Nicio dilatare măsurabilă după stingerea ecranului.' : 'Pupila s-a lărgit după ce întunericul s-a stabilizat.', 0.04));
-    const hasC = cPct >= 3;
+      (resp < respLo
+        ? 'Pupila nu a reacționat treptat peste zgomotul camerei — tipic unei imagini plate (poză/ecran).'
+        : 'Pupila s-a schimbat treptat după schimbarea luminii — reflex fiziologic.')
+        + ` Prag adaptat luminii din încăpere: reacție „plină” de la ${fmt(respHi, 0)}%.`
+        + (glint ? ' Contracția e ascunsă de reflexia ecranului, așa că se folosește dilatarea la întuneric.' : '')
+        + (aeFactor < 1 ? ' Camera și-a ajustat singură expunerea în timpul flash-ului (încredere redusă).' : ''), 0.14));
+    const gScore = glint ? clamp01(0.6 + 0.4 * ramp(glintStep, 0.2, 0.5)) : 0.4;
+    f.push(F('Reflexia ecranului pe cornee', glint ? `pupila acoperită ${Math.round(glintStep * 100)}%` : 'nu s-a văzut', gScore,
+      glint ? 'Ecranul alb s-a reflectat instant în pupilă și a dispărut la negru: suprafață curbă și lucioasă, ca o cornee vie.'
+        : 'Reflexia nu a căzut peste pupilă (depinde de unghi); nu contează împotrivă.', 0.04 + 0.10 * (1 - expected)));
+    f.push(F('Contracția pupilei la lumină', glint ? 'ascunsă de reflexie' : `−${Math.max(0, Math.round(conPct))}% pupilă`,
+      glint ? 0.5 : conPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(conPct, 2, Math.max(4, 12 * expected))),
+      glint ? 'Reflexia ecranului acoperă pupila cât timp ecranul e alb.' : conPct < 2 ? 'Nicio contracție treptată după flash.' : 'Pupila s-a micșorat treptat după flash.', 0.04));
+    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dilPct))}% pupilă`, dilPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(dilPct, 2, Math.max(4, 12 * expected))),
+      dilPct < 2 ? 'Nicio dilatare treptată după stingerea ecranului.' : 'Pupila s-a lărgit treptat după ce ecranul s-a stins.', 0.04));
     const latOk = latencyMs >= 140 && latencyMs <= 1100;
-    f.push(F('Latență umană', hasC ? `${latencyMs} ms` : 'n/a', hasC ? (latOk ? 1 : 0.4) : 0.4,
-      !hasC ? 'Contracție prea mică pentru a măsura latența.' : latOk ? 'Întârziere între flash și contracție, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.04));
-    f.push(F('Lumina din încăpere', roomLabel, 1,
-      bright ? `Flash-ul a crescut lumina pe ochi doar cu ${Math.round(flashLift * 100)}%: testul s-a adaptat (reacție „plină” de la ${respHi}%).`
-        : `Flash-ul a crescut lumina pe ochi cu ${Math.round(flashLift * 100)}%.`, 0));
+    f.push(F('Latență umană', latencyMs ? `${latencyMs} ms` : 'n/a', latencyMs ? (latOk ? 1 : 0.4) : 0.4,
+      !latencyMs ? 'Contracție prea mică (sau ascunsă) pentru a măsura latența.' : latOk ? 'Întârziere între flash și contracție, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.04));
+    f.push(F('Lumina din încăpere', `${roomLabel} · ecranul ${Math.round(screenShare * 100)}%`, 1,
+      `Ecranul alb a adus ${Math.round(screenShare * 100)}% din lumina de pe ochi (lumina a crescut de ${fmt(Math.exp(lnR), 2)}×). `
+        + (expected < 1 ? `Reacția așteptată e ~${Math.round(expected * 100)}% din cea dintr-o cameră întunecată, iar pragurile s-au scalat la fel.` : 'Condiții bune: se cere reacția completă.'), 0));
     if (eye) f.push(F('Profilul ochiului', `${eye.name} · contrast ${eye.contrast}`, 1,
       `Culoarea irisului rgb(${eye.r}, ${eye.g}, ${eye.b}), nuanță ${eye.hue}°. Se compară cu testele tale anterioare (lumina și camera o pot modifica ușor).`, 0));
 
@@ -1770,9 +1788,9 @@
     for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
     const score = wsum ? ssum / wsum : 0;
     const tel = {
-      constrictPct: Math.max(0, Math.round(fl.change * 100)),
-      latencyMs: hasC ? latencyMs : 0,
-      dilatePct: Math.max(0, Math.round(dk.change * 100)),
+      constrictPct: glint ? 0 : Math.max(0, Math.round(conPct)),
+      latencyMs,
+      dilatePct: Math.max(0, Math.round(dilPct)),
       flat: resp < respLo,
       irisHue: eye ? eye.hue : null,
       irisSat: eye ? Math.round(eye.sat * 100) : null,
@@ -1785,6 +1803,7 @@
       eyeName: eye ? eye.name : null,
       eyeContrast: eye ? eye.contrast : null,
       room: roomLabel,
+      screenPct: Math.round(screenShare * 100),
     };
     return { score, tel, eye, p0, b0, flashAt, darkAt, features: f, diag };
   }
@@ -1885,18 +1904,22 @@
     return { promise, cancel: cleanup };
   }
 
-  // Date sintetice pentru demo/admin (fără cameră reală).
+  // Date sintetice pentru demo/admin (fără cameră reală). Calibrate pe testele reale de telefon:
+  // camera vede flash-ul cu ~120–230 ms întârziere, iar într-o încăpere luminoasă ecranul alb
+  // crește lumina de pe ochi doar cu ~15–35% (ponderea ecranului 13–26%).
   function synthPupil(kind) {
     const brightRoom = kind === 'bright' || kind === 'brightStatic';
     const live = kind === 'human' || kind === 'bright';
     const calEnd = PUPIL.calMs, flashAt = calEnd + Math.round(rnd(700, 1600));
     const darkAt = flashAt + PUPIL.flashMs, endAt = darkAt + PUPIL.darkMs;
+    const lag = rnd(120, 230);                                          // întârzierea cadrelor camerei
+    const fA = flashAt + lag, dA = darkAt + lag;                        // momentele văzute de cameră
     const p0 = brightRoom ? rnd(0.006, 0.02) : rnd(0.012, 0.045);   // într-o cameră luminoasă pupila e deja mai mică
-    const b0 = brightRoom ? rnd(170, 210) : rnd(70, 100);
+    const b0 = brightRoom ? rnd(120, 165) : rnd(70, 100);
     const nz = () => gauss() * p0 * 0.03;
-    const bHi = brightRoom ? b0 * rnd(1.05, 1.09) : b0 + rnd(45, 75);  // flash-ul abia crește lumina în camera luminoasă
-    const bLo = brightRoom ? b0 * rnd(0.95, 0.98) : b0 * rnd(0.35, 0.5);
-    const plateau = flashAt + rnd(70, 110);
+    const bHi = brightRoom ? b0 * rnd(1.15, 1.35) : b0 + rnd(45, 75);  // flash-ul abia crește lumina în camera luminoasă
+    const bLo = brightRoom ? b0 * rnd(0.97, 1.0) : b0 * rnd(0.35, 0.5);
+    const plateau = fA + rnd(70, 110);
     const latency = live ? rnd(300, 600) : kind === 'unsure' ? rnd(220, 420) : 60;
     const physDrop = kind === 'human' ? rnd(0.16, 0.30) : kind === 'bright' ? rnd(0.06, 0.12) : kind === 'unsure' ? rnd(0.05, 0.10) : 0;
     const dilate = kind === 'human' ? rnd(0.14, 0.26) : kind === 'bright' ? rnd(0.05, 0.10) : kind === 'unsure' ? rnd(0.04, 0.10) : rnd(0, 0.01);
@@ -1905,19 +1928,19 @@
     const frames = [];
     for (let t = 0; t <= endAt; t += 33) {
       let b = b0, p = p0 + nz();
-      if (t >= flashAt && t < darkAt) {
-        const u = Math.min(1, (t - flashAt) / (plateau - flashAt));
+      if (t >= fA && t < dA) {
+        const u = Math.min(1, (t - fA) / (plateau - fA));
         b = b0 + (bHi - b0) * u;
         let drop = p0 * globDrop * u;
         if (t >= plateau) drop = p0 * globDrop + p0 * physDrop * Math.min(1, (t - plateau) / Math.max(1, latency));
         p = p0 - drop + nz();
-      } else if (t >= darkAt) {
-        const ub = Math.min(1, (t - darkAt) / 200);
+      } else if (t >= dA) {
+        const ub = Math.min(1, (t - dA) / 200);
         b = bHi + (bLo - bHi) * ub;
         const base = p0 - p0 * globDrop - p0 * physDrop;
         const glob = p0 * globDrop * ub;
-        const relax = p0 * physDrop * Math.min(1, (t - darkAt) / 450);
-        const dil = p0 * dilate * Math.min(1, Math.max(0, t - darkAt - 200) / Math.max(1, latency));
+        const relax = p0 * physDrop * Math.min(1, (t - dA) / 450);
+        const dil = p0 * dilate * Math.min(1, Math.max(0, t - dA - 200) / Math.max(1, latency));
         p = base + glob + relax + dil + nz();
       }
       const k = b / b0;
