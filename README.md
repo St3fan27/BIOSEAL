@@ -8,6 +8,7 @@ Prototip de sistem anti-AI care combină trei idei:
 1. **Alinierea valorilor.** Modelele aliniate au un profil moral previzibil: echilibrat, prudent, consecvent. Oamenii sunt rapizi, inconsecvenți, ezită la dilemele grele și iau poziții clare.
 2. **Conștiința / prezența.** Conștiința nu se poate testa direct, dar se pot testa lucrurile care o însoțesc la oameni: un corp, timp real, micro-tremurul mâinii.
 3. **Reputația și integritatea.** Un cont pseudonim câștigă reputație în timp, iar testul devine tot mai scurt. Fiecare sesiune e comparată cu istoricul contului, ca să fie prinse conturile preluate, vândute sau partajate.
+4. **Un corp real, prin telefon.** Contul se leagă de un telefon. Un AI poate imita mouse-ul și tastatura, dar nu poate ține un telefon în mână: senzorii simt tremurul fiziologic, reacțiile la comenzi aleatorii și fizica mișcării.
 
 ## Rulare
 
@@ -21,7 +22,7 @@ start anti-ai-captcha/index.html        # Windows
 npx serve anti-ai-captcha
 ```
 
-Înclinarea telefonului (`DeviceOrientation`) cere **HTTPS**. Pentru demo pe mobil, publicați aplicația (de exemplu pe Vercel). Pe desktop, bila se trage cu mouse-ul.
+Senzorii telefonului (`DeviceMotion` / `DeviceOrientation`) merg doar prin **HTTPS**. Ca telefonul să poată scana codul QR, aplicația trebuie publicată (de exemplu pe Vercel). Dacă pagina de pe calculator e deschisă local (`file://`), URL-ul public se setează în ecranul „Leagă un telefon”. Fără telefon, butoanele de simulare parcurg tot fluxul, inclusiv semnătura criptografică.
 
 ## Cum funcționează
 
@@ -61,6 +62,33 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 - Dacă sesiunea e suspectă (≥ 2 semnale peste 3σ sau o abatere medie peste 2σ), urmează **teste de integritate**: testul complet plus o frază nouă de tastat.
 - Dacă abaterea se confirmă, verdictul e **„Om, dar alt om?”**. Contul pierde 10 puncte, intră 3 sesiuni în observație, iar sesiunea nu intră în profil.
 
+### Telefon legat: dovada unui corp
+
+**Legarea (o singură dată):**
+1. Pe calculator, în profil, apasă **„Leagă un telefon”**. Apare un cod QR cu `phone.html#pair=<cont>.<secret>.<nonce>`. Fragmentul `#` nu ajunge niciodată la server.
+2. Telefonul scanează codul, salvează secretul și face primul test de senzori.
+3. Telefonul afișează un cod de 8 caractere (`XXXX-XXXX`), care se introduce pe calculator. Legarea reușește doar dacă semnătura e validă și senzorii arată o mână reală (scor ≥ 50).
+
+**La fiecare test,** pasul „Corp” se face cu telefonul în loc de labirint:
+1. Calculatorul afișează un cod QR cu un **nonce nou** (un număr de unică folosință).
+2. Pe telefon, utilizatorul **ține telefonul nemișcat 4 secunde** (tremur), apoi execută **3 comenzi aleatorii**: înclină stânga/dreapta, ridică vertical, culcă orizontal.
+3. Telefonul analizează local datele și trimite doar **scorul, semnat**: `cod = scor (7 biți) + HMAC-SHA256(secret, nonce|scor)` trunchiat la 33 de biți, scris în base32 Crockford.
+4. Calculatorul verifică semnătura. Un cod nu poate fi falsificat fără secret și nu poate fi refolosit, pentru că nonce-ul se schimbă.
+
+| Semnal pe telefon | Ce prinde |
+|---|---|
+| Tremur fiziologic (RMS după filtru trece-sus) | Telefon pe masă (~0) sau emulator (exact 0) |
+| Frecvența tremurului (vârf în 3–14 Hz) | Spectru atipic pentru o mână |
+| Timp de reacție la comenzi | Reacții instantanee (< 120 ms), imposibile pentru un om |
+| Comenzi aleatorii executate | Scripturi care nu pot ști ce urmează |
+| Consecvență giroscop ↔ orientare | Orientare schimbată fără rotație fizică, tipic pentru emulatoare și date falsificate |
+
+**Efecte asupra contului:**
+- reputația crește ×1,2 cu un corp verificat;
+- la o schimbare suspectă de comportament, testul de integritate cere și telefonul. Dacă posesia lui e dovedită (cu senzori umani), contează ca **reautentificare**.
+
+**În simulare:** telefon real 93–100/100; emulator ≤ 21/100. Din 20.000 de coduri aleatorii, 0 au fost acceptate.
+
 ### Rezultate în simulare (date sintetice)
 
 | Scenariu | Rezultat |
@@ -79,14 +107,19 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 - **Poate cineva să-și crească reputația pe nedrept?:** grafic cu 5 conturi simulate pe 20 de teste.
 - **Avansează timpul cu o zi:** arată urcarea de nivel fără să aștepți.
 - **Preia contul altcuiva:** încarcă un cont cu istoricul altei persoane. Faceți un test și sistemul ar trebui să ceară verificare de integritate.
+- **Simulează un telefon / telefon real / emulator:** generează date de senzori sintetice și un cod semnat real, ca fluxul cu telefon să poată fi arătat și fără hosting.
 
 ## Structura
 
 ```
 anti-ai-captcha/
-├── index.html   # ecranele: intro/profil, tastare, dileme, labirint, verdict, simulare
-├── style.css    # temă luminoasă/întunecată, responsive
-└── app.js       # straturi, scoruri, reputație, integritate, simulări
+├── index.html         # calculator: profil, tastare, dileme, labirint/telefon, verdict, simulare
+├── app.js             # straturi, scoruri, reputație, integritate, legarea telefonului
+├── phone.html         # pagina de telefon: tremur + comenzi aleatorii → cod semnat
+├── phone.js
+├── shared.js          # comun: HMAC/coduri, analiza senzorilor, date sintetice
+├── style.css          # temă luminoasă/întunecată, responsive
+└── vendor/qrcode.min.js   # qrcode-generator 1.4.4 (MIT), inclus local ca să meargă offline
 ```
 
 Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `WEIGHTS`, `THRESHOLDS`, `TIERS`, `REP`, `FINGERPRINT`, `INTEGRITY`.
@@ -98,6 +131,7 @@ Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `W
 - **Profilul e salvat doar în browser** (`localStorage`). În producție e nevoie de un server, de legarea de dispozitiv (passkeys / attestation) și de proof of personhood.
 - **Amprenta comportamentală e o dată biometrică.** Cere consimțământ explicit, stocare criptată și conformitate GDPR.
 - **Accesibilitatea:** persoanele cu dizabilități motorii nu trebuie blocate de stratul „Corp”. Ar fi nevoie de o alternativă.
+- **Telefon:** secretul ajunge pe telefon prin QR (oricine fotografiază codul îl poate copia) și stă în `localStorage`. În producție, telefonul ar trebui să genereze o cheie proprie (WebAuthn / passkey, cu atestare hardware), iar rezultatul să ajungă la server direct, nu printr-un cod tastat. Un atacator cu un telefon real ținut de un om trece testul. Telefonul dovedește un corp, nu intenția lui.
 
 ## Idei următoare
 
@@ -105,3 +139,5 @@ Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `W
 - Backend cu profiluri pe server și amprente separate pe tip de dispozitiv.
 - Calibrarea pragurilor pe date reale de la utilizatori.
 - Publicarea pe Vercel pentru demo pe mobil.
+- Pulsul prin camera telefonului (PPG: degetul pe cameră, cu blițul aprins) ca semnal suplimentar al unui corp viu.
+- Trimiterea automată a rezultatului de pe telefon (backend/WebSocket) în locul codului tastat.

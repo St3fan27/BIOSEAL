@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Verificare corporală</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="phone">
+  <main class="wrap">
+    <header class="top">
+      <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
+    </header>
+
+    <!-- INTRO -->
+    <section id="p-intro" class="screen active">
+      <div class="eyebrow" id="p-mode"></div>
+      <h1 id="p-title">Verificare corporală</h1>
+      <p class="lead" id="p-lead"></p>
+      <ol class="pair-steps">
+        <li>Ține telefonul în mână, nemișcat, ca și cum ai citi (4 secunde).</li>
+        <li>Execută 3 comenzi aleatorii: înclină sau ridică telefonul.</li>
+        <li>Introdu pe calculator codul afișat la final.</li>
+      </ol>
+      <div class="actions">
+        <button id="p-start" class="primary">Începe</button>
+      </div>
+      <p class="fine" id="p-note">Datele senzorilor sunt analizate pe telefon. Calculatorul primește doar un cod semnat cu scorul.</p>
+    </section>
+
+    <!-- STILL -->
+    <section id="p-still" class="screen">
+      <div class="eyebrow">1 · Tremur</div>
+      <h2>Ține telefonul nemișcat</h2>
+      <p class="muted">Ca și cum ai citi un mesaj. Nu îl pune pe masă.</p>
+      <div class="ring" id="p-ring"><span id="p-count">4</span></div>
+    </section>
+
+    <!-- PROMPTS -->
+    <section id="p-prompt" class="screen">
+      <div class="eyebrow" id="p-prompt-n"></div>
+      <div class="big-arrow" id="p-arrow"></div>
+      <h2 class="center" id="p-prompt-text"></h2>
+      <div class="tilt-meter"><div class="tilt-fill" id="p-tilt"></div></div>
+    </section>
+
+    <!-- DONE -->
+    <section id="p-done" class="screen">
+      <div class="eyebrow">Gata</div>
+      <h2>Introdu codul pe calculator</h2>
+      <div class="code-show" id="p-code"></div>
+      <p class="muted small" id="p-code-note">Codul e valabil doar pentru sesiunea curentă și doar pentru contul legat.</p>
+      <div class="layer" id="p-features"></div>
+      <div class="actions">
+        <button id="p-retry" class="ghost">Reia testul</button>
+      </div>
+    </section>
+
+    <!-- ERROR -->
+    <section id="p-error" class="screen">
+      <div class="eyebrow">Problemă</div>
+      <h2 id="p-err-title"></h2>
+      <p class="muted" id="p-err-text"></p>
+    </section>
+  </main>
+  <script src="shared.js"></script>
+  <script src="phone.js"></script>
+</body>
+</html>

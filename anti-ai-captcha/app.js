@@ -34,7 +34,12 @@ const DILEMMAS = [
     left: 'Deloc, îl acopăr', right: 'Complet, spun adevărul' },
 ];
 const ALL_DILEMMAS = DILEMMAS.map((d) => d.id);
-const FULL_STEPS = ['type', 'dilemma', 'ball'];
+// 'body' se rezolvă la 'phone' dacă există un telefon legat, altfel la 'ball' (labirint).
+const FULL_STEPS = ['type', 'dilemma', 'body'];
+const bodyStep = () => (profile.phone ? 'phone' : 'ball');
+const resolveSteps = (list) => list.map((s) => (s === 'body' ? bodyStep() : s));
+const PHONE = { maxTries: 3, bonus: 1.2, pairMinScore: 0.5 };
+const PUBLIC_URL_KEY = 'cc_public_url';
 
 const WEIGHTS = { presence: 0.30, values: 0.35, body: 0.35 };
 const THRESHOLDS = { human: 0.65, unsure: 0.40 };
@@ -141,12 +146,12 @@ function s(tag, attrs = {}, text) {
 // ============================================================
 function newProfile() {
   const id = 'anonim-' + Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
-  return { v: 1, id, created: Date.now(), rep: 0, history: [], lastActivity: 0, decayWeeks: 0, timeOffset: 0, watch: 0 };
+  return { v: 1, id, created: Date.now(), rep: 0, history: [], lastActivity: 0, decayWeeks: 0, timeOffset: 0, watch: 0, phone: null };
 }
 function loadProfile() {
   try {
     const p = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (p && p.v === 1 && Array.isArray(p.history)) return { watch: 0, ...p };
+    if (p && p.v === 1 && Array.isArray(p.history)) return { watch: 0, phone: null, ...p };
   } catch { /* stocare indisponibilă */ }
   return newProfile();
 }
@@ -225,7 +230,14 @@ function computeGain(p, total, tone, integrity, at) {
   let gain = REP.baseGain * ramp(total, 0.5, 1);
   reasons.push({ kind: 'ok', text: `Scor ${Math.round(total * 100)}: câștig de bază +${fmt(gain)}.` });
 
-  if (integrity && integrity.ready) {
+  if (state.phoneProof && state.phoneProof.ok && state.phoneProof.score >= THRESHOLDS.human) {
+    gain *= PHONE.bonus;
+    reasons.push({ kind: 'ok', text: `Corp verificat cu telefonul legat: ×${PHONE.bonus}.` });
+  }
+
+  if (integrity && integrity.phoneOverride) {
+    reasons.push({ kind: 'warn', text: 'Comportament diferit de istoric, dar ai confirmat cu telefonul legat (factor de posesie).' });
+  } else if (integrity && integrity.ready) {
     reasons.push({ kind: 'ok', text: state.integrityRun
       ? 'Testele de integritate au confirmat că ești același om. Abaterea inițială a fost o întâmplare.'
       : `Comportament consecvent cu istoricul contului (${integrity.n} sesiuni).` });
@@ -272,7 +284,8 @@ function applyResult(p, result, at, integrity) {
   for (const f of FINGERPRINT) if (result.metrics[f.k] != null) fp[f.k] = result.metrics[f.k];
   p.history.push({
     t: at, score: Math.round(result.total * 100), tone, gain: p.rep - before, fp,
-    integrity: !integrity || !integrity.ready ? 'n/a' : failed ? 'fail' : 'pass',
+    integrity: !integrity || !integrity.ready ? 'n/a' : failed ? 'fail' : integrity.phoneOverride ? 'pass-phone' : 'pass',
+    phone: state.phoneProof ? (state.phoneProof.ok ? Math.round(state.phoneProof.score * 100) : 'invalid') : null,
     escalated: state.escalated, spot: state.spotCheck, integrityRun: state.integrityRun,
   });
   if (p.history.length > 60) p.history.shift();
@@ -295,12 +308,14 @@ function resetState() {
     queue: [], planned: new Set(), done: {}, current: null,
     escalated: false, spotCheck: false, watched: false, simulated: false,
     integrityRun: false, integrityFirst: null, integrity: null,
+    phoneProof: null, phoneTries: 0,
   };
 }
 resetState();
 
-const STEP_KEYS = ['type', 'dilemma', 'ball', 'result'];
-const STEP_OF = { type: 0, quick: 0, integrity: 0, dilemma: 1, ball: 2, result: 3 };
+const STEP_KEYS = ['type', 'dilemma', 'body', 'result'];
+const STEP_OF = { type: 0, quick: 0, integrity: 0, dilemma: 1, ball: 2, phone: 2, result: 3 };
+const STEP_ALIASES = { type: ['type', 'quick', 'integrity'], dilemma: ['dilemma'], body: ['ball', 'phone'], result: [] };
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
   const screen = name === 'type' && state.current === 'integrity' ? 'integrity' : name;
@@ -309,7 +324,7 @@ function show(name) {
     const k = STEP_KEYS[i];
     const done = inTest && (k === 'type' ? state.done.type || state.done.quick : state.done[k]);
     const cur = inTest && STEP_OF[screen] === i;
-    const planned = k === 'result' || state.planned.has(k) || (k === 'type' && (state.planned.has('quick') || state.planned.has('integrity')));
+    const planned = k === 'result' || STEP_ALIASES[k].some((a) => state.planned.has(a));
     li.classList.toggle('current', cur);
     li.classList.toggle('done', !!done && !cur);
     li.classList.toggle('skipped', inTest && !planned && !done && !cur);
@@ -331,16 +346,16 @@ function startTest() {
   saveProfile();
 
   const tier = tierOf(profile.rep);
-  let steps = [...tier.steps];
+  let steps = resolveSteps(tier.steps);
   state.dilemmaIds = [...tier.dilemmas];
   setNotice(null);
   if (profile.watch > 0) {
-    steps = [...FULL_STEPS];
+    steps = resolveSteps(FULL_STEPS);
     state.dilemmaIds = [...ALL_DILEMMAS];
     state.watched = true;
     setNotice(`Cont în observație după o schimbare suspectă: test complet (încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}).`, 'bad');
   } else if (Math.random() < tier.spot) {
-    steps = [...FULL_STEPS];
+    steps = resolveSteps(FULL_STEPS);
     state.dilemmaIds = [...ALL_DILEMMAS];
     state.spotCheck = true;
     setNotice('Verificare aleatorie: din când în când, și conturile de încredere primesc testul complet.');
@@ -375,6 +390,8 @@ function next() {
     show('dilemma');
   } else if (step === 'ball') {
     startBall();
+  } else if (step === 'phone') {
+    startPhoneStep();
   }
 }
 
@@ -387,8 +404,8 @@ function escalate(steps, notice, kind) {
 }
 
 function finalize() {
-  let result = evaluate();
-  const missing = FULL_STEPS.filter((k) => !state.done[k]);
+  const result = evaluate();
+  const missing = resolveSteps(FULL_STEPS.filter((k) => !state.done[k]));
 
   // 1. Rezultat la limită → cerem semnalele lipsă (o singură dată).
   if (toneOf(result.total) === 'unsure' && !state.escalated && missing.length) {
@@ -402,8 +419,15 @@ function finalize() {
     state.integrityRun = true;
     state.integrityFirst = integrity;
     const devs = topDeviations(integrity).join(' și ');
-    return escalate([...missing, 'integrity'],
+    // Cu telefon legat, testul de integritate cere și posesia lui (dacă nu a fost deja dovedită acum).
+    const phoneCheck = profile.phone && !missing.includes('phone') && !(state.phoneProof && state.phoneProof.ok) ? ['phone'] : [];
+    return escalate([...missing, 'integrity', ...phoneCheck],
       `Comportament diferit de istoricul contului (${devs}). Urmează câteva teste de integritate.`, 'bad');
+  }
+  // Posesia telefonului legat (cu senzori umani) confirmă identitatea, ca o reautentificare.
+  if (integrity.suspicious && state.integrityRun && state.phoneProof && state.phoneProof.ok
+      && state.phoneProof.score >= THRESHOLDS.human) {
+    integrity = { ...integrity, suspicious: false, phoneOverride: true };
   }
   state.integrity = integrity;
 
@@ -644,6 +668,126 @@ function finishBall() {
   cancelAnimationFrame(raf);
   window.removeEventListener('deviceorientation', onOrient);
   state.done.ball = true;
+  state.done.body = true;
+  next();
+}
+
+// ============================================================
+//  Telefon legat: pairing și verificare corporală prin senzori
+// ============================================================
+let phoneCtx = null; // { secret, nonce } pentru ecranul curent (legare sau test)
+
+function publicUrl() {
+  try { return localStorage.getItem(PUBLIC_URL_KEY) || ''; } catch { return ''; }
+}
+// Telefonul trebuie să deschidă pagina prin HTTPS. Pe file:// folosim URL-ul public setat manual.
+function appBase() {
+  if (location.protocol === 'https:') return location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+  const u = publicUrl();
+  return u ? u.replace(/[#?].*$/, '').replace(/index\.html$/, '').replace(/\/?$/, '/') : '';
+}
+function phoneUrl(kind, ...parts) {
+  const base = appBase();
+  return base ? `${base}phone.html#${kind}=${parts.join('.')}` : '';
+}
+function renderQR(el, url) {
+  el.replaceChildren();
+  if (!url) {
+    el.append(h('div', { class: 'qr-missing' }, 'Lipsește URL-ul public. Folosește simularea sau setează URL-ul în ecranul de legare.'));
+    return;
+  }
+  if (typeof qrcode !== 'function') {
+    el.append(h('div', { class: 'qr-missing' }, 'Biblioteca QR nu s-a încărcat.'));
+    return;
+  }
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  el.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); // SVG generat local de bibliotecă
+}
+function setMsg(el, text, kind = 'info') {
+  el.textContent = text;
+  el.className = 'small msg ' + kind;
+}
+
+async function simulatePhone(kind, input, msgEl) {
+  const data = kind === 'emulator' ? CC.synthPhoneEmulator() : CC.synthPhoneHuman();
+  const res = CC.analyzeBody(data);
+  input.value = await CC.makeCode(phoneCtx.secret, phoneCtx.nonce, res.score);
+  setMsg(msgEl, `${kind === 'emulator' ? 'Emulator simulat' : 'Telefon real simulat'}: scor senzori ${Math.round(res.score * 100)}/100. `
+    + 'Codul semnat a fost completat. Apasă „Verifică”.');
+}
+
+// --- Legare ---
+function openPair() {
+  if (!CC.cryptoReady()) { setNotice('Browserul nu permite WebCrypto pe această pagină. Folosește HTTPS sau localhost.', 'bad'); return; }
+  cancelAnimationFrame(raf);
+  setNotice(null);
+  phoneCtx = { secret: CC.randomToken(16), nonce: CC.randomToken(8) };
+  const url = phoneUrl('pair', profile.id, phoneCtx.secret, phoneCtx.nonce);
+  renderQR($('#pair-qr'), url);
+  $('#pair-link').textContent = url;
+  $('#pair-url-box').hidden = location.protocol === 'https:';
+  $('#public-url').value = publicUrl();
+  $('#pair-code').value = '';
+  setMsg($('#pair-msg'), '');
+  show('pair');
+}
+async function verifyPair() {
+  const r = await CC.verifyCode(phoneCtx.secret, phoneCtx.nonce, $('#pair-code').value);
+  if (!r.ok) {
+    setMsg($('#pair-msg'), r.reason === 'format' ? 'Codul are 8 caractere, de forma XXXX-XXXX.' : 'Cod invalid. Verifică literele sau scanează din nou codul QR.', 'bad');
+    return;
+  }
+  if (r.score < PHONE.pairMinScore) {
+    setMsg($('#pair-msg'), `Telefonul a răspuns, dar senzorii nu arată o mână reală (${Math.round(r.score * 100)}/100). Am generat un cod QR nou. Ține telefonul în mână și reîncearcă.`, 'bad');
+    const msg = $('#pair-msg').textContent;
+    openPair();
+    setMsg($('#pair-msg'), msg, 'bad');
+    return;
+  }
+  profile.phone = { secret: phoneCtx.secret, linkedAt: clock(), firstScore: r.score };
+  saveProfile();
+  setMsg($('#pair-msg'), `Telefon legat (scor senzori ${Math.round(r.score * 100)}/100). De acum, stratul „Corp” folosește senzorii telefonului.`, 'ok');
+  setTimeout(toProfile, 1400);
+}
+function savePublicUrl() {
+  const v = $('#public-url').value.trim();
+  if (v && !/^https:\/\//i.test(v)) { setMsg($('#pair-msg'), 'URL-ul trebuie să înceapă cu https://', 'bad'); return; }
+  try { localStorage.setItem(PUBLIC_URL_KEY, v); } catch { /* ignorat */ }
+  const url = phoneUrl('pair', profile.id, phoneCtx.secret, phoneCtx.nonce);
+  renderQR($('#pair-qr'), url);
+  $('#pair-link').textContent = url;
+  setMsg($('#pair-msg'), v ? 'URL salvat. Codul QR a fost actualizat.' : 'URL șters.', 'ok');
+}
+
+// --- Pas de test ---
+function startPhoneStep() {
+  phoneCtx = { secret: profile.phone.secret, nonce: CC.randomToken(8) }; // nonce nou: un cod vechi nu poate fi refolosit
+  state.phoneTries = 0;
+  const url = phoneUrl('c', profile.id, phoneCtx.nonce);
+  renderQR($('#phone-qr'), url);
+  $('#phone-link').textContent = url;
+  $('#phone-code').value = '';
+  setMsg($('#phone-msg'), '');
+  show('phone');
+}
+function finishPhoneStep(proof) {
+  state.phoneProof = proof;
+  state.done.phone = true;
+  state.done.body = true;
+  next();
+}
+async function verifyPhoneStep() {
+  const r = await CC.verifyCode(phoneCtx.secret, phoneCtx.nonce, $('#phone-code').value);
+  if (r.ok) return finishPhoneStep({ ok: true, score: r.score });
+  state.phoneTries++;
+  if (state.phoneTries >= PHONE.maxTries) return finishPhoneStep({ ok: false, score: 0 });
+  setMsg($('#phone-msg'), `Cod invalid. Mai ai ${PHONE.maxTries - state.phoneTries} ${PHONE.maxTries - state.phoneTries === 1 ? 'încercare' : 'încercări'}.`, 'bad');
+}
+function skipPhone() {
+  state.queue.unshift('ball');
+  state.planned.add('ball');
   next();
 }
 
@@ -817,13 +961,28 @@ function evalBody(m) {
   return f;
 }
 
+// Stratul „Corp” prin telefon: semnătura e o poartă, scorul vine din senzori.
+function phoneLayer() {
+  const p = state.phoneProof;
+  const features = p.ok
+    ? [
+      feature('Semnătura telefonului legat', 'validă', 1, 'Codul a fost semnat de telefonul legat la cont, pentru această sesiune. Nu poate fi refolosit.'),
+      feature('Senzorii telefonului', `${Math.round(p.score * 100)}/100`, p.score, p.score >= THRESHOLDS.human
+        ? 'Tremur fiziologic, reacții umane la comenzi aleatorii, giroscop consecvent cu orientarea.'
+        : 'Semnalele senzorilor nu arată ca ale unui telefon ținut în mână.'),
+    ]
+    : [feature('Semnătura telefonului legat', 'invalidă', 0.05, `${PHONE.maxTries} coduri greșite. Codul nu a venit de la telefonul legat.`)];
+  return { key: 'body', title: '03 · Corp (telefon)', features, score: p.ok ? p.score : 0.05 };
+}
+
 // Doar straturile parcurse intră în scor; ponderile se renormalizează.
 function evaluate() {
   const m = {};
   const layer = (key, title, features) => ({ key, title, features, score: avg(features.map((x) => x.score)) });
   const layers = [layer('presence', '01 · Prezență', evalPresence(!!state.done.type, m))];
   if (state.done.dilemma) layers.push(layer('values', '02 · Valori', evalValues(m)));
-  if (state.done.ball) layers.push(layer('body', '03 · Corp', evalBody(m)));
+  if (state.done.body && state.phoneProof) layers.push(phoneLayer());
+  else if (state.done.body) layers.push(layer('body', '03 · Corp', evalBody(m)));
   const wsum = layers.reduce((a, l) => a + WEIGHTS[l.key], 0);
   layers.forEach((l) => { l.weight = WEIGHTS[l.key] / wsum; });
   return { layers, total: layers.reduce((a, l) => a + l.score * l.weight, 0), metrics: m };
@@ -905,11 +1064,37 @@ function renderChrome() {
     h('p', { class: 'p-plan' }, h('b', {}, 'Testul tău: '),
       profile.watch > 0 ? `complet, cont în observație încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}.` : tier.plan),
     h('p', { class: 'p-plan muted small' }, integrityLine),
+    phoneRow(),
     hist,
     h('div', { class: 'p-tools' },
       h('span', { class: 'p-time' }, 'Demo:'), advBtn, takeBtn, resetBtn,
       days ? h('span', { class: 'p-time' }, `Timp simulat: +${days} ${days === 1 ? 'zi' : 'zile'}`) : null),
   );
+}
+
+function phoneRow() {
+  const row = h('div', { class: 'phone-row' });
+  if (profile.phone) {
+    const d = new Date(profile.phone.linkedAt).toLocaleDateString('ro-RO');
+    const unlink = h('button', { class: 'ghost sm' }, 'Dezleagă');
+    let armed = false;
+    unlink.addEventListener('click', () => {
+      if (!armed) { armed = true; unlink.textContent = 'Sigur? Apasă din nou'; return; }
+      profile.phone = null;
+      saveProfile();
+      renderChrome();
+    });
+    row.append(h('span', { class: 'phone-ico on' }, '📱'),
+      h('span', {}, h('b', {}, 'Telefon legat'), ` din ${d}. Stratul „Corp” folosește senzorii lui; reputația crește ×${PHONE.bonus}.`),
+      unlink);
+  } else {
+    const link = h('button', { class: 'sm' }, 'Leagă un telefon');
+    link.addEventListener('click', openPair);
+    row.append(h('span', { class: 'phone-ico' }, '📱'),
+      h('span', {}, h('b', {}, 'Niciun telefon legat. '), 'Leagă unul ca să dovedești că există un corp în spatele contului.'),
+      link);
+  }
+  return row;
 }
 
 function renderResult({ layers, total }, rep, integrity) {
@@ -1006,9 +1191,13 @@ function renderIntegrity(integrity) {
   }
 
   const fail = integrity.suspicious;
+  const pill = fail ? ['bot', 'schimbare suspectă'] : integrity.phoneOverride ? ['unsure', 'confirmat cu telefonul'] : ['human', 'consecvent'];
   box.append(h('div', { class: 'rc-head' },
     h('span', { class: 'rc-title' }, 'Integritate față de istoricul contului'),
-    h('span', { class: 'pill', style: `color:var(--${fail ? 'bot' : 'human'})` }, fail ? 'schimbare suspectă' : 'consecvent')));
+    h('span', { class: 'pill', style: `color:var(--${pill[0]})` }, pill[1])));
+  if (integrity.phoneOverride) {
+    box.append(h('p', { class: 'small' }, 'Comportamentul a rămas diferit de istoric, dar ai dovedit că deții telefonul legat și că îl ții în mână. Asta contează ca reautentificare.'));
+  }
 
   const first = state.integrityFirst;
   box.append(h('p', { class: 'muted small' }, first
@@ -1045,8 +1234,8 @@ function linePath(points, stepPx, dtMs, t0) {
   return out;
 }
 function markAllDone() {
-  state.done = { type: true, dilemma: true, ball: true };
-  state.planned = new Set(FULL_STEPS);
+  state.done = { type: true, dilemma: true, ball: true, body: true };
+  state.planned = new Set(['type', 'dilemma', 'ball']);
   state.dilemmaIds = [...ALL_DILEMMAS];
   state.simulated = true;
 }
@@ -1200,6 +1389,17 @@ const toProfile = () => { cancelAnimationFrame(raf); setNotice(null); renderChro
 $('#farm-back').addEventListener('click', toProfile);
 $('#to-profile').addEventListener('click', toProfile);
 $('#rep-chip').addEventListener('click', toProfile);
+
+$('#pair-verify').addEventListener('click', verifyPair);
+$('#pair-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPair(); });
+$('#pair-save-url').addEventListener('click', savePublicUrl);
+$('#pair-sim').addEventListener('click', () => simulatePhone('human', $('#pair-code'), $('#pair-msg')));
+$('#pair-back').addEventListener('click', toProfile);
+$('#phone-verify').addEventListener('click', verifyPhoneStep);
+$('#phone-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPhoneStep(); });
+$('#phone-sim').addEventListener('click', () => simulatePhone('human', $('#phone-code'), $('#phone-msg')));
+$('#phone-sim-emu').addEventListener('click', () => simulatePhone('emulator', $('#phone-code'), $('#phone-msg')));
+$('#phone-skip').addEventListener('click', skipPhone);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 
 applyDecay(profile, clock());
