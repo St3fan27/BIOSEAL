@@ -66,7 +66,15 @@
     const mountIt = () => {
       const host = $('#pf-stage');
       if (ctl) ctl.update(data);
-      else ctl = Body3D.mount(host, data, { sex: DEMO ? 'm' : ((Auth.get(user) || {}).sex || ((Auth.get(user) || {}).profile || {}).sex || 'm'), onSexChange: (sx) => { if (!DEMO && user) Auth.update(user, { sex: sx }); }, onStartTest: (zid, testId) => { location.href = testId ? `phone.html#x=${encodeURIComponent(testId)}` : 'phone.html'; } });
+      else ctl = Body3D.mount(host, data, {
+        sex: DEMO ? 'm' : ((Auth.get(user) || {}).sex || ((Auth.get(user) || {}).profile || {}).sex || 'm'),
+        onSexChange: (sx) => { if (!DEMO && user) Auth.update(user, { sex: sx }); },
+        onStartTest: (zid, testId) => { location.href = testId ? `phone.html#x=${encodeURIComponent(testId)}` : 'phone.html'; },
+        onRandomTest: () => {
+          const t = window.CC && CC.pickRandomTest ? CC.pickRandomTest() : { id: 'breath' };
+          location.href = `phone.html#x=${encodeURIComponent(t.id)}`;
+        },
+      });
       if (focus) setTimeout(() => ctl.focus(focus), 1200);
     };
     if (window.Body3D) mountIt();

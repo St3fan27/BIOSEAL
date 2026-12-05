@@ -10,7 +10,7 @@ const crypto = require('node:crypto');
 const { put, list, get } = require('@vercel/blob');
 
 const MAX_BYTES = 4_000_000;
-const LABELS = new Set(['om', 'poza', 'deget', 'altceva']);
+const LABELS = new Set(['om', 'robot', 'poza', 'deget', 'altceva']);
 const safe = (s, n) => String(s == null ? '' : s).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, n);
 const send = (res, status, obj) => { res.setHeader('Cache-Control', 'no-store'); res.status(status).json(obj); };
 
@@ -31,19 +31,24 @@ module.exports = async function handler(req, res) {
       if (b.update) {
         const id = safe(b.update, 60);
         if (!id) return send(res, 400, { error: 'id lipsă' });
-        const label = LABELS.has(b.label) ? b.label : null;
-        await put(`etichete/${id}.json`, JSON.stringify({ id, label, note: String(b.note || '').slice(0, 200), at: new Date().toISOString() }),
+        if (!LABELS.has(b.label)) return send(res, 400, { error: 'label required' });
+        const label = b.label;
+        await put(`etichete/${id}.json`, JSON.stringify({ id, label, note: String(b.note || '').slice(0, 300), at: new Date().toISOString() }),
           { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
         return send(res, 200, { ok: true });
       }
 
       const rec = b.record;
       if (!rec || typeof rec !== 'object' || !/^[a-z]{2,12}$/.test(rec.test || '')) return send(res, 400, { error: 'test invalid' });
-      const body = JSON.stringify({ ...rec, primitPeServer: new Date().toISOString() });
+      if (!LABELS.has(rec.label)) return send(res, 400, { error: 'label required' });
+      const cleanNote = typeof rec.note === 'string' ? rec.note.slice(0, 300) : '';
+      const body = JSON.stringify({ ...rec, label: rec.label, note: cleanNote, primitPeServer: new Date().toISOString() });
       if (body.length > MAX_BYTES) return send(res, 413, { error: 'prea mare' });
       const id = `${Date.now().toString(36)}-${rec.test}-${safe(rec.id, 24) || crypto.randomBytes(4).toString('hex')}`;
       await put(`teste/${new Date().toISOString().slice(0, 10)}/${id}.json`, body,
         { access: 'private', contentType: 'application/json', addRandomSuffix: false });
+      await put(`etichete/${id}.json`, JSON.stringify({ id, label: rec.label, note: cleanNote, at: new Date().toISOString() }),
+        { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
       return send(res, 200, { ok: true, id });
     }
 
