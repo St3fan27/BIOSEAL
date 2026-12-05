@@ -81,6 +81,11 @@
     else window.addEventListener('body3d-ready', mountIt, { once: true });
   }
 
+  // Testul se face pe altă pagină (phone.html): când contul se schimbă, manechinul se actualizează singur.
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === 'cc_accounts_v1' && ctl && !DEMO) ctl.update(bodyData());
+  });
+
   function step(k, cls) {
     const li = document.querySelector(`#pf-steps li[data-k="${k}"]`);
     if (!li) return;

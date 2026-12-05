@@ -12,6 +12,18 @@
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
   const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
 
+  // Culoarea ochiului din telemetria „Ochi viu” (codul semnat de telefon are doar nuanța și saturația).
+  function eyeFromTel(tel) {
+    if (!tel || (tel.irisHue == null && !tel.eyeName)) return null;
+    const sat = tel.irisSat != null ? tel.irisSat / 100 : 0.2;
+    const lum = tel.irisLum != null ? tel.irisLum / 100 : 0.42;
+    const hue = tel.irisHue ?? 30;
+    const name = tel.eyeName || (root.CC && root.CC.eyeColorName ? root.CC.eyeColorName(hue, sat, lum) : 'căprui');
+    const e = { hue, sat, lum, name };
+    if (tel.irisR != null) Object.assign(e, { r: tel.irisR, g: tel.irisG, b: tel.irisB });
+    return e;
+  }
+
   const ZONES = [
     {
       id: 'hand', name: 'Palmă / antebraț', short: 'Palmă', tests: ['rhythm', 'newton', 'tap', 'tremor', 'draw'],
@@ -116,9 +128,19 @@
       };
     }
 
-    // culoarea ochilor măsurată la „Ochi viu” (laptop: profile.eyeColor, telefon: ultimul rezultat cu ochi)
-    const phoneEye = phone.filter((r) => r.eye && r.eye.name).sort((a, b) => b.t - a.t)[0];
-    const eyeCands = [p && p.eyeColor, phoneEye && { ...phoneEye.eye, t: phoneEye.t }].filter(Boolean).sort((a, b) => (b.t || 0) - (a.t || 0));
+    // Culoarea ochilor măsurată la „Ochi viu”; câștigă cel mai recent test. Surse: profilul de pe laptop
+    // (eyeColor, telemetria din testStats), rezultatele de pe telefon (eye complet sau doar telemetria din
+    // codul semnat). Fără niciun test, eyeColor lipsește și animația rămâne cea implicită.
+    const eyeCands = [];
+    if (p && p.eyeColor) eyeCands.push(p.eyeColor);
+    const irisStats = (p && p.testStats && p.testStats.iris) || [];
+    if (irisStats.length) { const s = irisStats[irisStats.length - 1]; const e = eyeFromTel(s); if (e) eyeCands.push({ ...e, t: s.t }); }
+    for (const r of phone) {
+      if (r.test !== 'iris' && !(r.eye && r.eye.name)) continue;
+      const e = r.eye && r.eye.name ? r.eye : eyeFromTel(r.tel);
+      if (e) eyeCands.push({ ...e, t: r.t });
+    }
+    eyeCands.sort((a, b) => (b.t || 0) - (a.t || 0));
     if (eyeCands[0]) zones.eyes.eyeColor = eyeCands[0];
 
     const rep = p ? p.rep || 0 : Math.min(100, avg(phone.slice(-10).map((r) => r.score)) * phone.length * 8);
@@ -168,5 +190,5 @@
     return { user: 'demo', profile: { rep, history: [], eyeColor }, bodyResults: res };
   }
 
-  root.BodyData = { ZONES, zoneOfTest, collect, demoAccount, toneOf, testIdFromName };
+  root.BodyData = { ZONES, zoneOfTest, collect, demoAccount, toneOf, testIdFromName, eyeFromTel };
 })(typeof window !== 'undefined' ? window : globalThis);

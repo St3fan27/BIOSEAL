@@ -835,6 +835,16 @@ function mount(host, data, opts = {}) {
     M.setEyeColor(irisColor(S.data.zones.eyes && S.data.zones.eyes.eyeColor));
     M.applyLevels(lv);
   }
+  // Un test „Ochi viu” nou schimbă imediat culoarea ochilor: pe manechin și în animația deschisă.
+  function refreshEyeColor() {
+    const ec = S.data.zones.eyes && S.data.zones.eyes.eyeColor;
+    M.setEyeColor(irisColor(ec));
+    if (S.levels) M.applyLevels(S.levels);
+    if (S.eye) {
+      const col = irisColor(ec);
+      Object.assign(S.eye, { color: col ? new THREE.Color().copy(col).convertLinearToSRGB() : null, hex: col ? col.getHexString() : null, colorName: ec && ec.name });
+    }
+  }
   function morphTo(t, dur = 2.6) {
     const from = S.trustShown;
     return tweens.add(dur, (k) => { S.trustShown = lerp(from, t, k); applyTrust(S.trustShown); }, { ease: easeInOut });
@@ -1556,6 +1566,7 @@ function mount(host, data, opts = {}) {
       S.data = nd;
       renderHud();
       renderTags();
+      refreshEyeColor();
       if (!S.focus) morphTo(nd.trust, 2.4);
     },
     focus(zid) { if (zid && S.data.zones[zid]) focusZone(zid); else goBack(); },

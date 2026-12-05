@@ -1276,6 +1276,8 @@ async function verifyBreathCode() {
     env: ambient,
     features: feats,
     tel: r.tel || null,
+    // culoarea ochiului din codul semnat (nuanță + saturație), ca manechinul să o preia
+    eye: testMeta.id === 'iris' && window.BodyData ? BodyData.eyeFromTel(r.tel) : null,
     breath: null,
     at: clock(),
   });
