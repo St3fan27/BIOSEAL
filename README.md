@@ -38,7 +38,7 @@ Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot
 
 ### Cercetare: alte teste fizice cu telefonul / NFC
 
-Cinci rapoarte independente (senzori, cameră/puls, NFC, atestare/passkeys, proximitate/audio) și sinteza lor sunt în [`research/`](research/00-sinteza.md). Concluzia pe scurt:
+Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-telefonul--nfc). Concluzia pe scurt:
 - **cel mai mare câștig** vine din a lega telefonul de **calculatorul sesiunii**: comenzile afișate pe laptop, ritmul de atingeri sincronizat, consecvența fizică;
 - urmează **înlocuirea secretului din QR cu un passkey**, pentru că azi scorul poate fi falsificat de cine are secretul.
 
@@ -173,6 +173,97 @@ Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `W
 - **Amprenta comportamentală e o dată biometrică.** Cere consimțământ explicit, stocare criptată și conformitate GDPR.
 - **Accesibilitatea:** persoanele cu dizabilități motorii nu trebuie blocate de stratul „Corp”. Ar fi nevoie de o alternativă.
 - **Telefon:** secretul ajunge pe telefon prin QR (oricine fotografiază codul îl poate copia) și stă în `localStorage`. În producție, telefonul ar trebui să genereze o cheie proprie (WebAuthn / passkey, cu atestare hardware), iar rezultatul să ajungă la server direct, nu printr-un cod tastat. Un atacator cu un telefon real ținut de un om trece testul. Telefonul dovedește un corp, nu intenția lui.
+
+## Cercetare: alte teste fizice cu telefonul / NFC
+
+Cinci analize independente au comparat câte o familie de teste fizice, cu aceeași grilă (6 criterii × 5 puncte = 30): **senzori de mișcare** (8 teste), **cameră și puls** (7), **NFC** (7), **atestare hardware și passkeys** (7), **proximitate, audio și atingere** (8). Mai jos e sinteza lor.
+
+### 1. Verificarea rapoartelor
+
+- **Structură:** toate cele 5 respectă formatul cerut: secțiunile pe test, tabelul comparativ, recomandarea, sursele, iar faptele sunt marcate „verificat / estimat / incert”.
+- **Fapte cheie verificate (corecte):**
+  - Web NFC există doar în Chrome pe Android (≥ 89) și citește doar NDEF, nu APDU, deci **pașaportul sau CEI nu pot fi citite din browser**;
+  - WebAuthn prin NFC merge și pe iPhone;
+  - nu există API web pentru barometru, iar magnetometrul e ascuns în spatele unui flag în Chrome;
+  - passkey-urile de pe telefoanele obișnuite întorc atestare `none`;
+  - `Touch.force` e adesea 0 pe telefoanele fără senzor de presiune;
+  - aprinderea blițului (torch) pe iOS Safari e corect marcată ca incertă.
+- **De reținut:** punctajele sunt judecăți ale fiecărui agent, iar scala diferă puțin de la un raport la altul. Diferențele de 1–2 puncte nu contează. Totalul cu ponderi egale favorizează testele ieftine, așa că mai jos dublez ponderea criteriului **Anti-AI**, scopul proiectului (maxim 35).
+- **Cifrele din studii** (acuratețe PPG, rate de eroare la mers) vin în mare parte din rezumate. Verificați-le în lucrarea originală înainte de a le pune pe un slide.
+
+### 2. Problemă critică găsită în prototip
+
+> **Scorul e calculat și semnat pe telefon.** Cine are secretul din QR-ul de legare poate apela `CC.makeCode(secret, nonce, 1.0)` și obține un cod valid cu scor 100, fără niciun senzor.
+
+Patru din cinci rapoarte ajung independent la aceeași concluzie: **fără verificare pe server și fără o cheie hardware, niciun test de senzori nu rezistă unui atacator care țintește anume sistemul.** Repararea are două părți:
+
+1. **Telefonul trimite caracteristicile brute, iar analiza o face verificatorul** (calculatorul acum, serverul în producție). Codul de 8 caractere nu are loc pentru ele, deci e nevoie de alt canal: QR afișat pe telefon și citit de webcam, sunet, sau backend.
+2. **Semnătura se face cu un passkey sau o cheie din Secure Enclave / StrongBox** (cipul securizat al telefonului) în locul secretului HMAC din QR.
+
+### 3. Clasament comun (doar candidații de top din fiecare raport)
+
+| Test | Familie | Anti-AI | Total /30 | Ponderat /35 | Merge din browser | Ce adaugă |
+|---|---|---|---|---|---|---|
+| Cod dinamic de pe ecranul laptopului, citit cu camera telefonului | cameră | 3 | 25 | **28** | da | proximitate față de calculatorul sesiunii |
+| Consecvență fizică între senzori (întărită) | mișcare | 3 | 25 | **28** | da (există parțial) | fizică reală, invizibil pentru utilizator |
+| Comenzi aleatorii de înclinare | mișcare | 3 | 24 | 27 | da (există) | challenge-response |
+| Ritm de atingeri sincronizat cu laptopul | proximitate (+mișcare) | 3–4 | 23–24 | **27** | da | aceeași mână reacționează la ecranul laptopului |
+| Tag NTAG 424 DNA (SUN) + corelare cu senzorii | NFC | 3–4 | 23–24 | 27 | doar Android complet | obiect fizic real lângă calculator |
+| Face ID / amprentă (user verification) | atestare | 2 | 25 | 27 | da | interacțiune locală, ieftin |
+| Passkey hybrid (QR + Bluetooth de la laptop la telefon) | atestare/proximitate | 3–4 | 20–21 | 23–25 | da (Bluetooth pe laptop) | proximitate verificată de sistemul de operare |
+| Consecvență între mișcarea văzută de cameră și giroscop | cameră | 4 | 21 | 25 | da | contra video injectat |
+| Rezultatul senzorilor semnat cu cheie hardware | atestare | 3 | 21 | 24 | da (cere domeniu fix) | **repară falsificarea scorului** |
+| Puls cu degetul pe cameră și blițul aprins | cameră | 3 | 21 | 24 | Android da, iOS incert | țesut viu |
+| Pașaport / CEI cu dovadă zero-knowledge | NFC | 5 | 17 | 22 | **nu** (aplicație nativă) | **persoană unică** |
+| Play Integrity / App Attest | atestare | 4 | 13 | 17 | **nu** (aplicație nativă) | dispozitiv real, nealterat |
+
+**Respinse în unanimitate sau aproape:**
+- **Vocea:** se clonează ușor și e biometrie.
+- **Pulsul din video-ul feței:** are bias de ten, iar deepfake-urile au deja puls.
+- **Mersul (gait):** exclude utilizatorii de scaun cu rotile.
+- **Barometrul:** nu are API web.
+- **Cardul bancar:** cade sub regulile PCI (securitatea datelor de card) și nu aduce valoare anti-AI.
+- **Tap-ul telefon-la-telefon:** cere aplicații native pe ambele dispozitive.
+- **UWB:** merge doar în aplicații native.
+- **Atestarea „direct”:** pe telefoanele obișnuite întoarce `none`.
+
+### 4. Concluzia: ce lipsește de fapt
+
+Patru din cinci rapoarte au ajuns independent la **aceeași gaură**: telefonul dovedește că există o mână, dar **nu că mâna e lângă calculatorul de pe care se face sesiunea**. Cel mai realist atac rămâne:
+
+> un om plătit ține telefonul în altă parte, iar botul face restul pe desktop.
+
+Testele care închid această gaură (codul de pe ecranul laptopului, ritmul sincronizat, tag-ul NFC lângă monitor, passkey-ul hybrid) au în comun un lucru: **telefonul trebuie să reacționeze la ceva ce apare acum pe calculatorul sesiunii.** Aceasta e direcția cu cel mai mare câștig.
+
+### 5. Recomandarea finală
+
+#### Cea mai bună implementare pentru hackathon: un test de 15 s cu telefonul lângă calculator
+
+```
+calculator: arată nonce + comenzile (NU pe telefon)
+  └─ telefon: 4 s nemișcat (tremur)                          ← există
+  └─ telefon: execută 3 comenzi văzute pe ecranul laptopului ← 1–2 h
+  └─ telefon: 5 atingeri în ritmul unui stimul de pe laptop  ← 6–8 h
+  └─ consecvență fizică pe toate datele                      ← 3–4 h
+  └─ cod semnat (nonce + secvența detectată + scor)
+```
+
+| Prioritate | Ce | De ce | Efort |
+|---|---|---|---|
+| **1** | **Comenzile de înclinare afișate pe calculator, nu pe telefon.** Telefonul raportează secvența detectată, iar calculatorul o compară cu cea afișată. | Cea mai ieftină schimbare cu cel mai mare efect: un script de pe telefon nu mai poate citi provocarea, iar testul dovedește că cine ține telefonul **vede ecranul calculatorului**. | 1–2 h |
+| **2** | **Ritm de atingeri sincronizat cu un stimul de pe laptop**, plus `radiusX`/`force` citite pasiv, ca bonus. | Leagă în timp real mâna de ecranul sesiunii. Nu cere permisiuni noi și merge pe iOS și Android. Recomandat de 2 rapoarte independent. | 6–8 h |
+| **3** | **Consecvența fizică întărită** (gravitație + giroscop + orientare), cu pondere mai mare decât tremurul. | Invizibilă pentru utilizator. Atacatorul trebuie să simuleze fizică completă, nu doar unghiuri. | 3–4 h |
+| **4** | **Passkey în locul secretului HMAC** (după deploy, cere domeniu fix). | Repară problema critică din secțiunea 2. | ~1 zi |
+
+**Dacă rămâne timp:** pulsul cu degetul pe cameră, făcut în aceleași 4 s de nemișcare (fără pas nou pentru utilizator). E doar un bonus, pentru că pe iPhone blițul e incert.
+
+**Pentru pitch, ca planuri de viitor:**
+- **Pașaport / CEI cu dovadă zero-knowledge** (zkPassport / Self): singura soluție pentru **unicitatea persoanei**, cerută doar pentru scoruri incerte repetate. Suportul pentru CEI e de confirmat.
+- **Aplicație nativă cu Play Integrity / App Attest:** face credibile datele senzorilor.
+- **Analiza pe server.**
+
+#### Ce rămâne nerezolvat, orice am alege
+**Un om plătit, cu un telefon real, așezat lângă laptop, trece toate testele fizice.** Corp nu înseamnă proprietarul contului și nici intenția lui. Acest caz e acoperit doar parțial, de straturile de Reputație și Integritate. Spuneți-o deschis juriului.
 
 ## Idei următoare
 
