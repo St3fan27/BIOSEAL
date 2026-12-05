@@ -47,6 +47,17 @@ class Tweens {
   }
 }
 
+// Culoarea irisului, din ce a măsurat camera la „Ochi viu” (nuanță, saturație, luminozitate).
+// Camera spală culorile, deci saturația e ridicată ușor; griurile rămân gri.
+function irisColor(eye) {
+  if (!eye) return null;
+  const gray = /gri|negru|închis/.test(eye.name || '') && (eye.sat || 0) < 0.12;
+  const h = ((eye.hue ?? 30) % 360) / 360;
+  const sat = gray ? 0.06 : Math.min(0.72, Math.max(0.28, (eye.sat || 0.2) * 2.2));
+  const lum = Math.min(0.5, Math.max(0.2, (eye.lum || 0.4) * 0.72));
+  return new THREE.Color().setHSL(h, sat, lum, THREE.SRGBColorSpace);
+}
+
 // ---------- Shadere ----------
 // Particulele respirației (aburul).
 function breathMaterial() {
@@ -347,6 +358,8 @@ function buildMannequin(sex = 'm') {
   const SK = new THREE.Color().setRGB(0.85, 0.63, 0.5, THREE.SRGBColorSpace);
   const nC = NEUTRAL, rC = ROBOT, dC = ROBOT_DARK;
   let lastKey = '';
+  let eyeCol = null; // culoarea ochilor utilizatorului (după testul „Ochi viu”)
+  const setEyeColor = (c) => { eyeCol = c || null; };
   function applyLevels(lv) {
     const pv = PARTS.map((id) => lv[id] || 0);
     const key = pv.map((x) => x.toFixed(3)).join(',') + (lv.hair || 0).toFixed(3);
@@ -397,7 +410,7 @@ function buildMannequin(sex = 'm') {
     eyeMat.clearcoat = hu + ro * 0.6;
     eyeMat.roughness = lerp(0.55, 0.2, Math.max(hu, ro));
     irisMat.opacity = pupilMat.opacity = clamp01(Math.max(hu, ro) * 2);
-    irisMat.color.set('#4f6a3a').lerp(new THREE.Color('#1a1d22'), ro);
+    irisMat.color.copy(eyeCol || new THREE.Color('#4f6a3a')).lerp(new THREE.Color('#1a1d22'), ro);
     irisMat.emissiveIntensity = 1.6 * ro;
     lipMat.opacity = clamp01((hu - 0.2) / 0.5);
     lips.visible = lipMat.opacity > 0.01;
@@ -412,7 +425,7 @@ function buildMannequin(sex = 'm') {
   const setGlow = (zid, o) => { glowMat.uniforms.uZoneOp.value[ZI[zid]] = o; };
 
   return {
-    root, proxies, anchors, eyes, lips, applyLevels, setGlow, sex,
+    root, proxies, anchors, eyes, lips, applyLevels, setGlow, setEyeColor, sex,
     joints: { chest: bChest, head: bHead, arms },
   };
 }
@@ -484,6 +497,18 @@ function makeIrisPainter(seed = 7) {
     const pr = R * pupil;
     const ig = ctx.createRadialGradient(cx, cy, pr, cx, cy, R);
     if (robot) { ig.addColorStop(0, '#ff3b4a'); ig.addColorStop(0.25, '#7a1020'); ig.addColorStop(0.6, '#2a2f37'); ig.addColorStop(1, '#0e1115'); }
+    else if (o.color) {
+      // irisul utilizatorului: centru mai cald și luminos, margine închisă
+      const c = o.color, css = (k, mix = null) => {
+        let r = c.r, g = c.g, b = c.b;
+        if (mix) { r += (mix[0] - r) * mix[3]; g += (mix[1] - g) * mix[3]; b += (mix[2] - b) * mix[3]; }
+        return `rgb(${Math.round(255 * Math.min(1, r * k))},${Math.round(255 * Math.min(1, g * k))},${Math.round(255 * Math.min(1, b * k))})`;
+      };
+      ig.addColorStop(0, css(1.35, [0.83, 0.6, 0.29, 0.45]));
+      ig.addColorStop(0.3, css(1.15));
+      ig.addColorStop(0.65, css(0.85));
+      ig.addColorStop(1, css(0.35));
+    }
     else { ig.addColorStop(0, '#d39a4a'); ig.addColorStop(0.28, '#9a6a34'); ig.addColorStop(0.62, '#5d6b47'); ig.addColorStop(1, '#25301f'); }
     ctx.fillStyle = ig;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
@@ -807,6 +832,7 @@ function mount(host, data, opts = {}) {
   function applyTrust(t) {
     const lv = morphLevels(t);
     S.levels = lv;
+    M.setEyeColor(irisColor(S.data.zones.eyes && S.data.zones.eyes.eyeColor));
     M.applyLevels(lv);
   }
   function morphTo(t, dur = 2.6) {
@@ -1005,7 +1031,10 @@ function mount(host, data, opts = {}) {
     const lat = Math.min(700, Math.max(150, tel.latencyMs || 290)) / 1000;
     const dil = Math.min(0.6, Math.max(0.02, (tel.dilatePct || 18) / 100));
     const p0 = 0.4, pc = p0 * (1 - c), pd = Math.min(0.62, Math.max(pc, pc * (1 + dil)));
-    S.eye = { t: 0, p0, pc, pd, lat, flashAt: 1.4, darkAt: 3.6, end: 6.2, trace: [], robot: (S.levels.head || 0) < -0.5, measured: !!tel.constrictPct, tel };
+    const ec = z.eyeColor || null;
+    const col = irisColor(ec);
+    S.eye = { t: 0, p0, pc, pd, lat, flashAt: 1.4, darkAt: 3.6, end: 6.2, trace: [], robot: (S.levels.head || 0) < -0.5, measured: !!tel.constrictPct, tel,
+      color: col ? new THREE.Color().copy(col).convertLinearToSRGB() : null, hex: col ? col.getHexString() : null, colorName: ec && ec.name };
     eyeCanvas.hidden = false;
     requestAnimationFrame(() => eyeCanvas.classList.add('on'));
     return tweens.wait(5.2);
@@ -1039,7 +1068,7 @@ function mount(host, data, opts = {}) {
     // fundal
     ctx.fillStyle = `rgba(6,9,13,${0.92})`;
     ctx.fillRect(0, 0, w, h);
-    paintIris(ctx, cx, cy, R, pupil, { robot: e.robot, flash, t });
+    paintIris(ctx, cx, cy, R, pupil, { robot: e.robot, flash, t, color: e.color });
     if (dark > 0) { ctx.fillStyle = `rgba(0,0,0,${0.35 * dark})`; ctx.fillRect(0, 0, w, h); }
     // HUD: inele, gradații, ținte
     ctx.save();
@@ -1102,6 +1131,13 @@ function mount(host, data, opts = {}) {
     ctx.fillText(`SCANARE IRIS · REFLEX PUPILAR${e.robot ? ' · SENZOR OPTIC' : ''}`, tx, ty);
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fillText(`FAZĂ ${phase}   T+${fmt(t, 2)} s`, tx, ty + fs * 1.5);
+    if (e.colorName && e.color && !e.robot) {
+      ctx.fillText(`IRIS ${e.colorName.toUpperCase()}`, tx + fs * 1.4, ty + fs * 3);
+      ctx.fillStyle = `#${e.hex}`;
+      ctx.beginPath(); ctx.arc(tx + fs * 0.5, ty + fs * 2.65, fs * 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = dpr; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    }
     // pe ecrane înguste, valorile trec sub titlu în loc de dreapta
     const narrow = availW < 560 * dpr;
     ctx.textAlign = narrow ? 'left' : 'right';
@@ -1245,8 +1281,18 @@ function mount(host, data, opts = {}) {
       // valorile măsurate, mari (în stilul scanării)
       const tel = z.last.tel || {};
       const cells = z.metrics.filter((m) => tel[m.k] != null && tel[m.k] !== 0);
-      if (cells.length) {
+      const eyeC = zid === 'eyes' && z.eyeColor ? irisColor(z.eyeColor) : null;
+      if (cells.length || eyeC) {
         const grid = el('div', 'b3-grid');
+        if (eyeC) {
+          const c = el('div', 'b3-cell b3-eyecell');
+          const sw = el('i', 'b3-swatch');
+          sw.style.background = `#${eyeC.getHexString()}`;
+          const v = el('b');
+          v.append(sw, z.eyeColor.name);
+          c.append(el('small', '', 'Culoarea ochilor (măsurată)'), v);
+          grid.append(c);
+        }
         for (const m of cells) {
           const c = el('div', 'b3-cell');
           c.append(el('small', '', m.label), el('b', '', `${fmt(tel[m.k], m.d)}${m.unit}`));

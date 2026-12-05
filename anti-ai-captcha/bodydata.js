@@ -116,6 +116,11 @@
       };
     }
 
+    // culoarea ochilor măsurată la „Ochi viu” (laptop: profile.eyeColor, telefon: ultimul rezultat cu ochi)
+    const phoneEye = phone.filter((r) => r.eye && r.eye.name).sort((a, b) => b.t - a.t)[0];
+    const eyeCands = [p && p.eyeColor, phoneEye && { ...phoneEye.eye, t: phoneEye.t }].filter(Boolean).sort((a, b) => (b.t || 0) - (a.t || 0));
+    if (eyeCands[0]) zones.eyes.eyeColor = eyeCands[0];
+
     const rep = p ? p.rep || 0 : Math.min(100, avg(phone.slice(-10).map((r) => r.score)) * phone.length * 8);
     const tested = ZONES.map((z) => zones[z.id]).filter((z) => z.has);
     // Încrederea: 60% scorurile pe zone, 40% reputația. Fără niciun test: manechin neutru (0,5).
@@ -159,7 +164,8 @@
       F('Variabilitatea sincronizării', s('±21 ms', '±0 ms'), s(1, 0.05), s('Variație naturală de la o bătaie la alta.', 'Atingeri perfect egale cu bătaia.')),
     ]));
     const rep = mixed ? 48 : good ? 96 : 4;
-    return { user: 'demo', profile: { rep, history: [] }, bodyResults: res };
+    const eyeColor = good ? { r: 92, g: 118, b: 78, hue: 98, sat: 0.22, lum: 0.4, name: 'verde', t: now } : null;
+    return { user: 'demo', profile: { rep, history: [], eyeColor }, bodyResults: res };
   }
 
   root.BodyData = { ZONES, zoneOfTest, collect, demoAccount, toneOf, testIdFromName };

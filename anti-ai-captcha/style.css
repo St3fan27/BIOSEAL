@@ -947,6 +947,8 @@ body.home-full .top { margin-bottom: 12px; }
 @container (max-width: 520px) {
   .b3:not(.b3-full) .b3-sex { right: auto; left: 10px; top: 46px; }
 }
+.b3-eyecell b { display: flex; align-items: center; gap: 8px; font-family: system-ui, sans-serif; font-size: 15px; }
+.b3-swatch { width: 18px; height: 18px; border-radius: 50%; flex: none; border: 2px solid rgba(255,255,255,.7); box-shadow: 0 0 0 3px rgba(0,0,0,.35) inset; }
 
 /* Ghid detaliat înainte de fiecare test */
 .test-guide { margin: 14px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
