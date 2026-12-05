@@ -96,6 +96,7 @@
 
       <!-- Cu telefon legat (sau după „Continuă fără telefon”) -->
       <div id="home-ready" class="home" hidden>
+        <div class="body-stage" id="body-stage"></div>
         <div class="profile" id="profile-card"></div>
         <div class="actions">
           <button id="start" class="primary big">Începe verificarea (1 test)</button>
@@ -279,6 +280,7 @@
       <div class="actions">
         <button id="r-download" class="primary">Descarcă raport (.md)</button>
         <button id="r-print" class="ghost">Tipărește / PDF</button>
+        <button id="r-body" class="ghost">Vezi pe manechin</button>
         <button id="again" class="ghost">Verificare nouă</button>
         <button id="to-profile" class="ghost">Înapoi la profil</button>
       </div>
@@ -315,6 +317,8 @@
   <script src="vendor/qrcode.min.js"></script>
   <script src="shared.js"></script>
   <script src="auth.js"></script>
+  <script src="bodydata.js"></script>
+  <script type="module" src="body3d.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

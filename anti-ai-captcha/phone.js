@@ -302,7 +302,11 @@
       if (user) {
         const acc = Auth.get(user);
         const hist = ((acc && acc.soloHistory) || []).concat({ t: Date.now(), score: pct, test: activeTestId }).slice(-30);
-        Auth.update(user, { soloHistory: hist });
+        const body = ((acc && acc.bodyResults) || []).concat({
+          t: Date.now(), test: activeTestId, score: finalScore, tone, features: compactFeatures(sum.features),
+          tel: sum.tel || null, source: 'Telefon (fără laptop)',
+        }).slice(-40);
+        Auth.update(user, { soloHistory: hist, bodyResults: body });
       }
     } else {
       let code;
@@ -317,6 +321,13 @@
       $('#p-code-note').hidden = false;
       $('#p-done-title').textContent = 'Introdu codul pe laptop';
       $('#p-code').textContent = code;
+      lastCode = code;
+      try {
+        sessionStorage.setItem('cc_phone_last', JSON.stringify({
+          nonce: ctx.nonce, acct: ctx.acct, test: activeTestId, score: Math.round(sum.score * 100) / 100,
+          features: compactFeatures(sum.features), tel: sum.tel || null, t: Date.now(),
+        }));
+      } catch { /* ignorat */ }
     }
 
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
@@ -360,7 +371,21 @@
     show('p-done');
   }
 
+  // Semnalele, fără câmpurile interne, pentru profilul 3D.
+  const compactFeatures = (fs) => (fs || []).map((f) => ({ name: f.name, value: f.value, score: f.score, note: f.note }));
+  let lastCode = null;
+
+  // Butonul de după test: duce codul în pagina de profil, unde e verificat automat, apoi apare manechinul.
+  function openProfile() {
+    if (ctx.mode !== 'solo' && lastCode) {
+      location.href = `profile.html#code=${encodeURIComponent(lastCode)}&n=${encodeURIComponent(ctx.nonce)}&a=${encodeURIComponent(ctx.acct)}`;
+    } else {
+      location.href = 'profile.html#solo=1';
+    }
+  }
+
   function start() {
+    lastCode = null;
     soloAttempts = [];
     const runner = RUNNERS[activeTestId] || runBreathTest;
     runner();
@@ -389,7 +414,11 @@
     b.textContent = u;
     who.append(b);
     if (ctx.mode === 'solo' && solo.length) who.append(` · ${solo.length} ${solo.length === 1 ? 'test' : 'teste'} pe telefon`);
-    line.append(who, sw);
+    const prof = document.createElement('a');
+    prof.className = 'ghost sm btn-link pf-mini';
+    prof.href = 'profile.html';
+    prof.textContent = 'Profil 3D';
+    line.append(who, prof, sw);
     line.hidden = false;
     show('p-intro');
   }
@@ -419,6 +448,7 @@
   $('#p-start').addEventListener('click', start);
   $('#p-breath-retry').addEventListener('click', () => (RUNNERS[activeTestId] || runBreathTest)());
   $('#p-retry').addEventListener('click', start);
+  $('#p-profile').addEventListener('click', openProfile);
   $('#p-err-retry').addEventListener('click', gate);
   gate();
 })();

@@ -224,6 +224,11 @@ node start.mjs --port 9443
 - **Profilul ochiului:** culoarea irisului (inelul din jurul pupilei), nuanța, luminozitatea și contrastul pupilă–iris intră în istoricul contului și se compară la testele următoare; o culoare foarte diferită (ex. căprui → albastru) cere confirmare.
 - **Set de date pentru calibrare:** fiecare test real (laptop sau telefon, inclusiv încercările cu reluare) se salvează local cu datele brute, condițiile, rezultatul și **dispozitivul folosit** (platformă, model, ecran, camera și setările ei). Sub rezultat se alege o **etichetă** (om real / poză / deget / altceva) și o notă, apoi „Exportă setul de date” descarcă un `.json`. Fișierele exportate se pun în `date-calibrare/` (exclus din git).
 
+### Contribuțiile lui Tavi (integrate)
+
+- **Profilul 3D** (`profile.html`, `body3d.js`, `bodydata.js`, `bodymesh.js`, Three.js): un manechin pe care fiecare zonă testată (ochi ← „Ochi viu”, gură ← aburirea, palmă) își arată ultimul scor, plus un factor de încredere „cyborg → om”. Apare pe ecranul principal după conectare, în raport („Vezi pe manechin”) și pe telefon („Vezi profilul 3D”).
+- **PursuitCheck** (`pursuitcheck/`, TypeScript + Vite): urmărești 12 s un cerc; iluzia de mișcare a fundalului face omul să devieze sistematic, un AI care citește poziția reală nu. Pe telefon, „Simon spune” (tremor + atingeri). Build-ul (`npm run build`) e copiat în `anti-ai-captcha/pursuit/`, deci rulează la `/pursuit/` (link în panoul de admin).
+
 ### Alegerea testelor (admin)
 
 - În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).

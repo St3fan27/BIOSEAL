@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0e141d">
+  <title>Profilul meu · Consciousness CAPTCHA</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="pf">
+  <main class="wrap">
+    <header class="top">
+      <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
+      <div class="top-acct">
+        <span class="chip" id="pf-who" hidden></span>
+        <button class="chip" id="pf-logout" hidden>Ieși</button>
+      </div>
+    </header>
+
+    <!-- CONECTARE -->
+    <section id="pf-login" class="screen">
+      <div class="login-wrap" id="pf-login-root"></div>
+    </section>
+
+    <!-- CODUL TESTULUI: preluat automat de pe ecranul de final -->
+    <section id="pf-code" class="screen">
+      <div class="pf-code-card">
+        <div class="eyebrow">Profilul tău</div>
+        <h2>Preiau codul testului</h2>
+        <div class="code-show" id="pf-code-show" aria-live="polite"></div>
+        <ol class="pf-steps" id="pf-steps">
+          <li data-k="read">Cod preluat de pe ecranul testului</li>
+          <li data-k="sig">Semnătura HMAC verificată cu telefonul legat</li>
+          <li data-k="save">Rezultat adăugat la profil</li>
+        </ol>
+        <p class="small msg" id="pf-code-msg"></p>
+        <div class="pf-links" id="pf-code-actions" hidden>
+          <button class="primary" id="pf-code-continue">Mergi la profil</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- MANECHINUL -->
+    <section id="pf-body" class="screen">
+      <div class="pf-banner" id="pf-banner" hidden></div>
+      <div class="pf-stage"><div id="pf-stage"></div></div>
+      <div class="pf-links">
+        <a class="ghost btn-link" id="pf-test" href="phone.html">Fă un test nou</a>
+        <a class="ghost btn-link" href="index.html" id="pf-laptop">Profil pe calculator</a>
+      </div>
+    </section>
+
+    <section id="pf-error" class="screen">
+      <div class="eyebrow">Problemă</div>
+      <h2 id="pf-err-title"></h2>
+      <p class="muted" id="pf-err-text"></p>
+      <div class="actions"><a class="primary btn-link" href="phone.html">Înapoi la test</a></div>
+    </section>
+  </main>
+  <script src="shared.js"></script>
+  <script src="auth.js"></script>
+  <script src="bodydata.js"></script>
+  <script type="module" src="body3d.js"></script>
+  <script src="profile.js"></script>
+</body>
+</html>
