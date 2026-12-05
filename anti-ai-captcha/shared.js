@@ -6,7 +6,7 @@
    Expune `CC` global.
 
    1. Semnătură: telefonul legat are un secret primit prin QR.
-      Rezultatul testului de senzori devine un cod scurt de 8 caractere,
+      Rezultatul testului de senzori devine un cod de 12 caractere (scor + senzori funcționali + amprenta dispozitivului),
       legat de nonce-ul sesiunii prin HMAC-SHA256 (deci nu poate fi
       refolosit sau falsificat fără secret).
    2. Analiza senzorilor: tremur fiziologic, reacții la comenzi
@@ -14,8 +14,7 @@
    ============================================================ */
 (function (root) {
   const CROCK = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32: fără I, L, O, U
-  const SCORE_BITS = 7n, MAC_BITS = 33n;            // 7 + 33 = 40 biți = 8 caractere
-  const enc = new TextEncoder();
+    const enc = new TextEncoder();
 
   // ---------- Utilitare ----------
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
@@ -65,22 +64,36 @@
     const key = await crypto.subtle.importKey('raw', fromB64url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
   }
-  async function macBits(secret, nonce, s) {
-    const m = await hmac(secret, `cc1|${nonce}|${s}`);
-    let v = 0n;
-    for (const x of m.slice(0, 5)) v = (v << 8n) | BigInt(x);
-    return v >> (40n - MAC_BITS);
+  // ---------- Cod de 12 caractere: scor + senzori + dispozitiv, semnat ----------
+  // 60 de biți = scor (7) | senzori funcționali (5) | amprentă dispozitiv (16) | HMAC trunchiat (32)
+  const CODE = { score: 7n, caps: 5n, dev: 16n, mac: 32n, chars: 12 };
+  const CAPS = [
+    { bit: 1, key: 'accel', name: 'accelerometru', required: true },
+    { bit: 2, key: 'gyro', name: 'giroscop', required: false },
+    { bit: 4, key: 'orient', name: 'orientare', required: true },
+    { bit: 8, key: 'mic', name: 'microfon', required: false },
+    { bit: 16, key: 'touch', name: 'zona de atingere', required: false },
+  ];
+  async function macBits(secret, nonce, s, caps, dev) {
+    const m = await hmac(secret, `cc2|${nonce}|${s}|${caps}|${dev}`);
+    return (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
   }
-  async function makeCode(secret, nonce, score) {
+  // info = { caps: număr 0–31, dev: { hw: 0–255, id: 0–255 } }
+  async function makeCode(secret, nonce, score, info = {}) {
     const s = Math.max(0, Math.min(100, Math.round(score * 100)));
-    const v = (BigInt(s) << MAC_BITS) | (await macBits(secret, nonce, s));
+    const caps = (info.caps ?? 0) & 31;
+    const dev = (((info.dev && info.dev.hw) ?? 0) & 255) << 8 | (((info.dev && info.dev.id) ?? 0) & 255);
+    let v = BigInt(s);
+    v = (v << CODE.caps) | BigInt(caps);
+    v = (v << CODE.dev) | BigInt(dev);
+    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev));
     let out = '';
-    for (let i = 7; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
-    return out.slice(0, 4) + '-' + out.slice(4);
+    for (let i = CODE.chars - 1; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
+    return out.match(/.{4}/g).join('-');
   }
   function parseCode(code) {
     const c = String(code).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-    if (c.length !== 8) return null;
+    if (c.length !== CODE.chars) return null;
     let v = 0n;
     for (const ch of c) {
       const i = CROCK.indexOf(ch);
@@ -92,10 +105,37 @@
   async function verifyCode(secret, nonce, code) {
     const v = parseCode(code);
     if (v == null) return { ok: false, reason: 'format' };
-    const s = Number(v >> MAC_BITS);
+    const mac = v & ((1n << CODE.mac) - 1n);
+    const dev = Number((v >> CODE.mac) & 0xffffn);
+    const caps = Number((v >> (CODE.mac + CODE.dev)) & 31n);
+    const s = Number(v >> (CODE.mac + CODE.dev + CODE.caps));
     if (s > 100) return { ok: false, reason: 'mac' };
-    const mac = v & ((1n << MAC_BITS) - 1n);
-    return (await macBits(secret, nonce, s)) === mac ? { ok: true, score: s / 100 } : { ok: false, reason: 'mac' };
+    if ((await macBits(secret, nonce, s, caps, dev)) !== mac) return { ok: false, reason: 'mac' };
+    return { ok: true, score: s / 100, caps, dev: { hw: dev >> 8, id: dev & 255 } };
+  }
+  const capsList = (caps) => CAPS.map((c) => ({ ...c, ok: !!(caps & c.bit) }));
+  const missingRequired = (caps) => CAPS.filter((c) => c.required && !(caps & c.bit));
+
+  // ---------- Amprenta dispozitivului (pe telefon) ----------
+  // hw = rezumatul hardware-ului (model, ecran, procesor): rămâne la fel pe același telefon.
+  // id = identificator aleator salvat în browser: se schimbă dacă se șterg datele sau se schimbă browserul.
+  // Ambele au 8 biți: suficient ca să observăm o schimbare, prea puțin ca să identifice persoana.
+  const fnv8 = (str) => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return (h ^ (h >>> 8) ^ (h >>> 16) ^ (h >>> 24)) & 255;
+  };
+  function deviceTag() {
+    let id = null;
+    try {
+      id = localStorage.getItem('cc_device_id');
+      if (!id) { id = randomToken(8); localStorage.setItem('cc_device_id', id); }
+    } catch { id = 'fara-stocare'; }
+    const ua = navigator.userAgent || '';
+    const model = (ua.match(/\(([^)]+)\)/) || [])[1] || ua; // ex. „Linux; Android 14; SM-S911B”
+    const scr = [screen.width, screen.height].sort((a, b) => a - b).join('x');
+    const hw = [model.replace(/[\d_.]+(?=[;)]|$)/g, ''), scr, window.devicePixelRatio, navigator.hardwareConcurrency, navigator.maxTouchPoints].join('|');
+    return { hw: fnv8(hw), id: fnv8(id) };
   }
 
   // ---------- Comenzi aleatorii pentru telefon ----------
@@ -731,6 +771,7 @@
 
   root.CC = {
     cryptoReady, randomToken, makeCode, verifyCode, parseCode,
+    CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, analyzeEnv, analyzeTaps, analyzeDraw, analyzeBody,
     synthPhoneHuman: (o) => synthPhone(true, o),
     synthPhoneEmulator: (o) => synthPhone(false, o),

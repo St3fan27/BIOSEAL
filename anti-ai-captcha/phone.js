@@ -63,10 +63,10 @@
 
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
-    : ctx.mode === 'c' ? `Cont ${ctx.acct}` : 'Test pe telefon';
+    : ctx.mode === 'test' ? `Verificare telefon · ${ctx.acct}` : 'Test pe telefon';
   $('#p-title').textContent = ctx.mode === 'pair'
     ? 'Leagă acest telefon de cont'
-    : ctx.mode === 'c' ? 'Verificare corporală' : 'Dovedește că ești om';
+    : ctx.mode === 'test' ? 'Verificarea periodică a telefonului' : 'Dovedește că ești om';
   $('#p-lead').textContent = ctx.mode === 'pair'
     ? 'Telefonul devine dovada că în spatele contului e un corp. Senzorii lui simt tremurul mâinii, reculul atingerilor și memoria musculară.'
     : 'Dovedește că ții un telefon real în mână. Un AI nu are mâini.';
@@ -506,7 +506,11 @@
     } else {
       let code;
       try {
-        code = await CC.makeCode(ctx.secret, ctx.nonce, res.score);
+        // Ce funcții ale telefonului au mers în acest test + amprenta dispozitivului.
+        const touches = (data.taps && data.taps.touches) || [];
+        const caps = (data.still.length >= 20 ? 1 : 0) | (data.hasGyro ? 2 : 0) | (orient ? 4 : 0)
+          | (data.taps && data.taps.audio && data.taps.audio.length ? 8 : 0) | (touches.some((t) => t.area0 > 0) ? 16 : 0);
+        code = await CC.makeCode(ctx.secret, ctx.nonce, res.score, { caps, dev: CC.deviceTag() });
       } catch {
         return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
       }

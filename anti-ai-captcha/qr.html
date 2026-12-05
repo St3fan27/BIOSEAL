@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanează cu telefonul</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .qr-page { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+    .qr-hero { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 32px; align-items: center; margin-top: 24px; }
+    @media (max-width: 720px) { .qr-hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } }
+    .qr-big { width: 100%; max-width: 380px; aspect-ratio: 1; background: #fff; border-radius: 20px; padding: 16px; border: 1px solid var(--border); }
+    .qr-big svg { width: 100%; height: 100%; display: block; }
+    .short { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: clamp(30px, 6vw, 52px); font-weight: 700; letter-spacing: -0.01em; margin: 6px 0 4px; word-break: break-all; }
+    .full { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; color: var(--muted); word-break: break-all; }
+    .tabs { display: inline-flex; gap: 6px; padding: 4px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); margin-top: 20px; }
+    .tabs button { padding: 8px 14px; border: 0; background: transparent; font-size: 14px; }
+    .tabs button.on { background: var(--accent); color: var(--accent-text); }
+    .copy { margin-top: 14px; }
+    ol.how { color: var(--muted); padding-left: 20px; margin: 18px 0 0; }
+    ol.how li { margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <main class="qr-page">
+    <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
+    <div class="qr-hero">
+      <div class="qr-big" id="qr"></div>
+      <div>
+        <div class="eyebrow" id="label">Scanează cu telefonul</div>
+        <div class="short" id="short"></div>
+        <div class="full" id="full"></div>
+        <div class="tabs" role="tablist">
+          <button class="on" data-t="app">Aplicația</button>
+          <button data-t="phone">Doar testul pe telefon</button>
+        </div>
+        <ol class="how" id="how"></ol>
+        <div class="actions"><button class="ghost copy" id="copy">Copiază linkul</button><a class="ghost copy" id="open" style="align-self:center">Deschide aplicația pe acest laptop →</a></div>
+      </div>
+    </div>
+  </main>
+  <script src="vendor/qrcode.min.js"></script>
+  <script>
+    (function () {
+      const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+      const short = new URLSearchParams(location.search).get('s');
+      const T = {
+        app: {
+          url: short || base, full: base,
+          label: 'Aplicația · scanează sau tastează',
+          how: ['Scanează codul cu camera telefonului (sau tastează linkul scurt).', 'Conectează-te sau creează un cont.', 'Pentru legarea telefonului, folosește codul QR din profilul de pe laptop.'],
+        },
+        phone: {
+          url: base + 'phone.html', full: base + 'phone.html',
+          label: 'Testul pe telefon (mod solo)',
+          how: ['Scanează codul cu camera telefonului.', 'Alege sau creează un cont pe telefon.', 'Fă testul: tremur, comenzi, atingeri, desen pe întuneric.'],
+        },
+      };
+      function render(k) {
+        const t = T[k];
+        const qr = qrcode(0, 'M');
+        qr.addData(t.url);
+        qr.make();
+        document.getElementById('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+        document.getElementById('label').textContent = t.label;
+        document.getElementById('short').textContent = t.url.replace(/^https:\/\//, '').replace(/\/$/, '');
+        document.getElementById('full').textContent = t.url === t.full ? '' : t.full;
+        const how = document.getElementById('how');
+        how.replaceChildren(...t.how.map((s) => { const li = document.createElement('li'); li.textContent = s; return li; }));
+        document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === k));
+        document.getElementById('copy').onclick = async () => {
+          try { await navigator.clipboard.writeText(t.url); document.getElementById('copy').textContent = 'Copiat ✓'; }
+          catch { document.getElementById('copy').textContent = t.url; }
+          setTimeout(() => { document.getElementById('copy').textContent = 'Copiază linkul'; }, 1500);
+        };
+      }
+      document.getElementById('open').href = base + 'index.html';
+      document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => render(b.dataset.t)));
+      render('app');
+    })();
+  </script>
+</body>
+</html>

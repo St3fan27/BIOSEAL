@@ -18,6 +18,7 @@
       </ol>
       <div class="top-acct">
         <button class="chip" id="rep-chip" title="Profilul de reputație" hidden></button>
+        <a class="chip admin-chip" id="admin-link" href="admin.html" hidden>Admin</a>
         <button class="chip" id="logout-btn" title="Ieși din cont" hidden>Ieși</button>
       </div>
     </header>
@@ -31,32 +32,74 @@
     </section>
 
     <section id="s-intro" class="screen">
-      <h1>Dovedește că ești om.<br><span class="muted">Nu prin ce vezi, ci prin cum decizi și cum exiști.</span></h1>
-      <p class="lead">Fiecare test trecut îți crește reputația. Cu cât ai mai multă reputație, cu atât testul devine mai scurt, până ajunge la un singur click.</p>
-
-      <div class="profile" id="profile-card"></div>
-
-      <div class="actions">
-        <button id="start" class="primary">Începe testul</button>
-        <button id="bot-intro" class="ghost">Simulează un bot naiv</button>
-        <button id="farm" class="ghost">Poate un bot să-și „farmeze” reputația?</button>
+      <!-- Fără telefon legat: primul lucru e legarea -->
+      <div id="home-link" class="home" hidden>
+        <div class="eyebrow">Primul pas</div>
+        <h1>Leagă-ți telefonul</h1>
+        <p class="lead">Telefonul dovedește că în spatele contului e un om cu un corp real. Se face o singură dată și durează ~25 de secunde.</p>
+        <div class="link-hero">
+          <div class="qr-box qr-xl" id="pair-qr"></div>
+          <div class="link-side">
+            <ol class="steps-big">
+              <li><span><b>Scanează</b> codul cu camera telefonului.</span></li>
+              <li><span><b>Conectează-te</b> pe telefon cu aceeași parolă.</span></li>
+              <li><span><b>Fă testul</b> și scrie aici codul primit.</span></li>
+            </ol>
+            <div class="code-row">
+              <input id="pair-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
+              <button id="pair-verify" class="primary">Leagă</button>
+            </div>
+            <p id="pair-msg" class="small msg"></p>
+            <div class="url-box" id="pair-url-box" hidden>
+              <p class="small">Aplicația e deschisă local, iar telefonul are nevoie de adresa ei publică <b>HTTPS</b>:</p>
+              <div class="code-row">
+                <input id="public-url" class="text-input" type="url" placeholder="https://…" autocomplete="off">
+                <button id="pair-save-url" class="ghost">Salvează</button>
+              </div>
+            </div>
+            <p class="link-alt" id="cert-wrap" hidden>Telefonul arată „nesigur”? <a id="cert-link" class="text-link">Instalează certificatul</a></p>
+            <p class="link-alt" id="skip-wrap" hidden><span class="admin-tag">Admin</span> <button id="skip-link" class="linkbtn">Continuă fără telefon</button></p>
+          </div>
+        </div>
+        <p class="mono small muted" id="pair-link" hidden></p>
       </div>
 
-      <div class="cards">
-        <div class="card"><div class="card-k">01 · Prezență</div><p>Ritmul tastării și traiectoria mouse-ului. Semnale pasive, colectate în fundal.</p></div>
-        <div class="card"><div class="card-k">02 · Valori</div><p>Micro-dileme morale. Contează ezitarea, polarizarea și consecvența, nu răspunsul.</p></div>
-        <div class="card"><div class="card-k">03 · Corp</div><p>Senzorii telefonului: tremur, 3 comenzi, reculul atingerilor (Newton) + microfon palmă/masă și desen pe întuneric (propriocepție).</p></div>
-      </div>
-      <div class="phone-cta" id="phone-cta">
-        <div class="qr-box" id="solo-qr"></div>
-        <div>
-          <div class="card-k">Fă testul pe telefon</div>
-          <p class="muted small">Scanează codul: tremur, comenzi, atingeri (Legea a III-a a lui Newton) și desen pe întuneric.</p>
-          <p class="mono small muted" id="solo-link"></p>
-          <a id="solo-open" class="btn-link" hidden>Începe testul pe acest telefon</a>
+      <!-- Verificarea periodică a telefonului -->
+      <div id="home-check" class="home" hidden>
+        <div class="eyebrow">Verificare periodică</div>
+        <h1>Verifică-ți telefonul</h1>
+        <p class="lead">Din când în când verificăm că telefonul legat e tot același și că senzorii lui funcționează pentru teste. Durează ~25 de secunde.</p>
+        <div class="link-hero">
+          <div class="qr-box qr-xl" id="check-qr"></div>
+          <div class="link-side">
+            <ol class="steps-big">
+              <li><span><b>Scanează</b> codul cu telefonul legat.</span></li>
+              <li><span><b>Fă testul</b> de senzori pe telefon.</span></li>
+              <li><span><b>Scrie aici</b> codul primit.</span></li>
+            </ol>
+            <div class="code-row">
+              <input id="check-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
+              <button id="check-verify" class="primary">Verifică</button>
+            </div>
+            <p id="check-msg" class="small msg"></p>
+            <p class="small muted" id="check-info"></p>
+            <p class="small muted">Dacă schimbi des telefonul, contul pierde reputație.</p>
+            <div class="admin-box" id="check-admin" hidden>
+              <span class="admin-tag">Admin</span>
+              <button id="check-sim" class="ghost sm">Simulează același telefon</button>
+              <button id="check-sim-other" class="ghost sm">Simulează alt telefon</button>
+              <span id="check-skip-wrap"><button id="check-skip" class="linkbtn">Sari peste verificare</button></span>
+            </div>
+          </div>
         </div>
       </div>
-      <p class="fine">Totul rulează local în browser. Profilul e pseudonim și e salvat doar pe acest dispozitiv.</p>
+
+      <!-- Cu telefon legat (sau după „Continuă fără telefon”) -->
+      <div id="home-ready" class="home" hidden>
+        <div class="profile" id="profile-card"></div>
+        <div class="actions"><button id="start" class="primary big">Începe testul</button></div>
+      </div>
+
     </section>
 
     <!-- VERIFICAT: un click -->
@@ -104,37 +147,6 @@
       </div>
     </section>
 
-    <!-- LEGARE TELEFON -->
-    <section id="s-pair" class="screen">
-      <div class="eyebrow">Telefon</div>
-      <h2>Leagă un telefon de cont</h2>
-      <p class="muted">Un AI poate imita mouse-ul și tastatura, dar nu poate ține un telefon în mână. Senzorii telefonului simt tremurul fiziologic al mâinii și cum reacționezi la comenzi aleatorii.</p>
-      <div class="pair-grid">
-        <div class="qr-box" id="pair-qr"></div>
-        <ol class="pair-steps">
-          <li>Scanează codul QR cu camera telefonului.</li>
-          <li>Ține telefonul în mână și urmează instrucțiunile (~15 secunde).</li>
-          <li>Introdu aici codul afișat pe telefon.</li>
-        </ol>
-      </div>
-      <p class="mono small muted" id="pair-link"></p>
-      <div class="url-box" id="pair-url-box" hidden>
-        <p class="small">Pagina e deschisă local. Telefonul are nevoie de adresa publică <b>HTTPS</b> a aplicației (senzorii nu merg altfel):</p>
-        <div class="code-row">
-          <input id="public-url" class="text-input" type="url" placeholder="https://…" autocomplete="off">
-          <button id="pair-save-url" class="ghost">Salvează</button>
-        </div>
-      </div>
-      <div class="code-row">
-        <input id="pair-code" class="text-input code-input" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
-        <button id="pair-verify" class="primary">Verifică</button>
-      </div>
-      <p id="pair-msg" class="small msg"></p>
-      <div class="actions">
-        <button id="pair-sim" class="ghost sm">Simulează un telefon (demo)</button>
-        <button id="pair-back" class="ghost sm">Înapoi la profil</button>
-      </div>
-    </section>
 
     <!-- PAS: CORP PRIN TELEFON -->
     <section id="s-phone" class="screen">
@@ -152,14 +164,16 @@
       </div>
       <p class="mono small muted" id="phone-link"></p>
       <div class="code-row">
-        <input id="phone-code" class="text-input code-input" placeholder="XXXX-XXXX" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="phone-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <button id="phone-verify" class="primary">Verifică</button>
       </div>
       <p id="phone-msg" class="small msg"></p>
-      <div class="actions">
+      <div class="admin-box" id="phone-admin" hidden>
+        <span class="admin-tag">Admin</span>
         <button id="phone-sim" class="ghost sm">Simulează telefon real</button>
         <button id="phone-sim-emu" class="ghost sm">Simulează emulator</button>
-        <button id="phone-skip" class="ghost sm">Nu am telefonul la mine → labirint</button>
+        <button id="phone-sim-other" class="ghost sm">Simulează alt telefon</button>
+        <button id="phone-skip" class="ghost sm">Labirint în loc de telefon</button>
       </div>
     </section>
 
@@ -178,7 +192,6 @@
       <div class="actions">
         <button id="again" class="primary">Încă un test</button>
         <button id="to-profile" class="ghost">Înapoi la profil</button>
-        <button id="bot-result" class="ghost">Simulează un bot naiv</button>
       </div>
       <p class="fine">Prototip: pragurile sunt euristice și trebuie calibrate pe date reale. Un bot construit special pentru acest test le poate imita. În producție, testul se combină cu atestarea dispozitivului și proof of personhood.</p>
     </section>

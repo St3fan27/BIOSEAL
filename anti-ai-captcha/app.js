@@ -36,9 +36,21 @@ const DILEMMAS = [
 const ALL_DILEMMAS = DILEMMAS.map((d) => d.id);
 // 'body' se rezolvă mereu la 'phone' (QR pe calculator). Labirintul rămâne ca alternativă manuală.
 const FULL_STEPS = ['type', 'dilemma', 'body'];
-const bodyStep = () => 'phone';
+// Telefonul nu mai face parte din fiecare test: e verificat periodic (vezi PHONE.checkEveryDays).
+// Pasul „Corp” din test folosește deocamdată labirintul, până se stabilesc testele anti-robot.
+const bodyStep = () => 'ball';
 const resolveSteps = (list) => list.map((s) => (s === 'body' ? bodyStep() : s));
-const PHONE = { maxTries: 3, bonus: 1.2, pairMinScore: 0.5 };
+const PHONE = {
+  maxTries: 3, bonus: 1.2, pairMinScore: 0.5,
+  checkEveryDays: 7,      // verificarea periodică a telefonului
+  checkMinScore: 0.5,     // sub acest scor de senzori, verificarea pică
+  failPenalty: -5,        // verificare picată (senzorii nu arată un telefon ținut în mână)
+  resetPenalty: -2,       // același model, dar datele browserului șterse
+  changePenalty: -5,      // alt telefon decât data trecută
+  repeatPenalty: -12,     // al doilea (sau mai mult) telefon diferit în fereastra de mai jos
+  repeatWindowDays: 30,
+  watchOnRepeat: 2,       // sesiuni în observație după schimbări repetate
+};
 const PUBLIC_URL_KEY = 'cc_public_url';
 
 const WEIGHTS = { presence: 0.30, values: 0.35, body: 0.35 };
@@ -154,8 +166,28 @@ function saveProfile() {
 }
 
 // Conectare la un cont: încarcă profilul lui (reputație, istoric, telefon legat).
+const isAdmin = () => !!currentUser && Auth.isAdmin(currentUser);
+// Acțiuni pornite din panoul de admin: index.html#admin=bot|farm|takeover|nophone
+let pendingAdminAction = (location.hash.match(/admin=([a-z]+)/) || [])[1] || null;
+if (pendingAdminAction) history.replaceState(null, '', location.pathname + location.search);
+
+function runAdminAction(action) {
+  if (!isAdmin()) return;
+  if (action === 'bot') runBot();
+  else if (action === 'farm') runFarm();
+  else if (action === 'nophone') { skipLink = true; renderChrome(); }
+  else if (action === 'takeover') {
+    profile = { ...buildDemoProfile(), id: currentUser, phone: profile.phone };
+    saveProfile();
+    renderChrome();
+    setNotice('Contul are acum istoricul a 6 sesiuni ale altei persoane. Fă un test și vezi dacă sistemul observă.', 'info');
+  }
+}
+
 function enterAccount(user) {
   currentUser = user;
+  skipLink = false;
+  pairCtx = null;
   const acc = Auth.get(user);
   profile = acc && acc.profile && acc.profile.v === 1
     ? { watch: 0, phone: null, ...acc.profile, id: user }
@@ -164,9 +196,11 @@ function enterAccount(user) {
   saveProfile();
   $('#logout-btn').hidden = false;
   $('#rep-chip').hidden = false;
+  $('#admin-link').hidden = !isAdmin();
   setNotice(null);
   renderChrome();
   show('intro');
+  if (pendingAdminAction) { runAdminAction(pendingAdminAction); pendingAdminAction = null; }
 }
 function showLogin() {
   cancelAnimationFrame(raf);
@@ -174,6 +208,7 @@ function showLogin() {
   profile = newProfile();
   $('#logout-btn').hidden = true;
   $('#rep-chip').hidden = true;
+  $('#admin-link').hidden = true;
   setNotice(null);
   Auth.renderLogin($('#login-root'), {
     title: 'Conectează-te la cont',
@@ -349,6 +384,7 @@ function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
   const screen = name === 'type' && state.current === 'integrity' ? 'integrity' : name;
   const inTest = screen in STEP_OF;
+  $('#steps').classList.toggle('off', !inTest || screen === 'result' && state.simulated);
   document.querySelectorAll('#steps li').forEach((li, i) => {
     const k = STEP_KEYS[i];
     const done = inTest && (k === 'type' ? state.done.type || state.done.quick : state.done[k]);
@@ -369,6 +405,17 @@ function setNotice(text, kind = 'warn') {
 
 // ---------- Flux adaptiv ----------
 function startTest() {
+  // Testul cere un telefon legat; doar adminii pot testa fără el.
+  if (!profile.phone && !isAdmin()) {
+    toProfile();
+    setNotice('Leagă-ți întâi telefonul: testul nu poate fi făcut fără el.', 'bad');
+    return;
+  }
+  if (phoneCheckDue() && !isAdmin()) {
+    toProfile();
+    setNotice('E timpul pentru verificarea periodică a telefonului.', 'bad');
+    return;
+  }
   cancelAnimationFrame(raf);
   resetState();
   applyDecay(profile, clock());
@@ -742,59 +789,151 @@ function setMsg(el, text, kind = 'info') {
   el.className = 'small msg ' + kind;
 }
 
-async function simulatePhone(kind, input, msgEl) {
+const randomDev = () => ({ hw: Math.floor(Math.random() * 256), id: Math.floor(Math.random() * 256) });
+// kind: 'human' | 'emulator' | 'other' (alt telefon decât cel cunoscut)
+async function simulatePhone(kind, input, msgEl, ctx = phoneCtx) {
   const data = kind === 'emulator' ? CC.synthPhoneEmulator() : CC.synthPhoneHuman();
   const res = CC.analyzeBody(data);
-  input.value = await CC.makeCode(phoneCtx.secret, phoneCtx.nonce, res.score);
-  setMsg(msgEl, `${kind === 'emulator' ? 'Emulator simulat' : 'Telefon real simulat'}: scor senzori ${Math.round(res.score * 100)}/100. `
-    + 'Codul semnat a fost completat. Apasă „Verifică”.');
+  const dev = kind === 'other' || !profile.lastDevice ? randomDev() : { hw: profile.lastDevice.hw, id: profile.lastDevice.id };
+  input.value = await CC.makeCode(ctx.secret, ctx.nonce, res.score, { caps: kind === 'emulator' ? 5 : 31, dev });
+  setMsg(msgEl, `${kind === 'emulator' ? 'Emulator simulat' : kind === 'other' ? 'Alt telefon simulat' : 'Telefon simulat'}: scor senzori ${Math.round(res.score * 100)}/100. `
+    + 'Codul a fost completat, apasă butonul de lângă el.');
 }
 
-// --- Legare ---
-function openPair() {
-  if (!CC.cryptoReady()) { setNotice('Browserul nu permite WebCrypto pe această pagină. Folosește HTTPS sau localhost.', 'bad'); return; }
-  cancelAnimationFrame(raf);
-  setNotice(null);
-  phoneCtx = { secret: CC.randomToken(16), nonce: CC.randomToken(8) };
-  const url = phoneUrl('pair', profile.id, phoneCtx.secret, phoneCtx.nonce);
+// --- Telefonul legat: verificare periodică, senzori funcționali, schimbări de dispozitiv ---
+const lastCheckAt = () => (profile.phone ? profile.phone.lastCheck || profile.phone.linkedAt || 0 : 0);
+const phoneCheckDue = () => !!profile.phone && clock() - lastCheckAt() >= PHONE.checkEveryDays * DAY;
+const daysSince = (t) => Math.max(0, Math.floor((clock() - t) / DAY));
+const daysUntilCheck = () => Math.max(0, Math.ceil((lastCheckAt() + PHONE.checkEveryDays * DAY - clock()) / DAY));
+const recentPhoneChanges = () => (profile.deviceLog || [])
+  .filter((e) => e.change === 'new' && clock() - e.t < PHONE.repeatWindowDays * DAY).length;
+const codeFormatMsg = 'Codul are 12 caractere, de forma XXXX-XXXX-XXXX.';
+
+function capsProblem(caps) {
+  const miss = CC.missingRequired(caps);
+  return miss.length ? `Telefonul nu a raportat: ${miss.map((m) => m.name).join(', ')}. Fără acești senzori testele nu pot fi făcute.` : null;
+}
+const capsSummary = (caps) => CC.capsList(caps).map((c) => `${c.ok ? '✓' : '✗'} ${c.name}`).join(' · ');
+
+// Compară telefonul care a răspuns cu cel de data trecută; schimbările costă reputație.
+function recordDevice(r, kind) {
+  const prev = profile.lastDevice || null;
+  const dev = r.dev;
+  let change = 'first', delta = 0, msg = '';
+  if (prev) {
+    if (prev.hw === dev.hw && prev.id === dev.id) change = 'same';
+    else if (prev.hw === dev.hw) {
+      change = 'reset';
+      delta = PHONE.resetPenalty;
+      msg = `Același model de telefon, dar cu datele browserului șterse sau alt browser (${delta} reputație).`;
+    } else change = 'new';
+  }
+  profile.deviceLog = (profile.deviceLog || [])
+    .concat({ t: clock(), kind, change, hw: dev.hw, id: dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
+  if (change === 'new') {
+    const n = recentPhoneChanges();
+    if (n >= 2) {
+      delta = PHONE.repeatPenalty;
+      profile.watch = Math.max(profile.watch || 0, PHONE.watchOnRepeat);
+      msg = `Al ${n}-lea telefon diferit în ${PHONE.repeatWindowDays} de zile: semn de întrebare pentru cont (${delta} reputație, cont în observație).`;
+    } else {
+      delta = PHONE.changePenalty;
+      msg = `Telefonul e altul decât data trecută (${delta} reputație).`;
+    }
+  }
+  if (delta) profile.rep = clamp(profile.rep + delta, 0, 100);
+  profile.lastDevice = { hw: dev.hw, id: dev.id, caps: r.caps, t: clock() };
+  return { change, delta, msg };
+}
+
+// Verificarea periodică: QR pe ecranul principal, telefonul face testul de senzori.
+let checkCtx = null;
+function prepareCheck(force) {
+  if (!force && checkCtx && checkCtx.user === currentUser) return;
+  checkCtx = { user: currentUser, secret: profile.phone.secret, nonce: CC.randomToken(8) };
+  renderQR($('#check-qr'), phoneUrl('c', profile.id, checkCtx.nonce));
+  $('#check-code').value = '';
+  setMsg($('#check-msg'), '');
+  $('#check-admin').hidden = !isAdmin();
+  const p = profile.phone;
+  $('#check-info').textContent = `Ultima verificare: acum ${daysSince(lastCheckAt())} zile`
+    + (p.caps != null ? ` · Senzori data trecută: ${capsSummary(p.caps)}` : '');
+}
+async function verifyCheck() {
+  const r = await CC.verifyCode(checkCtx.secret, checkCtx.nonce, $('#check-code').value);
+  if (!r.ok) { setMsg($('#check-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod greșit. Scanează din nou codul de pe ecran.', 'bad'); return; }
+  if (r.score < PHONE.checkMinScore) {
+    profile.rep = clamp(profile.rep + PHONE.failPenalty, 0, 100);
+    profile.deviceLog = (profile.deviceLog || []).concat({ t: clock(), kind: 'check', change: 'fail', hw: r.dev.hw, id: r.dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
+    saveProfile();
+    prepareCheck(true);
+    setMsg($('#check-msg'), `Senzorii nu arată un telefon ținut în mână (${Math.round(r.score * 100)}/100, ${PHONE.failPenalty} reputație). Scanează noul cod și reîncearcă.`, 'bad');
+    return;
+  }
+  const cp = capsProblem(r.caps);
+  if (cp) { prepareCheck(true); setMsg($('#check-msg'), cp, 'bad'); return; }
+  const d = recordDevice(r, 'check');
+  Object.assign(profile.phone, { lastCheck: clock(), dev: r.dev, caps: r.caps });
+  saveProfile();
+  checkCtx = null;
+  setNotice(d.msg ? `Verificarea telefonului e gata. ${d.msg}` : 'Verificarea telefonului e gata ✓ Același telefon, iar senzorii necesari funcționează.', d.delta < 0 ? 'bad' : 'info');
+  renderChrome();
+}
+
+// --- Legare: QR-ul apare direct pe ecranul principal, cât timp contul nu are telefon ---
+let pairCtx = null;    // { user, secret, nonce } pentru QR-ul de legare afișat acum
+let skipLink = false;  // „Continuă fără telefon” (doar în sesiunea curentă)
+
+function preparePair(force) {
+  if (!CC.cryptoReady()) {
+    setMsg($('#pair-msg'), 'Browserul nu permite criptografia aici. Deschide aplicația prin HTTPS.', 'bad');
+    return;
+  }
+  if (!force && pairCtx && pairCtx.user === currentUser) return;
+  pairCtx = { user: currentUser, secret: CC.randomToken(16), nonce: CC.randomToken(8) };
+  const url = phoneUrl('pair', profile.id, pairCtx.secret, pairCtx.nonce);
   renderQR($('#pair-qr'), url);
   $('#pair-link').textContent = url;
   $('#pair-url-box').hidden = location.protocol === 'https:';
   $('#public-url').value = publicUrl();
   $('#pair-code').value = '';
   setMsg($('#pair-msg'), '');
-  show('pair');
+}
+function openPair() {
+  skipLink = false;
+  pairCtx = null;
+  toProfile();
 }
 async function verifyPair() {
-  const r = await CC.verifyCode(phoneCtx.secret, phoneCtx.nonce, $('#pair-code').value);
+  const r = await CC.verifyCode(pairCtx.secret, pairCtx.nonce, $('#pair-code').value);
   if (!r.ok) {
-    setMsg($('#pair-msg'), r.reason === 'format' ? 'Codul are 8 caractere, de forma XXXX-XXXX.' : 'Cod invalid. Verifică literele sau scanează din nou codul QR.', 'bad');
+    setMsg($('#pair-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod greșit. Verifică literele sau scanează din nou codul.', 'bad');
     return;
   }
   if (r.score < PHONE.pairMinScore) {
-    setMsg($('#pair-msg'), `Telefonul a răspuns, dar senzorii nu arată o mână reală (${Math.round(r.score * 100)}/100). Am generat un cod QR nou. Ține telefonul în mână și reîncearcă.`, 'bad');
-    const msg = $('#pair-msg').textContent;
-    openPair();
-    setMsg($('#pair-msg'), msg, 'bad');
+    preparePair(true);
+    setMsg($('#pair-msg'), `Senzorii nu arată o mână reală (${Math.round(r.score * 100)}/100). Ține telefonul în mână și scanează noul cod.`, 'bad');
     return;
   }
-  profile.phone = { secret: phoneCtx.secret, linkedAt: clock(), firstScore: r.score };
+  const cp = capsProblem(r.caps);
+  if (cp) { preparePair(true); setMsg($('#pair-msg'), cp, 'bad'); return; }
+  const d = recordDevice(r, 'link');
+  profile.phone = { secret: pairCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
   saveProfile();
-  setMsg($('#pair-msg'), `Telefon legat (scor senzori ${Math.round(r.score * 100)}/100). De acum, stratul „Corp” folosește senzorii telefonului.`, 'ok');
-  setTimeout(toProfile, 1400);
+  setMsg($('#pair-msg'), `Telefon legat ✓ (senzori ${Math.round(r.score * 100)}/100)${d.msg ? ' · ' + d.msg : ''}`, d.delta < 0 ? 'bad' : 'ok');
+  setTimeout(renderChrome, 1000);
 }
 function savePublicUrl() {
   const v = $('#public-url').value.trim();
-  if (v && !/^https:\/\//i.test(v)) { setMsg($('#pair-msg'), 'URL-ul trebuie să înceapă cu https://', 'bad'); return; }
+  if (v && !/^https:\/\//i.test(v)) { setMsg($('#pair-msg'), 'Adresa trebuie să înceapă cu https://', 'bad'); return; }
   try { localStorage.setItem(PUBLIC_URL_KEY, v); } catch { /* ignorat */ }
-  const url = phoneUrl('pair', profile.id, phoneCtx.secret, phoneCtx.nonce);
-  renderQR($('#pair-qr'), url);
-  $('#pair-link').textContent = url;
-  setMsg($('#pair-msg'), v ? 'URL salvat. Codul QR a fost actualizat.' : 'URL șters.', 'ok');
+  preparePair(true);
+  setMsg($('#pair-msg'), v ? 'Adresă salvată, codul QR a fost actualizat.' : 'Adresă ștearsă.', 'ok');
 }
 
 // --- Pas de test ---
 function startPhoneStep() {
+  $('#phone-admin').hidden = !isAdmin();
   if (!profile.phone) {
     phoneCtx = { secret: CC.randomToken(16), nonce: CC.randomToken(8), pairing: true };
   } else {
@@ -823,10 +962,14 @@ function finishPhoneStep(proof) {
 async function verifyPhoneStep() {
   const r = await CC.verifyCode(phoneCtx.secret, phoneCtx.nonce, $('#phone-code').value);
   if (r.ok) {
-    if (phoneCtx.pairing && r.score >= PHONE.pairMinScore) {
-      profile.phone = { secret: phoneCtx.secret, linkedAt: clock(), firstScore: r.score };
-      saveProfile();
+    const d = recordDevice(r, phoneCtx.pairing ? 'link' : 'test');
+    if (phoneCtx.pairing && r.score >= PHONE.pairMinScore && !capsProblem(r.caps)) {
+      profile.phone = { secret: phoneCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
+    } else if (profile.phone && r.score >= PHONE.checkMinScore) {
+      Object.assign(profile.phone, { lastCheck: clock(), dev: r.dev, caps: r.caps }); // contează și ca verificare periodică
     }
+    saveProfile();
+    if (d.msg) setNotice(d.msg, 'bad');
     return finishPhoneStep({ ok: true, score: r.score });
   }
   state.phoneTries++;
@@ -1049,15 +1192,30 @@ function renderChrome() {
   chip.textContent = `${currentUser} · ${tier.name} · ${Math.round(profile.rep)}` + (profile.watch > 0 ? ' · în observație' : '');
   chip.style.color = profile.watch > 0 ? 'var(--bot)' : tierColor(tier);
 
+  // Fără telefon legat, ecranul principal e doar codul QR de legare.
+  const adminSkip = skipLink && isAdmin();
+  const needLink = !profile.phone && !adminSkip;
+  const needCheck = !needLink && phoneCheckDue() && !adminSkip;
+  $('#home-link').hidden = !needLink;
+  $('#home-check').hidden = !needCheck;
+  $('#home-ready').hidden = needLink || needCheck;
+  $('#skip-wrap').hidden = !isAdmin();
+  $('#check-skip-wrap').hidden = !isAdmin();
+  // Pe rețeaua locală (https://IP:8443), pagina de certificat stă pe http://IP:8080.
+  const onLan = location.protocol === 'https:' && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
+  $('#cert-wrap').hidden = !onLan;
+  if (onLan) $('#cert-link').href = `http://${location.hostname}:8080/`;
+  if (needLink) { preparePair(false); return; }
+  if (needCheck) { prepareCheck(false); return; }
+
   const card = $('#profile-card');
   card.replaceChildren();
 
   const scale = h('div', { class: 'tier-scale' });
   TIERS.forEach((t) => scale.append(h('span', { class: t === tier ? 'on' : '' }, t.name)));
 
-  const hist = h('div', { class: 'hist' });
   const recent = profile.history.slice(-16);
-  if (!recent.length) hist.append(h('span', { class: 'hist-empty' }, 'Niciun test încă. Primul test e complet.'));
+  const hist = h('div', { class: 'hist' });
   for (const e of recent) {
     const d = new Date(e.t);
     const tone = e.integrity === 'fail' ? 'unsure' : e.tone;
@@ -1069,100 +1227,47 @@ function renderChrome() {
     }));
   }
 
-  const base = baselineSessions(profile).length;
-  const integrityLine = base >= INTEGRITY.minSessions
-    ? `Profil comportamental activ (${base} sesiuni). Schimbările bruște declanșează teste de integritate.`
-    : `Profil comportamental în construcție: ${base}/${INTEGRITY.minSessions} sesiuni.`;
-
-  const resetBtn = h('button', { class: 'ghost sm' }, 'Resetează profilul');
-  let armed = false;
-  resetBtn.addEventListener('click', () => {
-    if (!armed) { armed = true; resetBtn.textContent = 'Sigur? Apasă din nou'; return; }
-    profile = newProfile(currentUser);
-    saveProfile();
-    renderChrome();
-  });
-  const advBtn = h('button', { class: 'ghost sm' }, 'Avansează timpul cu o zi');
-  advBtn.addEventListener('click', () => {
-    profile.timeOffset += DAY;
-    applyDecay(profile, clock());
-    saveProfile();
-    renderChrome();
-  });
-  const takeBtn = h('button', { class: 'ghost sm', title: 'Încarcă un cont cu istoricul altei persoane, ca să vezi cum reacționează verificarea de integritate' }, 'Preia contul altcuiva');
-  takeBtn.addEventListener('click', () => {
-    profile = { ...buildDemoProfile(), id: currentUser };
-    saveProfile();
-    renderChrome();
-    setNotice('Contul tău are acum istoricul a 6 sesiuni ale altei persoane. Fă un test și vezi dacă sistemul observă.', 'info');
-  });
-  const days = Math.round(profile.timeOffset / DAY);
-
   card.append(
     h('div', { class: 'p-head' },
       h('div', {},
-        h('div', { class: 'p-id' }, profile.id),
-        h('div', { class: 'muted small' }, 'Cont local · parola e păstrată doar ca hash')),
+        h('div', { class: 'muted small' }, 'Bun venit,'),
+        h('div', { class: 'p-name' }, profile.id)),
       h('span', { class: 'pill', style: `color:${tierColor(tier)}` }, tier.name)),
     h('div', { class: 'rep-num' }, h('b', {}, String(Math.round(profile.rep))), ' / 100 reputație'),
     h('div', { class: 'bar rep-bar' },
       h('div', { class: 'bar-fill', style: `width:${profile.rep}%` }),
       ...TIERS.slice(1).map((t) => h('div', { class: 'bar-mark', style: `left:${t.min}%` }))),
     scale,
-    h('p', { class: 'p-plan' }, h('b', {}, 'Testul tău: '),
-      profile.watch > 0 ? `complet, cont în observație încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}.` : tier.plan),
-    h('p', { class: 'p-plan muted small' }, integrityLine),
+    h('p', { class: 'p-plan' }, h('b', {}, 'Următorul test: '),
+      profile.watch > 0 ? `complet (cont în observație încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}).` : tier.plan),
+    recent.length ? hist : null,
     phoneRow(),
-    hist,
-    h('div', { class: 'p-tools' },
-      h('span', { class: 'p-time' }, 'Demo:'), advBtn, takeBtn, resetBtn,
-      days ? h('span', { class: 'p-time' }, `Timp simulat: +${days} ${days === 1 ? 'zi' : 'zile'}`) : null),
   );
-  renderPhoneCta();
-}
-
-function renderPhoneCta() {
-  const qrEl = $('#solo-qr');
-  const linkEl = $('#solo-link');
-  const openEl = $('#solo-open');
-  if (!qrEl || !linkEl || !openEl) return;
-  const isMobile = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 768;
-  if (isMobile) {
-    qrEl.hidden = true;
-    linkEl.hidden = true;
-    openEl.hidden = false;
-    openEl.href = 'phone.html' + (currentUser ? '#acc=' + Auth.exportCreds(currentUser) : '');
-  } else {
-    const url = appBase() ? appBase() + 'phone.html' + (currentUser ? '#acc=' + Auth.exportCreds(currentUser) : '') : '';
-    qrEl.hidden = false;
-    linkEl.hidden = false;
-    openEl.hidden = true;
-    renderQR(qrEl, url);
-    linkEl.textContent = url;
-  }
 }
 
 function phoneRow() {
   const row = h('div', { class: 'phone-row' });
   if (profile.phone) {
-    const d = new Date(profile.phone.linkedAt).toLocaleDateString('ro-RO');
-    const unlink = h('button', { class: 'ghost sm' }, 'Dezleagă');
+    const unlink = h('button', { class: 'linkbtn' }, 'Dezleagă');
     let armed = false;
     unlink.addEventListener('click', () => {
       if (!armed) { armed = true; unlink.textContent = 'Sigur? Apasă din nou'; return; }
       profile.phone = null;
+      pairCtx = null;
       saveProfile();
       renderChrome();
     });
+    const changes = recentPhoneChanges();
     row.append(h('span', { class: 'phone-ico on' }, '📱'),
-      h('span', {}, h('b', {}, 'Telefon legat'), ` din ${d}. Stratul „Corp” folosește senzorii lui; reputația crește ×${PHONE.bonus}.`),
+      h('span', {}, h('b', {}, 'Telefon legat'),
+        ` · verificat acum ${daysSince(lastCheckAt())} ${daysSince(lastCheckAt()) === 1 ? 'zi' : 'zile'}, următoarea verificare în ${daysUntilCheck()} ${daysUntilCheck() === 1 ? 'zi' : 'zile'}`,
+        changes ? h('span', { class: 'warn-txt' }, ` · ⚠ ${changes} ${changes === 1 ? 'schimbare' : 'schimbări'} de telefon în ${PHONE.repeatWindowDays} de zile`) : null),
       unlink);
   } else {
-    const link = h('button', { class: 'sm' }, 'Leagă un telefon');
+    const link = h('button', { class: 'sm' }, 'Leagă telefonul');
     link.addEventListener('click', openPair);
     row.append(h('span', { class: 'phone-ico' }, '📱'),
-      h('span', {}, h('b', {}, 'Niciun telefon legat. '), 'Leagă unul ca să dovedești că există un corp în spatele contului.'),
-      link);
+      h('span', {}, h('b', {}, 'Fără telefon legat')), link);
   }
   return row;
 }
@@ -1451,9 +1556,6 @@ function runFarm() {
 // ============================================================
 $('#start').addEventListener('click', startTest);
 $('#again').addEventListener('click', startTest);
-$('#bot-intro').addEventListener('click', runBot);
-$('#bot-result').addEventListener('click', runBot);
-$('#farm').addEventListener('click', runFarm);
 $('#farm-again').addEventListener('click', runFarm);
 const toProfile = () => { cancelAnimationFrame(raf); setNotice(null); renderChrome(); show('intro'); };
 $('#farm-back').addEventListener('click', toProfile);
@@ -1463,13 +1565,32 @@ $('#rep-chip').addEventListener('click', toProfile);
 $('#pair-verify').addEventListener('click', verifyPair);
 $('#pair-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPair(); });
 $('#pair-save-url').addEventListener('click', savePublicUrl);
-$('#pair-sim').addEventListener('click', () => simulatePhone('human', $('#pair-code'), $('#pair-msg')));
-$('#pair-back').addEventListener('click', toProfile);
+$('#skip-link').addEventListener('click', () => { skipLink = true; renderChrome(); });
 $('#phone-verify').addEventListener('click', verifyPhoneStep);
 $('#phone-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPhoneStep(); });
 $('#phone-sim').addEventListener('click', () => simulatePhone('human', $('#phone-code'), $('#phone-msg')));
 $('#phone-sim-emu').addEventListener('click', () => simulatePhone('emulator', $('#phone-code'), $('#phone-msg')));
 $('#phone-skip').addEventListener('click', skipPhone);
+// Câmpurile de cod: majuscule și cratimă automată după fiecare 4 caractere (XXXX-XXXX-XXXX).
+function formatCodeInput(input) {
+  input.addEventListener('input', () => {
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos).replace(/[^0-9a-z]/gi, '').length; // caractere utile înaintea cursorului
+    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
+    const formatted = raw.replace(/(.{4})(?=.)/g, '$1-');
+    if (formatted === input.value) return;
+    input.value = formatted;
+    const caret = before + Math.floor(Math.max(0, before - 1) / 4); // + cratimele dinaintea cursorului
+    input.setSelectionRange(caret, caret);
+  });
+}
+['#pair-code', '#check-code', '#phone-code'].forEach((sel) => formatCodeInput($(sel)));
+$('#check-verify').addEventListener('click', verifyCheck);
+$('#check-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCheck(); });
+$('#check-sim').addEventListener('click', () => simulatePhone('human', $('#check-code'), $('#check-msg'), checkCtx));
+$('#check-sim-other').addEventListener('click', () => simulatePhone('other', $('#check-code'), $('#check-msg'), checkCtx));
+$('#check-skip').addEventListener('click', () => { skipLink = true; renderChrome(); });
+$('#phone-sim-other').addEventListener('click', () => simulatePhone('other', $('#phone-code'), $('#phone-msg')));
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 
 $('#logout-btn').addEventListener('click', () => { Auth.logout(); showLogin(); });

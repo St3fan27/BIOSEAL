@@ -108,17 +108,53 @@ Prototip de sistem anti-AI care combină trei idei:
 
 ## Rulare
 
-Nu există dependențe și nu e nevoie de build:
+**Windows:** dublu-click pe **`start.bat`**. Alternativ, din terminal:
 
 ```bash
-# varianta 1: deschide direct fișierul
-start anti-ai-captcha/index.html        # Windows
-
-# varianta 2: server local
-npx serve anti-ai-captcha
+node start.mjs            # pornește serverul HTTPS și deschide aplicația
+node start.mjs --qr       # deschide pagina cu codul QR pentru telefon
+node start.mjs --port 9443
 ```
 
-Senzorii telefonului (`DeviceMotion` / `DeviceOrientation`) merg doar prin **HTTPS**. Ca telefonul să poată scana codul QR, aplicația trebuie publicată (de exemplu pe Vercel). Dacă pagina de pe calculator e deschisă local (`file://`), URL-ul public se setează în ecranul „Leagă un telefon”. Fără telefon, butoanele de simulare parcurg tot fluxul, inclusiv semnătura criptografică.
+- **Serverul** pornește pe IP-ul laptopului (`https://<IP>:8443`) și servește doar folderul `anti-ai-captcha/`. E nevoie doar de Node.js, fără alte dependențe.
+- **HTTPS e obligatoriu.** Senzorii telefonului și criptografia conturilor nu merg pe `http://`. Laptopul își creează o **autoritate de certificare locală** în `.certs/` (exclus din git).
+- **Pe telefon, ca să nu mai apară avertismentul „nesigur”,** instalezi o singură dată certificatul de la `http://<IP>:8080`. Pagina are instrucțiuni pentru iPhone și Android.
+- **Laptopul și telefonul trebuie să fie în aceeași rețea.** Dacă rețeaua izolează dispozitivele, folosește hotspot de pe telefon. Dacă Windows întreabă de firewall pentru Node.js, permite „Rețele private”.
+
+## Fluxul aplicației
+
+1. **Cont:** primul ecran, pe laptop și pe telefon. Te conectezi cu utilizator și parolă sau creezi un cont nou.
+2. **Legarea telefonului:** obligatorie. Fără telefon legat nu se poate face testul.
+3. **Verificare periodică a telefonului:** implicit o dată la 7 zile. Telefonul reface testul de senzori, iar laptopul verifică trei lucruri:
+   - dacă **senzorii necesari funcționează** (accelerometru și orientare; giroscopul, microfonul și zona de atingere sunt raportate în plus);
+   - dacă **scorul senzorilor** arată un telefon ținut în mână;
+   - dacă e **același dispozitiv**.
+
+   Codul de pe telefon are 12 caractere (`XXXX-XXXX-XXXX`, cratima se pune automat). Conține, semnate, scorul, senzorii care au mers și o amprentă scurtă a dispozitivului.
+4. **Schimbarea telefonului afectează reputația:**
+
+   | Situație | Efect |
+   |---|---|
+   | același telefon | nimic |
+   | același model, cu datele browserului șterse | −2 |
+   | alt telefon | −5 |
+   | al doilea telefon diferit în 30 de zile | −12 și cont în observație |
+
+   Toate valorile sunt în `PHONE`, în `app.js`.
+5. **Testul anti-robot** pornește de pe laptop: tastare, dileme și, deocamdată, labirintul la pasul „Corp”. Testele finale urmează să fie stabilite.
+
+### Admin
+
+- **`admin.html`** (link „Admin” în antet, doar pentru admini). Contul **`stefan`** e admin principal: rolul nu i se poate retrage, iar contul nu poate fi șters.
+- **Din panou:**
+  - faci sau retragi alți admini;
+  - legi un telefon simulat sau dezlegi telefonul;
+  - ceri verificarea telefonului acum;
+  - avansezi timpul (+1 zi);
+  - resetezi profilul sau ștergi contul;
+  - pornești demonstrațiile: test fără telefon, simulare de bot, graficul de farmare, preluarea contului altcuiva.
+- **Adminii pot face testul fără telefon** și pot simula telefoane (același, altul, emulator).
+- **Rolurile, ca și conturile, sunt salvate local, în browser.** Sunt potrivite pentru demo, nu ca protecție reală.
 
 ## Cum funcționează
 
@@ -226,13 +262,16 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 ## Structura
 
 ```
+start.bat / start.mjs  # pornire: server HTTPS local + certificat + deschide aplicația
 anti-ai-captcha/
 ├── index.html         # calculator: profil, tastare, dileme, labirint/telefon, verdict, simulare
 ├── app.js             # straturi, scoruri, reputație, integritate, legarea telefonului
 ├── phone.html         # pagina de telefon: tremur + comenzi + atingeri Newton + desen pe întuneric → cod/verdict
 ├── phone.js           # senzori, microfon (palmă vs. masă), touch, canvas propriocepție
 ├── shared.js          # comun: HMAC/coduri, analiza senzorilor/Newton/Procrustes, date sintetice
-├── auth.js            # conturi: user + parolă (PBKDF2), sesiune, transfer prin QR, ecranul de conectare
+├── auth.js            # conturi: user + parolă (PBKDF2), sesiune, roluri admin, transfer prin QR, ecranul de conectare
+├── admin.html / admin.js  # panoul de admin
+├── qr.html            # cod QR mare pentru telefon
 ├── style.css          # temă luminoasă/întunecată, responsive
 └── vendor/qrcode.min.js   # qrcode-generator 1.4.4 (MIT), inclus local ca să meargă offline
 ```

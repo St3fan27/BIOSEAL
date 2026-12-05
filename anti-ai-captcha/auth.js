@@ -16,6 +16,7 @@
   const USER_RE = /^[a-z0-9_-]{3,20}$/; // fără „.”, folosit ca separator în URL-urile QR
   const MIN_PW = 6;
   const LOCK = { tries: 5, ms: 30000 };
+  const ROOT_ADMINS = ['stefan']; // admini permanenți; ceilalți primesc rolul din panoul de admin
   const enc = new TextEncoder();
 
   const b64url = (bytes) =>
@@ -93,6 +94,22 @@
     }
     fails[user] = { n, until: 0 };
     return { ok: false, msg: `Parolă greșită (${LOCK.tries - n} ${LOCK.tries - n === 1 ? 'încercare rămasă' : 'încercări rămase'}).` };
+  }
+
+  // ---------- Roluri și administrare ----------
+  const isRootAdmin = (u) => ROOT_ADMINS.includes(u);
+  const isAdmin = (u) => isRootAdmin(u) || !!(get(u) && get(u).admin);
+  function setAdmin(u, on) {
+    if (isRootAdmin(u)) return false; // adminul principal nu poate fi retras
+    update(u, { admin: !!on });
+    return true;
+  }
+  function remove(u) {
+    if (isRootAdmin(u)) return false;
+    const d = load();
+    delete d.accounts[u];
+    save(d);
+    return true;
   }
 
   // ---------- Sesiune ----------
@@ -244,6 +261,7 @@
 
   root.Auth = {
     list, get, update, create, verify, login, logout, current,
+    isAdmin, isRootAdmin, setAdmin, remove,
     exportCreds, importCreds, renderLogin, validUser: (u) => USER_RE.test(u),
   };
 })(typeof window !== 'undefined' ? window : globalThis);

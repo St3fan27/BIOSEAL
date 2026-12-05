@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panou admin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="wrap admin-wrap">
+    <header class="top">
+      <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA · <span class="admin-tag">Admin</span></div>
+      <div class="top-acct">
+        <a class="chip" href="index.html">← Aplicația</a>
+        <span class="chip" id="who" hidden></span>
+        <button class="chip" id="logout" hidden>Ieși</button>
+      </div>
+    </header>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <!-- CONECTARE -->
+    <section id="a-login" class="screen">
+      <div class="login-wrap" id="login-root"></div>
+    </section>
+
+    <!-- PANOU -->
+    <section id="a-panel" class="screen">
+      <h1>Panou admin</h1>
+      <p class="lead">Gestionezi conturile de pe acest dispozitiv și folosești funcțiile care, pentru ceilalți, cer telefonul.</p>
+
+      <h2 class="a-h">Utilizatori</h2>
+      <div class="a-users" id="users"></div>
+
+      <h2 class="a-h">Demonstrații pe contul tău</h2>
+      <p class="muted small">Se deschid în aplicație, conectat cu contul tău de admin.</p>
+      <div class="a-demos">
+        <a class="a-demo" href="index.html#admin=nophone"><b>Test fără telefon</b><span>Pornești testul fără să legi un telefon (labirint sau telefon simulat).</span></a>
+        <a class="a-demo" href="index.html#admin=bot"><b>Simulează un bot</b><span>Arată verdictul pentru un script naiv: linii drepte, ritm constant.</span></a>
+        <a class="a-demo" href="index.html#admin=farm"><b>Grafic: farmarea reputației</b><span>Cinci conturi simulate pe 20 de teste.</span></a>
+        <a class="a-demo" href="index.html#admin=takeover"><b>Preia contul altcuiva</b><span>Contul tău primește istoricul altei persoane, ca să testezi integritatea.</span></a>
+      </div>
+
+      <p class="fine">Rolurile sunt salvate local, în browser, ca și conturile. Sunt potrivite pentru demo, nu ca protecție reală. În producție, rolurile și verificările ar trebui să stea pe server.</p>
+    </section>
+  </main>
+  <script src="shared.js"></script>
+  <script src="auth.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

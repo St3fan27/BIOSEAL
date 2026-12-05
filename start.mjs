@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+/* ============================================================
+   Pornește aplicația în rețeaua locală, direct pe IP și port:   node start.mjs
+   - server HTTPS (Node, fără dependențe) doar pentru folderul aplicației
+   - certificat self-signed generat o singură dată în .certs/ (cu IP-ul laptopului)
+   - afișează adresele + un cod QR în terminal și deschide pagina qr.html
+   De ce HTTPS: pe http://IP:port telefonul blochează senzorii și criptografia
+   folosită de conturi. Laptopul își face o autoritate de certificare locală;
+   telefonul o instalează o dată de la http://IP:8080 și avertismentul dispare.
+   Opțiuni: --port 8443   --no-open   --qr (deschide pagina cu QR în loc de aplicație)
+   Pe Windows se poate porni și cu dublu-click pe start.bat.
+   Ctrl+C (sau închiderea acestei ferestre) oprește serverul.
+   ============================================================ */
+import https from 'node:https';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const APP = path.join(ROOT, 'anti-ai-captcha');
+const CERTS = path.join(ROOT, '.certs');
+const args = process.argv.slice(2);
+const PORT = Number(args[args.indexOf('--port') + 1]) || 8443;
+const OPEN = !args.includes('--no-open');
+const OPEN_QR = args.includes('--qr');
+const log = (...a) => console.log(...a);
+
+// ---------- IP-urile laptopului în rețeaua locală ----------
+function lanIPs() {
+  const skip = /vEthernet|VirtualBox|VMware|WSL|Loopback|Hyper-V|docker|br-|veth/i;
+  const out = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    if (skip.test(name)) continue;
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')) out.push({ name, ip: a.address });
+    }
+  }
+  // Wi-Fi primul (de obicei rețeaua comună cu telefonul)
+  return out.sort((a, b) => /wi-?fi|wlan|wireless/i.test(b.name) - /wi-?fi|wlan|wireless/i.test(a.name));
+}
+
+// ---------- openssl (vine cu Git for Windows) ----------
+function findOpenSSL() {
+  if (spawnSync('openssl', ['version']).status === 0) return 'openssl';
+  const where = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' });
+  for (const g of (where.stdout || '').split(/\r?\n/).filter(Boolean)) {
+    const dir = path.dirname(g);
+    for (const c of [path.join(dir, 'openssl.exe'), path.join(dir, '..', 'mingw64', 'bin', 'openssl.exe'), path.join(dir, '..', 'usr', 'bin', 'openssl.exe')]) {
+      if (fs.existsSync(c)) return c;
+    }
+  }
+  return null;
+}
+
+// ---------- Certificate: o autoritate locală (CA) + certificatul serverului semnat de ea ----------
+// Telefonul instalează o singură dată CA-ul (http://IP:8080) și apoi nu mai apare avertismentul.
+// CA-ul rămâne valabil și când se schimbă IP-ul; doar certificatul serverului se reface.
+function runOpenSSL(openssl, argv) {
+  // Config minim propriu: unele instalări openssl caută un openssl.cnf care nu există.
+  const cnf = path.join(CERTS, 'openssl.cnf');
+  if (!fs.existsSync(cnf)) fs.writeFileSync(cnf, '[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = Consciousness CAPTCHA\n');
+  const r = spawnSync(openssl, argv, { encoding: 'utf8', env: { ...process.env, MSYS_NO_PATHCONV: '1', OPENSSL_CONF: cnf } });
+  if (r.status !== 0) throw new Error('openssl a eșuat: ' + (r.stderr || r.error));
+}
+function ensureCert(ips) {
+  const f = (n) => path.join(CERTS, n);
+  const want = 'v2:' + ['127.0.0.1', ...ips].sort().join(',');
+  const haveCA = fs.existsSync(f('ca.pem')) && fs.existsSync(f('ca-key.pem'));
+  const fresh = haveCA && fs.existsSync(f('key.pem')) && fs.existsSync(f('cert.pem'))
+    && fs.existsSync(f('ips.json')) && fs.readFileSync(f('ips.json'), 'utf8') === want;
+  if (!fresh) {
+    const openssl = findOpenSSL();
+    if (!openssl) throw new Error('Nu găsesc openssl (vine cu Git for Windows). Instalează Git sau OpenSSL.');
+    fs.mkdirSync(CERTS, { recursive: true });
+    if (!haveCA) {
+      runOpenSSL(openssl, ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '825',
+        '-keyout', f('ca-key.pem'), '-out', f('ca.pem'), '-subj', '/CN=Consciousness CAPTCHA Local CA/O=Hackathon',
+        '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign']);
+      log('• Autoritate de certificare locală creată în .certs/ (instaleaz-o pe telefon o singură dată)');
+    }
+    const san = ['DNS:localhost', ...want.slice(3).split(',').map((ip) => 'IP:' + ip)].join(',');
+    fs.writeFileSync(f('server.ext'), [
+      'basicConstraints=CA:FALSE', 'keyUsage=critical,digitalSignature,keyEncipherment',
+      'extendedKeyUsage=serverAuth', 'subjectAltName=' + san, '',
+    ].join('\n'));
+    runOpenSSL(openssl, ['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', f('key.pem'), '-out', f('server.csr'),
+      '-subj', '/CN=Consciousness CAPTCHA']);
+    runOpenSSL(openssl, ['x509', '-req', '-in', f('server.csr'), '-CA', f('ca.pem'), '-CAkey', f('ca-key.pem'),
+      '-CAcreateserial', '-out', f('cert.pem'), '-days', '397', '-sha256', '-extfile', f('server.ext')]);
+    fs.writeFileSync(f('ips.json'), want);
+    log('• Certificat de server nou (semnat de CA-ul local) pentru: ' + want.slice(3));
+  }
+  // Lanțul complet (server + CA), ca telefonul să poată verifica certificatul.
+  return { key: fs.readFileSync(f('key.pem')), cert: fs.readFileSync(f('cert.pem')) + fs.readFileSync(f('ca.pem')), ca: fs.readFileSync(f('ca.pem')) };
+}
+
+// ---------- Pagina HTTP simplă pentru instalarea certificatului pe telefon ----------
+const HTTP_PORT = Number(args[args.indexOf('--http-port') + 1]) || 8080;
+function certPage(httpsBase) {
+  return `<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Certificat telefon</title><style>
+:root{color-scheme:light dark;--a:#3d5afe}@media(prefers-color-scheme:dark){:root{--a:#8c9eff}}
+body{font:16px/1.55 system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;line-height:1.2;margin:8px 0 12px}.k{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--a);font-weight:700}
+a.b{display:block;text-align:center;padding:15px;border-radius:14px;background:var(--a);color:#fff;font-weight:700;text-decoration:none;margin:18px 0}
+a.g{display:block;text-align:center;padding:13px;border-radius:14px;border:1px solid #8886;color:inherit;font-weight:600;text-decoration:none}
+details{border:1px solid #8884;border-radius:12px;padding:10px 14px;margin:10px 0}summary{font-weight:700;cursor:pointer}ol{padding-left:20px}li{margin:6px 0}
+p.s{font-size:13px;opacity:.7}</style></head><body>
+<div class="k">Consciousness CAPTCHA</div><h1>Instalează certificatul o singură dată</h1>
+<p>Așa telefonul are încredere în aplicația de pe laptop și nu mai arată avertismentul „nesigur”.</p>
+<a class="b" href="/ca.crt">1 · Descarcă certificatul</a>
+<details open><summary>iPhone / iPad</summary><ol>
+<li>Apasă „Descarcă certificatul” → <b>Permite</b>.</li>
+<li>Deschide <b>Setări</b> → <b>Profil descărcat</b> (sus) → <b>Instalează</b>.</li>
+<li>Apoi <b>Setări → General → Despre → Setări de încredere pentru certificate</b> → activează „Consciousness CAPTCHA Local CA”.</li></ol></details>
+<details><summary>Android</summary><ol>
+<li>Apasă „Descarcă certificatul”.</li>
+<li>Deschide <b>Setări</b> → caută <b>„certificat CA”</b> (de obicei Securitate → Criptare și acreditări → Instalează un certificat → <b>Certificat CA</b>).</li>
+<li>Alege fișierul descărcat <b>consciousness-captcha-ca.crt</b> și confirmă.</li></ol></details>
+<a class="g" href="${httpsBase}/">2 · Deschide aplicația</a>
+<p class="s">Certificatul a fost creat pe laptopul tău și e folosit doar pentru această aplicație. După hackathon îl poți șterge din aceleași setări.</p>
+</body></html>`;
+}
+
+// ---------- Server static ----------
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json',
+};
+let CA_PEM = null;
+function sendCA(res) {
+  res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="consciousness-captcha-ca.crt"' });
+  res.end(CA_PEM);
+}
+function handler(req, res) {
+  let p;
+  try { p = decodeURIComponent(new URL(req.url, 'https://x').pathname); } catch { res.writeHead(400).end(); return; }
+  if (p === '/ca.crt') return sendCA(res);
+  if (p.endsWith('/')) p += 'index.html';
+  const file = path.resolve(APP, '.' + p);
+  if (!file.startsWith(APP + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404');
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+  fs.createReadStream(file).pipe(res);
+}
+
+// ---------- QR în terminal ----------
+function terminalQR(text) {
+  const qrcode = createRequire(import.meta.url)(path.join(APP, 'vendor', 'qrcode.min.js'));
+  const qr = qrcode(0, 'L');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  const dark = (r, c) => r >= 0 && r < n && c >= 0 && c < n && qr.isDark(r, c);
+  const lines = [];
+  for (let r = -1; r < n + 1; r += 2) {
+    let line = '  ';
+    for (let c = -1; c < n + 1; c++) {
+      const a = dark(r, c), b = dark(r + 1, c);
+      line += a && b ? ' ' : a ? '▄' : b ? '▀' : '█';
+    }
+    lines.push(line);
+  }
+  return lines.join('\n');
+}
+
+// ---------- Pornire ----------
+const nets = lanIPs();
+if (!nets.length) { log('✗ Laptopul nu pare conectat la nicio rețea.'); process.exit(1); }
+const ip = nets[0].ip;
+const tls = ensureCert(nets.map((n) => n.ip));
+CA_PEM = tls.ca;
+const server = https.createServer({ key: tls.key, cert: tls.cert }, handler);
+// Server HTTP mic: doar pagina de certificat și descărcarea lui; restul redirecționează la HTTPS.
+const httpServer = http.createServer((req, res) => {
+  const p = (req.url || '/').split('?')[0];
+  if (p === '/ca.crt') return sendCA(res);
+  if (p === '/' || p === '/cert') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(certPage(`https://${ip}:${PORT}`));
+  }
+  res.writeHead(302, { Location: `https://${ip}:${PORT}${req.url}` }).end();
+});
+httpServer.on('error', (e) => log(`  (pagina de certificat pe portul ${HTTP_PORT} nu a pornit: ${e.code || e.message})`));
+function openBrowser(url) {
+  const opener = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+    : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  spawn(opener[0], opener[1], { stdio: 'ignore', detached: true }).unref();
+}
+// Portul e ocupat: dacă e chiar aplicația noastră (pornită deja), doar o deschidem.
+function alreadyRunning() {
+  return new Promise((resolve) => {
+    const req = https.get({ host: '127.0.0.1', port: PORT, path: '/index.html', rejectUnauthorized: false, timeout: 3000 },
+      (res) => { res.resume(); resolve(res.statusCode === 200); });
+    req.on('error', () => resolve(false));
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+  });
+}
+server.on('error', async (e) => {
+  if (e.code === 'EADDRINUSE' && await alreadyRunning()) {
+    const url = `https://${ip}:${PORT}/${OPEN_QR ? 'qr.html' : ''}`;
+    log(`• Aplicația rulează deja: ${url}`);
+    if (OPEN) openBrowser(url);
+    setTimeout(() => process.exit(0), 500);
+    return;
+  }
+  log(e.code === 'EADDRINUSE' ? `✗ Portul ${PORT} e ocupat de alt program. Încearcă: node start.mjs --port 9443` : '✗ ' + e.message);
+  process.exit(1);
+});
+server.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(HTTP_PORT, '0.0.0.0');
+  const base = `https://${ip}:${PORT}`;
+  log('\n' + '═'.repeat(64));
+  log('  Consciousness CAPTCHA rulează în rețeaua locală');
+  log('═'.repeat(64));
+  log(`  Aplicația:        ${base}/`);
+  log(`  Test pe telefon:  ${base}/phone.html`);
+  log(`  Pagina cu QR:     ${base}/qr.html`);
+  log(`  Certificat (o dată, pe telefon, ca să dispară avertismentul):  http://${ip}:${HTTP_PORT}`);
+  if (nets.length > 1) log(`  Alte IP-uri:      ${nets.slice(1).map((n) => `${n.ip} (${n.name})`).join(', ')}`);
+  log('═'.repeat(64));
+  log('\n  Scanează cu telefonul (aceeași rețea Wi-Fi):\n');
+  log(terminalQR(base + '/'));
+  log('\n  Telefonul arată „nesigur”? Scanează codul de mai jos o singură dată și instalează certificatul:\n');
+  log(terminalQR(`http://${ip}:${HTTP_PORT}`));
+  log('\n  (Sau, fără instalare: Avansat → Continuă către site.)');
+  log('  Dacă Windows întreabă de firewall pentru Node.js, permite „Rețele private”.');
+  log('  Ctrl+C (sau închiderea acestei ferestre) oprește serverul.\n');
+  if (OPEN) openBrowser(base + (OPEN_QR ? '/qr.html' : '/'));
+});
+process.on('SIGINT', () => { log('\nOprire…'); server.close(); httpServer.close(); process.exit(0); });
