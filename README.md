@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | **Prezență** | Se mișcă și tastează ca un om? | Ritmul neregulat al tastării, curbura și accelerațiile mouse-ului, textul lipit |
 | 2 | **Valori** | Decide ca un om sau ca un model aliniat? | Micro-dileme morale: ezitare mai mare la cele grele, poziții clare (nu „50/50”), consecvență imperfectă la o întrebare reformulată |
-| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefon: tremur, 3 comenzi, recul la atingeri (Newton) + microfon palmă/masă, redesenare pe întuneric (propriocepție). Fără telefon: labirint |
+| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefon: tremur, 3 comenzi, recul la atingeri (Newton) + microfon palmă/masă, redesenare pe întuneric (propriocepție) și aburirea camerei (condens termodinamic). Pe calculator: labirint sau aburire pe webcam |
 | 4 | **Reputație** | Contul s-a comportat uman în timp? | Istoricul testelor. Testul se scurtează de la complet la un singur click; protecții anti-farmare |
 | 5 | **Integritate** | E același om care folosește de obicei contul? | Amprenta comportamentală din ultimele 8 sesiuni (scor z pe 11 metrici). La abateri, teste suplimentare și cererea telefonului legat |
 
@@ -64,9 +64,24 @@ Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-t
 - **cel mai mare câștig** vine din a lega telefonul de **calculatorul sesiunii**: comenzile afișate pe laptop, ritmul de atingeri sincronizat, consecvența fizică;
 - urmează **înlocuirea secretului din QR cu un passkey**, pentru că azi scorul poate fi falsificat de cine are secretul.
 
+## Fluxul modular (1 test pe verificare, ciclare + raport pe laptop)
+
+1. **Cont & Admini:** primul ecran, pe laptop și pe telefon. Te conectezi cu utilizator și parolă (hash PBKDF2 local). **`stefan`** și **`rares`** sunt admini permanenți (`ROOT_ADMINS` în `auth.js`), au acces direct la `admin.html` și pot testa și fără telefon legat.
+2. **Teste separate, 1 singur test pe verificare (`CC.TESTS`):**
+   - Toate modulele (`breath`, `newton`, `draw`, `tremor`) sunt separate independent în registrul `CC.TESTS` (`shared.js`).
+   - **Momentan este activ exclusiv `breath` (Testul aburirii · ~8 s).** Pe măsură ce se activează noi teste (`active: true`), sistemul ciclează automat între ele (`profile.testCursor`), rulând **1 singur test per verificare**.
+   - Verificarea poate fi făcută direct pe **camera laptopului** sau pe **telefon** (prin cod QR → cod semnat de 12 caractere `XXXX-XXXX-XXXX` care include scorul, senzorii, amprenta dispozitivului și telemetria aburirii).
+3. **Re-verificare automată când nu e convins & adaptarea reputației:**
+   - Pragul de convingere se adaptează la reputația contului: `65/100` (`Nou`), `62/100` (`Cunoscut`), `58/100` (`De încredere` / `Verificat`), respectiv `72/100` dacă contul e `în observație`.
+   - Dacă primul test obține sub pragul de convingere, aplicația cere automat **un al doilea test de confirmare** (cu `nonce` proaspăt).
+   - **Reputația contului** crește pe baza scorului (câștig redus `×0,6` dacă a fost necesar al doilea test, bonus `×1,2` pentru verificare pe telefonul legat), scade ușor (`−5`) pe verdict `Incert` și scade sever (`−25` + `în observație`) pe verdict `Bot / Respins`.
+4. **Raport de verificare pe laptop:**
+   - După fiecare test (1 sau 2 runde), laptopul generează un **Raport complet**: ID raport, metadate sesiune, graficul curbei termodinamice ($S/S_0$ și $B/B_0$, live de pe webcam sau reconstruit din telemetria semnată de telefon), jurnalul rundelor, impactul asupra reputației și parametrii fizici măsurați.
+   - Raportul poate fi descărcat cu un click în format **Markdown (`.md`)** sau tipărit / salvat **PDF**.
+
 ## Testele de pe telefon
 
-Testul complet de pe telefon (~25 s) combină tremurul și comenzile de înclinare cu două probe noi de fizică și memorie musculară:
+Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclinare cu trei probe de fizică, memorie musculară și termodinamică (plus modul solo rapid „Doar testul aburirii” în ~8 s):
 
 ### Legea a III-a a lui Newton (Touch + Accelerometru pe axa Z)
 - **Ce face utilizatorul:** atinge 5 puncte care apar la poziții și intervale aleatorii pe ecranul telefonului ținut în palmă.
@@ -88,14 +103,41 @@ Testul complet de pe telefon (~25 s) combină tremurul și comenzile de înclina
   - **Închiderea formei:** fără feedback vizual, oamenii ratează punctul de pornire cu `6–35%` din diagonală.
   - **Încetinirea în colțuri:** conform legii puterii 2/3 a mișcării umane, mâna încetinește în colțurile cu curbură mare; un bot cu viteză constantă și zgomot random pică acest raport.
 
+### Testul aburirii („Breath Condensation CAPTCHA”)
+
+**Calibrare (actualizare):**
+- **Durata expirației se măsoară automat:** din microfon (turbulența aerului) sau, fără microfon, din cameră (condensul se menține cât timp sufli). Faza de suflare durează cât expiri; minimul implicit e **2 s** (`BREATH.minExhaleMs` în `shared.js`), maximul 9 s. Sub minim, scorul e plafonat la „incert” și se cere un test de confirmare.
+- **Curba de revenire:** după sfârșitul expirației se ajustează o curbă exponențială de evaporare `s(t) = S₀ − (S₀ − s_min)·e^(−t/τ)`. Se notează constanta de timp **τ** și calitatea potrivirii **R²**; revenirea bruscă (τ < 0,28 s) indică un obiect îndepărtat, iar o formă neexponențială (R² mic) e suspectă. τ trebuie să fie și consecventă cu durata expirației (mai mult abur ⇒ evaporare mai lentă). Evaporarea e urmărită până la revenirea de 90% (max. 9 s).
+
+**Temperatura și umiditatea:**
+- Browserul nu are senzor de temperatură, așa că aplicația folosește **vremea de afară** (Open-Meteo, după locația aproximativă rotunjită la ~10 km, cu permisiunea utilizatorului) și alegerea **„În interior / Afară”** din ecranul testului.
+- **În interior:** temperatura ~21 °C, iar umiditatea din cameră se calculează din vaporii din aerul de afară. Iarna aerul încălzit e uscat, deci evaporarea e mai rapidă.
+- **Afară:** se folosesc direct temperatura și umiditatea locală. La frig și umezeală evaporarea e de 2–3 ori mai lentă; sub 8 °C respirația face nor vizibil în aer, iar primele ~0,35 s după expirație sunt ignorate la analiza curbei.
+- Din condiții rezultă temperatura estimată a lentilei și **τ așteptat** (formula Magnus pentru presiunea vaporilor). Laptopul trimite condițiile telefonului prin QR, iar comparația cu istoricul contului folosește τ normalizat la temperatură.
+- Fără permisiune de locație se folosesc valori obișnuite de interior (21 °C, 45%).
+
+**Teste specifice fiecărui cont:**
+- După 3 teste reușite, fiecare rezultat e **comparat cu istoricul contului** (separat pe telefon și pe laptop): durata expirației, τ, scăderea clarității, luminozitatea. Un rezultat foarte diferit de obiceiul contului cere automat un test de confirmare și nu intră în profil.
+- **Parametrii se adaptează contului:** minimul de expirație cerut devine ~70% din durata obișnuită a contului (între 2 și 4 s), trimis și telefonului prin QR. Când vor fi mai multe teste active, contul primește întâi testele pe care nu are încă profil, apoi teste variate.
+- Codul de pe telefon are **12 caractere** (`XXXX-XXXX-XXXX`, cratima se pune automat). Telefonul și laptopul nu au legătură directă, deci tot ce află laptopul încape în cod: scorul calculat pe telefon, funcțiile telefonului (cameră, microfon, mișcare), amprenta dispozitivului, durata expirației, τ și două alerte, plus o semnătură HMAC de 32 de biți. Un cod de 8 caractere ar încăpea doar scorul și semnătura (fără detectarea schimbării telefonului și fără comparația personală).
+
+- **Principiul fizic:** aerul cald și umed din plămâni (~36–37 °C, ~100% umiditate) condensează instant în micro-picături pe sticla mai rece a lentilei frontale, apoi se evaporă treptat în 1–6 secunde.
+- **Ce măsurăm în Vanilla JS (160×120 px, ~30 FPS, praguri relative la baseline):**
+  - **Claritatea ($S / S_0$):** media diferențelor absolute dintre pixeli vecini grayscale. La aburire scade cu 45–80% după un trigger aleatoriu derivat din `nonce` (după calibrarea de 1,5 s).
+  - **Stabilitatea luminozității ($B / B_0$) + filtru de culoare:** condensul păstrează imaginea luminoasă și lăptoasă (`B / B₀ > 0,42`), pe când acoperirea lentilei cu un deget sau obiect opac prăbușește luminozitatea sau produce o nuanță roșiatică.
+  - **Curba de evaporare:** revenirea bruscă (< 0,35 s) indică un obiect îndepărtat; evaporarea reală e continuă și exponențială pe parcursul a ~0,9–6,5 s (cu bonus când marginile se limpezesc înaintea centrului), afișată pe un grafic live în timp real.
+  - **Sincronizare audio → optic (Web Audio API):** verifică dacă turbulența de aer din microfon precede scăderea clarității pe cameră (cu toleranță la zgomotul ambiental din sală).
+- **UX critic:** ecranul cere explicit aer **cald** cu gura deschisă („haaa”, ca pe ochelari), nu suflu cu buzele țuguiate. Pe laptop (unde lentila e mai caldă) evaporarea e mai rapidă (~1–2 s), pragurile relative acoperind ambele cazuri.
+
 ### Ponderile testului de pe telefon
 
 | Semnal | Pondere |
 |---|---|
-| Tremur fiziologic + frecvență (scade ×0,3 în vehicul) | 20% (15% + 5%) |
-| 3 comenzi aleatorii (reacție, execuție, giroscop ↔ orientare) | 30% (10% + 10% + 10%) |
-| Newton: recul axa Z (15%) + suprafață contact (7%) + microfon palmă/masă (8%) | 30% |
-| Propriocepție: asemănare (8%) + închidere (6%) + încetinire în colțuri (6%) | 20% |
+| Tremur fiziologic + frecvență (scade ×0,3 în vehicul) | 15% (11% + 4%) |
+| 3 comenzi aleatorii (reacție, execuție, giroscop ↔ orientare) | 22% (8% + 7% + 7%) |
+| Newton: recul axa Z (12%) + suprafață contact (5%) + microfon palmă/masă (6%) | 23% |
+| Propriocepție: asemănare (7%) + închidere (5%) + încetinire în colțuri (6%) | 18% |
+| Aburire (condens): claritate la semnal (8%) + luminozitate (5%) + evaporare (6%) + audio→optic (3%) | 22% |
 
 ---
 
@@ -107,6 +149,20 @@ Prototip de sistem anti-AI care combină trei idei:
 4. **Un corp real, prin telefon.** Contul se leagă de un telefon. Un AI poate imita mouse-ul și tastatura, dar nu poate ține un telefon în mână: senzorii simt tremurul fiziologic, reacțiile la comenzi aleatorii și fizica mișcării.
 
 ## Rulare
+
+### Online (recomandat pentru demo)
+
+**https://db-captcha.vercel.app** — HTTPS real, fără avertismente, merge pe orice rețea (inclusiv date mobile). Juriul scanează QR-ul și testează pe telefonul propriu.
+
+Republicare după modificări (din **rădăcina** repo-ului, cont Vercel conectat în CLI):
+
+```bash
+vercel deploy --prod
+```
+
+Proiectul Vercel are `rootDirectory = anti-ai-captcha`, iar `.vercelignore` din rădăcină încarcă **doar** folderul aplicației (fără `.certs/`, scripturi sau `design/`). Conturile rămân salvate în browser, dar pe o adresă fixă.
+
+### Local (rezervă, fără internet)
 
 **Windows:** dublu-click pe **`start.bat`**. Alternativ, din terminal:
 
@@ -144,6 +200,22 @@ node start.mjs --port 9443
 5. **Testul anti-robot** pornește de pe laptop: tastare, dileme și, deocamdată, labirintul la pasul „Corp”. Testele finale urmează să fie stabilite.
 
 ### Admin
+
+### Testul „Ochi viu” (reflexul pupilar la lumină)
+
+- **Ce face utilizatorul:** ține un ochi la ~15–20 cm de cameră (webcam-ul laptopului sau camera frontală a telefonului). La un moment aleatoriu (din `nonce`) ecranul devine **alb**, apoi **negru**; ecranul însuși e sursa de lumină.
+- **Ce măsurăm:** într-o regiune centrală, fracția de pixeli întunecați (pupila) și luminozitatea imaginii, ~30 cadre/s.
+- **Cheia anti-fals:** o poză sau un ecran urmează doar luminozitatea globală. O pupilă vie **continuă să se contracte după ce lumina s-a stabilizat** (latență fiziologică ~0,4–0,9 s) și **se dilată după ce întunericul s-a stabilizat**. Măsurăm doar schimbarea de după platoul de lumină, iar deriva luminozității (auto-expunerea camerei) scade încrederea.
+- **Semnale:** contracția suplimentară a pupilei, latența (timpul până la 90% din contracție), dilatarea la întuneric. Comparația cu istoricul contului folosește aceleași trei măsurători.
+- **În simulare:** om 73–100 (median 90), reacție slabă ~55 (cere confirmare), poză/ecran 16 median, maxim 54 (nu trece niciodată).
+- **Disponibil:** laptop (webcam) și telefon (QR). Pe telefon, scorul ajunge pe laptop prin codul semnat de 12 caractere. Apare în panoul de admin ca test **gata**: „Rulează acum” sau „Adaugă în ciclu”.
+- **Limite:** depinde de lumina din cameră (merge cel mai bine fără lumină puternică) și de calitatea camerei; ochelarii cu reflexii adaugă zgomot. Nu facem recunoaștere de identitate și nu stocăm imaginea ochiului — doar seria temporală a mărimii pupilei.
+
+### Alegerea testelor (admin)
+
+- În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).
+- Un test nou se adaugă în `CC.TESTS` cu `ready: true` când are implementare; până atunci apare ca „În lucru”.
+
 
 - **`admin.html`** (link „Admin” în antet, doar pentru admini). Contul **`stefan`** e admin principal: rolul nu i se poate retrage, iar contul nu poate fi șters.
 - **Din panou:**

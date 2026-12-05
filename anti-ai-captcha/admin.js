@@ -2,7 +2,7 @@
 
 /* ============================================================
    Panou admin: acces doar pentru conturile cu rol de admin
-   („stefan” e admin permanent; el poate face și alți admini).
+   („stefan” și „rares” sunt admini permanenți; pot face și alți admini).
    Lucrează direct pe conturile din auth.js (profil, telefon, rol).
    ============================================================ */
 (function () {
@@ -58,12 +58,38 @@
     show('a-login');
   }
 
+  // Fiecare test din registrul CC.TESTS: rulare imediată + activare în ciclu. Testele noi apar automat aici.
+  function renderModules() {
+    const box = $('#modules');
+    if (!box || !window.CC || !CC.TESTS) return;
+    box.replaceChildren();
+    for (const t of CC.TESTS) {
+      const active = CC.isTestActive(t);
+      const run = h('a', { class: 'mod-run' + (t.ready ? '' : ' disabled'), href: t.ready ? `index.html#admin=test-${t.id}` : '#',
+        title: t.ready ? 'Pornește o verificare cu acest test, pe contul tău' : 'Testul nu are încă implementare în fluxul modular' }, '▶ Rulează acum');
+      if (!t.ready) run.addEventListener('click', (e) => e.preventDefault());
+      const toggle = h('button', { class: 'ghost sm', disabled: !t.ready, onclick: () => {
+        const others = CC.TESTS.filter((x) => x.id !== t.id && CC.isTestActive(x));
+        if (active && !others.length) { notice('Trebuie să rămână cel puțin un test activ în ciclu.', 'bad'); return; }
+        CC.setTestActive(t.id, !active);
+        notice(`„${t.short}” ${active ? 'a fost scos din' : 'a fost adăugat în'} ciclul de verificare.`);
+        renderModules();
+      } }, active ? 'Scoate din ciclu' : 'Adaugă în ciclu');
+      box.append(h('div', { class: 'mod-card' + (active ? ' on' : '') + (t.ready ? '' : ' wip') },
+        h('div', { class: 'mod-badge' }, !t.ready ? 'În lucru' : active ? 'Activ în ciclu' : 'Inactiv'),
+        h('div', { style: 'font-weight:700' }, t.short),
+        h('div', { class: 'muted small' }, `${t.name} · ${t.duration} · ${t.where || ''}`),
+        h('div', { class: 'mod-actions' }, run, toggle)));
+    }
+  }
+
   function enter(u) {
     me = u;
     notice(null);
     $('#who').textContent = u;
     $('#who').hidden = false;
     $('#logout').hidden = false;
+    renderModules();
     renderUsers();
     show('a-panel');
   }
@@ -143,9 +169,9 @@
         : h('button', { class: 'ghost sm', onclick: () => {
           setProfile(a.user, (q) => {
             const t = Date.now() + (q.timeOffset || 0);
-            const dev = q.lastDevice ? { hw: q.lastDevice.hw, id: q.lastDevice.id } : { hw: Math.floor(Math.random() * 256), id: Math.floor(Math.random() * 256) };
-            q.phone = { secret: randomSecret(), linkedAt: t, lastCheck: t, firstScore: 0.95, simulated: true, dev, caps: 31 };
-            q.lastDevice = { ...dev, caps: 31, t };
+            const dev = q.lastDevice ? { hw: q.lastDevice.hw, id: q.lastDevice.id } : { hw: Math.floor(Math.random() * 64), id: Math.floor(Math.random() * 64) };
+            q.phone = { secret: randomSecret(), linkedAt: t, lastCheck: t, firstScore: 0.95, simulated: true, dev, caps: 63 };
+            q.lastDevice = { ...dev, caps: 63, t };
           });
           notice(`„${a.user}” are acum un telefon simulat legat și poate face testul.`);
         } }, 'Leagă telefon simulat'));

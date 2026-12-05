@@ -142,6 +142,8 @@ function handler(req, res) {
   try { p = decodeURIComponent(new URL(req.url, 'https://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/ca.crt') return sendCA(res);
   if (p.endsWith('/')) p += 'index.html';
+  // Fișierele ascunse (.env, .vercel, .gitignore …) nu se servesc niciodată.
+  if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404).end('404'); return; }
   const file = path.resolve(APP, '.' + p);
   if (!file.startsWith(APP + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404');

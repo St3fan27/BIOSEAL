@@ -64,29 +64,77 @@
     const key = await crypto.subtle.importKey('raw', fromB64url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
   }
-  // ---------- Cod de 12 caractere: scor + senzori + dispozitiv, semnat ----------
-  // 60 de biți = scor (7) | senzori funcționali (5) | amprentă dispozitiv (16) | HMAC trunchiat (32)
-  const CODE = { score: 7n, caps: 5n, dev: 16n, mac: 32n, chars: 12 };
+  // ---------- Registru modular de teste (1 pe verificare, ciclare automată) ----------
+  // Momentan doar testul cu aburul (`breath`) este activ; celelalte module rămân separate pentru extindere.
+  const TESTS = [
+    // ready = are implementare în fluxul modular (laptop și/sau telefon); active = implicit în ciclu
+    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true, ready: true, where: 'laptop + telefon' },
+    { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false, ready: false, where: 'telefon' },
+    { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false, ready: false, where: 'telefon' },
+    { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false, ready: false, where: 'telefon' },
+    { id: 'iris', name: 'Ochi viu (reflex pupilar la lumină)', short: 'Ochi viu', duration: '~12 s', active: false, ready: true, where: 'laptop + telefon' },
+  ];
+  // Adminul poate activa/dezactiva testele în ciclu (salvat în browser, peste valorile implicite).
+  const TEST_STATE_KEY = 'cc_tests_active';
+  const testOverrides = () => { try { return JSON.parse(localStorage.getItem(TEST_STATE_KEY)) || {}; } catch { return {}; } };
+  const isTestActive = (t) => !!t.ready && (testOverrides()[t.id] ?? t.active);
+  function setTestActive(id, on) {
+    const o = testOverrides();
+    o[id] = !!on;
+    try { localStorage.setItem(TEST_STATE_KEY, JSON.stringify(o)); } catch { /* ignorat */ }
+  }
+  const testById = (id) => TESTS.find((t) => t.id === id) || null;
+  const activeTests = () => {
+    const list = TESTS.filter(isTestActive);
+    return list.length ? list : TESTS.filter((t) => t.ready).slice(0, 1); // cel puțin un test rămâne activ
+  };
+  const pickNextTest = (cursor = 0) => {
+    const list = activeTests();
+    return list[Math.abs(Math.floor(cursor || 0)) % list.length] || TESTS[0];
+  };
+
+  // ---------- Cod de 12 caractere: scor + funcții + dispozitiv + telemetrie esențială, semnat ----------
+  // Telefonul și laptopul nu au legătură directă, deci tot ce află laptopul trebuie să încapă în cod.
+  // 60 de biți = scor (7) | funcții telefon (3) | amprentă dispozitiv (8: hw4+id4)
+  //            | telemetrie (10: durata expirației 4, τ 4, alerte 2) | HMAC (32)
+  const CODE = { score: 7n, caps: 3n, dev: 8n, tel: 10n, mac: 32n, chars: 12 };
   const CAPS = [
-    { bit: 1, key: 'accel', name: 'accelerometru', required: true },
+    { bit: 1, key: 'accel', name: 'senzori de mișcare', required: false },
     { bit: 2, key: 'gyro', name: 'giroscop', required: false },
-    { bit: 4, key: 'orient', name: 'orientare', required: true },
+    { bit: 4, key: 'orient', name: 'orientare', required: false },
     { bit: 8, key: 'mic', name: 'microfon', required: false },
     { bit: 16, key: 'touch', name: 'zona de atingere', required: false },
+    { bit: 32, key: 'cam', name: 'cameră (aburire)', required: true },
   ];
-  async function macBits(secret, nonce, s, caps, dev) {
-    const m = await hmac(secret, `cc2|${nonce}|${s}|${caps}|${dev}`);
+  // Funcțiile telefonului în 3 biți: cameră, microfon, senzori de mișcare.
+  const caps3 = (caps) => ((caps & 32) ? 1 : 0) | ((caps & 8) ? 2 : 0) | ((caps & 7) ? 4 : 0);
+  const capsFrom3 = (c) => ((c & 1) ? 32 : 0) | ((c & 2) ? 8 : 0) | ((c & 4) ? 5 : 0);
+  function packTel(tel) {
+    if (!tel) return 0;
+    const ex4 = Math.max(0, Math.min(15, Math.round(Math.min(7.5, tel.exhaleS || 0) / 0.5)));   // pași de 0,5 s
+    const tau4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.tauS ?? tel.evapS ?? 0) / 0.4))); // pași de 0,4 s
+    return (ex4 << 6) | (tau4 << 2) | (tel.shortExhale ? 1 : 0) | (tel.anomaly ? 2 : 0);
+  }
+  function unpackTel(bits) {
+    const exhaleS = ((bits >> 6) & 15) * 0.5, tauS = +(((bits >> 2) & 15) * 0.4).toFixed(1);
+    if (!exhaleS && !tauS && !(bits & 3)) return null;
+    return { exhaleS, tauS, evapS: tauS, shortExhale: !!(bits & 1), anomaly: !!(bits & 2) };
+  }
+  async function macBits(secret, nonce, s, caps, dev, tel) {
+    const m = await hmac(secret, `cc5|${nonce}|${s}|${caps}|${dev}|${tel}`);
     return (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
   }
-  // info = { caps: număr 0–31, dev: { hw: 0–255, id: 0–255 } }
+  // info = { caps: biți CAPS, dev: { hw, id }, tel?: { exhaleS, tauS, shortExhale, anomaly } }
   async function makeCode(secret, nonce, score, info = {}) {
     const s = Math.max(0, Math.min(100, Math.round(score * 100)));
-    const caps = (info.caps ?? 0) & 31;
-    const dev = (((info.dev && info.dev.hw) ?? 0) & 255) << 8 | (((info.dev && info.dev.id) ?? 0) & 255);
+    const caps = caps3(info.caps ?? 0);
+    const dev = (((info.dev && info.dev.hw) ?? 0) & 15) << 4 | (((info.dev && info.dev.id) ?? 0) & 15);
+    const tel = packTel(info.tel) & 0x3ff;
     let v = BigInt(s);
     v = (v << CODE.caps) | BigInt(caps);
     v = (v << CODE.dev) | BigInt(dev);
-    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev));
+    v = (v << CODE.tel) | BigInt(tel);
+    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel));
     let out = '';
     for (let i = CODE.chars - 1; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
     return out.match(/.{4}/g).join('-');
@@ -106,12 +154,14 @@
     const v = parseCode(code);
     if (v == null) return { ok: false, reason: 'format' };
     const mac = v & ((1n << CODE.mac) - 1n);
-    const dev = Number((v >> CODE.mac) & 0xffffn);
-    const caps = Number((v >> (CODE.mac + CODE.dev)) & 31n);
-    const s = Number(v >> (CODE.mac + CODE.dev + CODE.caps));
+    let off = CODE.mac;
+    const tel = Number((v >> off) & 0x3ffn); off += CODE.tel;
+    const dev = Number((v >> off) & 0xffn); off += CODE.dev;
+    const caps = Number((v >> off) & 7n); off += CODE.caps;
+    const s = Number(v >> off);
     if (s > 100) return { ok: false, reason: 'mac' };
-    if ((await macBits(secret, nonce, s, caps, dev)) !== mac) return { ok: false, reason: 'mac' };
-    return { ok: true, score: s / 100, caps, dev: { hw: dev >> 8, id: dev & 255 } };
+    if ((await macBits(secret, nonce, s, caps, dev, tel)) !== mac) return { ok: false, reason: 'mac' };
+    return { ok: true, score: s / 100, caps: capsFrom3(caps), dev: { hw: dev >> 4, id: dev & 15 }, tel: unpackTel(tel) };
   }
   const capsList = (caps) => CAPS.map((c) => ({ ...c, ok: !!(caps & c.bit) }));
   const missingRequired = (caps) => CAPS.filter((c) => c.required && !(caps & c.bit));
@@ -135,7 +185,7 @@
     const model = (ua.match(/\(([^)]+)\)/) || [])[1] || ua; // ex. „Linux; Android 14; SM-S911B”
     const scr = [screen.width, screen.height].sort((a, b) => a - b).join('x');
     const hw = [model.replace(/[\d_.]+(?=[;)]|$)/g, ''), scr, window.devicePixelRatio, navigator.hardwareConcurrency, navigator.maxTouchPoints].join('|');
-    return { hw: fnv8(hw), id: fnv8(id) };
+    return { hw: fnv8(hw) & 15, id: fnv8(id) & 15 };
   }
 
   // ---------- Comenzi aleatorii pentru telefon ----------
@@ -203,8 +253,8 @@
   function analyzeTremor(still, env) {
     const f = [];
     const moving = !!(env && env.moving);
-    const wTrem = moving ? 0.15 * 0.3 : 0.15;
-    const wFreq = moving ? 0.05 * 0.3 : 0.05;
+    const wTrem = moving ? 0.11 * 0.3 : 0.11;
+    const wFreq = moving ? 0.04 * 0.3 : 0.04;
     if (still.length < 60) {
       f.push(feature('Tremur fiziologic', `${still.length} eșantioane`, 0.3, 'Prea puține date de la accelerometru.', wTrem));
       return f;
@@ -270,18 +320,18 @@
     let latScore = medLat < 120 ? 0.05 : ramp(medLat, 120, 320);
     if (medLat > 3000) latScore *= 0.5;
     f.push(feature('Timp de reacție la comenzi', `${Math.round(medLat)} ms`, latScore,
-      medLat < 120 ? 'Reacție instantanee, imposibilă pentru un om.' : medLat > 3000 ? 'Reacție foarte lentă sau lipsă.' : 'Latență umană între vedere și mișcare.', 0.10));
+      medLat < 120 ? 'Reacție instantanee, imposibilă pentru un om.' : medLat > 3000 ? 'Reacție foarte lentă sau lipsă.' : 'Latență umană între vedere și mișcare.', 0.08));
 
     const fc = correct.filter(Boolean).length;
     f.push(feature('Comenzi aleatorii executate', `${fc}/${prompts.length}`, prompts.length ? fc / prompts.length : 0,
-      fc === prompts.length ? 'Toate comenzile, imprevizibile, au fost executate corect.' : 'Unele comenzi au fost ratate sau executate greșit.', 0.10));
+      fc === prompts.length ? 'Toate comenzile, imprevizibile, au fost executate corect.' : 'Unele comenzi au fost ratate sau executate greșit.', 0.07));
 
     if (hasGyro && consistent.length) {
       const fcs = consistent.filter(Boolean).length;
       f.push(feature('Consecvență giroscop ↔ orientare', `${fcs}/${consistent.length}`, fcs / consistent.length,
-        fcs === consistent.length ? 'Rotația măsurată explică exact schimbarea de poziție, ca la un obiect fizic.' : 'Senzorii se contrazic, posibil semnale generate artificial.', 0.10));
+        fcs === consistent.length ? 'Rotația măsurată explică exact schimbarea de poziție, ca la un obiect fizic.' : 'Senzorii se contrazic, posibil semnale generate artificial.', 0.07));
     } else {
-      f.push(feature('Consecvență giroscop ↔ orientare', 'fără giroscop', 0.5, 'Telefonul nu raportează rotația. Scor neutru.', 0.10));
+      f.push(feature('Consecvență giroscop ↔ orientare', 'fără giroscop', 0.5, 'Telefonul nu raportează rotația. Scor neutru.', 0.07));
     }
     return f;
   }
@@ -297,10 +347,10 @@
     const preRmsList = [];
     let recoilDone = false;
     if (!touches.length || motion.length < Math.max(10, 6 * durS)) {
-      f.push(feature('Recul fizic (axa Z)', `${touches.length} atingeri`, 0.4, 'Date insuficiente de la atingere sau accelerometru.', 0.15));
+      f.push(feature('Recul fizic (axa Z)', `${touches.length} atingeri`, 0.4, 'Date insuficiente de la atingere sau accelerometru.', 0.12));
       recoilDone = true;
     } else if (touches.some((tc) => tc.trusted === false)) {
-      f.push(feature('Recul fizic (axa Z)', 'injectat', 0, 'Atingeri injectate din software (isTrusted = false).', 0.15));
+      f.push(feature('Recul fizic (axa Z)', 'injectat', 0, 'Atingeri injectate din software (isTrusted = false).', 0.12));
       recoilDone = true;
     }
 
@@ -331,7 +381,7 @@
 
     if (!recoilDone) {
       if (flatMotion) {
-        f.push(feature('Recul fizic (axa Z)', 'semnal plat', 0, 'Semnal plat, tipic pentru un emulator.', 0.15));
+        f.push(feature('Recul fizic (axa Z)', 'semnal plat', 0, 'Semnal plat, tipic pentru un emulator.', 0.12));
       } else {
         const ctrlSnrs = [];
         const lo = (taps.phaseStart || motion[0].t) + 250;
@@ -356,17 +406,17 @@
           `${detected}/${touches.length} atingeri cu recul · SNR median ${fmt(median(snrs), 1)} · prag ${fmt(thr, 1)}`,
           sc,
           detected > 0 ? 'Degetul transmite un impuls fizic măsurabil spre spatele telefonului.' : 'Lipsă de recul pe axa Z la atingerea ecranului.',
-          0.15));
+          0.12));
       }
     }
 
     // 2. Suprafața de contact (radiusX * radiusY)
     if (!touches.length) {
-      f.push(feature('Suprafața de contact', '0 atingeri', 0.4, 'Date insuficiente.', 0.07));
+      f.push(feature('Suprafața de contact', '0 atingeri', 0.4, 'Date insuficiente.', 0.05));
     } else {
       const areas = touches.map((tc) => tc.area0).filter((a) => a > 0);
       if (!areas.length) {
-        f.push(feature('Suprafața de contact', 'indisponibilă', 0.5, 'Browserul nu raportează raza atingerii.', 0.07));
+        f.push(feature('Suprafața de contact', 'indisponibilă', 0.5, 'Browserul nu raportează raza atingerii.', 0.05));
       } else {
         const areaCV = cv(areas);
         const flats = touches.filter((tc) => tc.area0 > 0).map((tc) => (tc.areaMax || tc.area0) / tc.area0);
@@ -375,7 +425,7 @@
         const medDur = median(touches.map((tc) => tc.dur || 0));
         let note = sc > 0.5 ? 'Pernița degetului se aplatizează și variază natural între atingeri.' : 'Suprafață de contact rigidă sau identică.';
         if (medDur < 15) { sc *= 0.3; note = 'Contact instantaneu, atipic pentru un deget.'; }
-        f.push(feature('Suprafața de contact', `CV ${fmt(areaCV, 2)} · aplatizare ×${fmt(flat, 2)}`, sc, note, 0.07));
+        f.push(feature('Suprafața de contact', `CV ${fmt(areaCV, 2)} · aplatizare ×${fmt(flat, 2)}`, sc, note, 0.05));
       }
     }
 
@@ -384,11 +434,11 @@
     const moving = !!(env && env.moving);
     if (preRmsList.length && holdRms < 0.004 && !moving) {
       f.push(feature('Palmă vs. masă (microfon)', `suport rigid (${fmt(holdRms, 3)} m/s²)`, 0.1,
-        'Telefonul pare sprijinit pe o suprafață rigidă, nu ținut în palmă.', 0.08));
+        'Telefonul pare sprijinit pe o suprafață rigidă, nu ținut în palmă.', 0.06));
     } else if (!taps || !taps.audio || !taps.audio.length) {
-      f.push(feature('Palmă vs. masă (microfon)', 'fără microfon', 0.5, 'Microfon indisponibil. Scor neutru.', 0.08));
+      f.push(feature('Palmă vs. masă (microfon)', 'fără microfon', 0.5, 'Microfon indisponibil. Scor neutru.', 0.06));
     } else if (!touches.length) {
-      f.push(feature('Palmă vs. masă (microfon)', '0 atingeri', 0.4, 'Date insuficiente.', 0.08));
+      f.push(feature('Palmă vs. masă (microfon)', '0 atingeri', 0.4, 'Date insuficiente.', 0.06));
     } else {
       const au = taps.audio;
       const palms = [];
@@ -411,7 +461,7 @@
       let sc = avg(palms);
       if (preRmsList.length && holdRms < 0.006) sc *= 0.5;
       f.push(feature('Palmă vs. masă (microfon)', `${Math.round(sc * 100)}% amortizat`, sc,
-        'O atingere pe un telefon ținut în palmă e amortizată (puțină energie înaltă, ecou scurt), iar pe masă se aude un „clic” dur, cu ecou.', 0.08));
+        'O atingere pe un telefon ținut în palmă e amortizată (puțină energie înaltă, ecou scurt), iar pe masă se aude un „clic” dur, cu ecou.', 0.06));
     }
     return f;
   }
@@ -514,8 +564,8 @@
   function analyzeDraw(draw, env) {
     const f = [];
     if (!draw || !draw.path || draw.path.length < 10 || !draw.shape || draw.shape.length < 3) {
-      f.push(feature('Asemănarea cu forma', 'lipsă', 0.2, 'Nu a desenat.', 0.08));
-      f.push(feature('Închiderea formei', 'lipsă', 0.2, 'Nu a desenat.', 0.06));
+      f.push(feature('Asemănarea cu forma', 'lipsă', 0.2, 'Nu a desenat.', 0.07));
+      f.push(feature('Închiderea formei', 'lipsă', 0.2, 'Nu a desenat.', 0.05));
       f.push(feature('Încetinirea în colțuri', 'lipsă', 0.2, 'Nu a desenat.', 0.06));
       return f;
     }
@@ -531,7 +581,7 @@
     else if (err <= hi1) { simScore = 1; simNote = 'Derivă naturală din memoria musculară.'; }
     else if (err <= hi2) { simScore = 1 - 0.9 * ramp(err, hi1, hi2); simNote = 'Abatere mare față de forma arătată.'; }
     else { simScore = 0.1; simNote = 'Formă total diferită.'; }
-    f.push(feature('Asemănarea cu forma', `eroare ${fmt(err, 2)}`, simScore, simNote, 0.08));
+    f.push(feature('Asemănarea cu forma', `eroare ${fmt(err, 2)}`, simScore, simNote, 0.07));
 
     // 2. Închiderea formei
     const xs = path.map((p) => p.x), ys = path.map((p) => p.y);
@@ -544,7 +594,7 @@
     else if (gap <= 0.60) closeScore = 1 - 0.7 * ramp(gap, 0.35, 0.60);
     else closeScore = 0.3;
     f.push(feature('Închiderea formei', `${Math.round(gap * 100)}%`, closeScore,
-      gap < 0.02 ? 'Închidere aproape geometrică fără feedback vizual.' : gap <= 0.35 ? 'Eroare de închidere tipică desenului pe întuneric.' : 'Desenul a rămas mult prea deschis.', 0.06));
+      gap < 0.02 ? 'Închidere aproape geometrică fără feedback vizual.' : gap <= 0.35 ? 'Eroare de închidere tipică desenului pe întuneric.' : 'Desenul a rămas mult prea deschis.', 0.05));
 
     // 3. Încetinirea în colțuri
     const sm = path.map((_, i) => {
@@ -584,15 +634,1005 @@
     return f;
   }
 
+  // ---------- Testul aburirii (Condens termodinamic + Acustică) ----------
+  // Expirația se măsoară automat (cât timp suflă omul), dar trebuie să dureze cel puțin minExhaleMs.
+  const BREATH = {
+    minExhaleMs: 2000,     // minimul cerut (poate fi personalizat pe cont, vezi app.js)
+    maxExhaleMs: 9000,     // oprim faza de suflare după atât, oricum
+    endQuietMs: 350,       // liniște în microfon (sau revenire optică) după care expirația s-a terminat
+    opticRise: 0.06,       // fără microfon: +6% claritate susținută = s-a oprit suflul
+    noExhaleMs: 6000,      // dacă nu începe nimic în 6 s după semnal, mergem mai departe
+    maxEvapMs: 9000,       // cât urmărim evaporarea, cel mult
+  };
+  const audioThreshold = (floor) => Math.max(2.5 * floor, floor + 0.003);
+
+  // Detectează expirația din date (offline): microfon dacă există, altfel optic.
+  function detectExhale(breath, sSm, S0) {
+    const frames = breath.frames || [];
+    const promptAt = breath.promptAt ?? 2500;
+    const au = breath.audio || [];
+    if (au.length >= 10) {
+      const pre = au.filter((b) => b.t < promptAt).map((b) => b.rms);
+      const floor = Math.max(1e-5, pre.length ? median(pre) : 1e-5);
+      const thr = audioThreshold(floor);
+      const active = au.filter((b) => b.t >= promptAt - 300 && b.rms > thr && (b.hf ?? 0.3) < 0.65);
+      if (active.length >= 3) {
+        // prima rulare continuă de suflu (golurile sub endQuietMs se unesc)
+        let start = active[0].t, end = active[0].t;
+        for (let i = 1; i < active.length; i++) {
+          if (active[i].t - end > BREATH.endQuietMs) break;
+          end = active[i].t;
+        }
+        return { startT: start, endT: end, durMs: end - start, source: 'microfon' };
+      }
+    }
+    // Optic: începe când claritatea scade sub 92%, se termină când revenirea devine susținută.
+    let start = null, sMinSoFar = Infinity, riseFrom = null;
+    for (let i = 0; i < frames.length; i++) {
+      const t = frames[i].t;
+      if (t < promptAt) continue;
+      if (start == null) { if (sSm[i] < 0.92 * S0) start = t; else continue; }
+      if (sSm[i] < sMinSoFar) { sMinSoFar = sSm[i]; riseFrom = null; continue; }
+      if (sSm[i] > sMinSoFar * (1 + BREATH.opticRise)) {
+        if (riseFrom == null) riseFrom = t;
+        if (t - riseFrom >= 300) return { startT: start, endT: riseFrom, durMs: riseFrom - start, source: 'cameră' };
+      } else riseFrom = null;
+    }
+    return start != null ? { startT: start, endT: frames[frames.length - 1].t, durMs: frames[frames.length - 1].t - start, source: 'cameră' } : null;
+  }
+
+  // Ajustează curba de evaporare s(t) = S0 − (S0 − sMin)·e^(−(t−t₀)/τ) prin regresie pe ln(deficit).
+  function fitRecovery(frames, sSm, tStart, S0) {
+    let i0 = frames.findIndex((fr) => fr.t >= tStart);
+    if (i0 < 0) return null;
+    const sStart = Math.min(...sSm.slice(i0, i0 + 4));
+    const deficit0 = S0 - sStart;
+    if (deficit0 <= 0.05 * S0) return null;
+    const xs = [], ys = [];
+    for (let i = i0; i < frames.length; i++) {
+      const y = (S0 - sSm[i]) / deficit0;
+      if (y <= 0.06) break;      // aproape revenit: zgomotul domină
+      if (y > 1.05) continue;
+      xs.push((frames[i].t - frames[i0].t) / 1000);
+      ys.push(Math.log(Math.min(1, y)));
+    }
+    if (xs.length < 6) return { tau: xs.length ? Math.max(0.05, xs[xs.length - 1] / 3) : 0.05, r2: 0, n: xs.length };
+    const n = xs.length, mx = avg(xs), my = avg(ys);
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+    const slope = sxx > 0 ? sxy / sxx : 0;
+    const r2 = sxx > 0 && syy > 0 ? (sxy * sxy) / (sxx * syy) : 0;
+    const tau = slope < 0 ? -1 / slope : 99;
+    return { tau, r2, n };
+  }
+  // Fizic: mai mult abur depus (expirație mai lungă) ⇒ evaporare puțin mai lentă.
+  const expectedTau = (exhaleS, laptopLike) => (laptopLike ? 0.55 : 0.9) + 0.22 * Math.min(8, exhaleS || 0);
+
+  // ---------- Condiții ambientale (temperatură + umiditate) ----------
+  // Browserul nu are senzor de temperatură, așa că folosim vremea de afară (Open-Meteo, după locația
+  // aproximativă) și dacă testul se face în interior sau afară. Iarna, aerul din interior e încălzit,
+  // deci mai uscat: umiditatea din cameră se calculează din vaporii de apă din aerul de afară.
+  const pSat = (T) => 0.6108 * Math.exp((17.27 * T) / (T + 237.3)); // kPa (formula Magnus)
+  const AMBIENT = { indoorT: 21, defaultRH: 0.45, cacheMs: 30 * 60e3, key: 'cc_weather' };
+  const DEFAULT_ENV = { place: 'in', tAir: AMBIENT.indoorT, rh: AMBIENT.defaultRH, source: 'implicit' };
+
+  // Factorii fizici: temperatura lentilei, viteza relativă de evaporare (τ ×), ușurința condensului.
+  function ambientFactors(env, laptopLike) {
+    const e = env || DEFAULT_ENV;
+    const k = laptopLike ? 0.25 : 0.35;                   // telefonul ținut în mână se încălzește mai mult
+    const tLens = e.tAir + k * (31 - e.tAir);
+    const drive = Math.max(0.05, pSat(tLens) - e.rh * pSat(e.tAir));
+    const refLens = AMBIENT.indoorT + k * (31 - AMBIENT.indoorT);
+    const refDrive = pSat(refLens) - AMBIENT.defaultRH * pSat(AMBIENT.indoorT);
+    const tauMult = Math.max(0.6, Math.min(3, refDrive / drive));  // >1 = evaporare mai lentă (frig/umed)
+    const plume = e.place === 'out' && e.tAir < 8;          // respirația face nor vizibil în aer
+    const fogLimit = tLens > 30 ? 0.85 : 0.75;              // la căldură se aburește mai puțin
+    return { tLens, tauMult, plume, fogLimit };
+  }
+
+  async function fetchWeather() {
+    try {
+      const c = JSON.parse(localStorage.getItem(AMBIENT.key) || 'null');
+      if (c && Date.now() - c.at < AMBIENT.cacheMs) return c;
+    } catch { /* fără cache */ }
+    if (!navigator.geolocation) return null;
+    const pos = await new Promise((res) => navigator.geolocation.getCurrentPosition(res, () => res(null),
+      { timeout: 7000, maximumAge: AMBIENT.cacheMs, enableHighAccuracy: false }));
+    if (!pos) return null;
+    // Coordonate rotunjite la ~10 km: suficient pentru vreme, fără a trimite locația exactă.
+    const lat = pos.coords.latitude.toFixed(1), lon = pos.coords.longitude.toFixed(1);
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m`,
+        { signal: AbortSignal.timeout(6000) });
+      const j = await r.json();
+      const w = { at: Date.now(), tOut: j.current.temperature_2m, rhOut: j.current.relative_humidity_2m / 100 };
+      try { localStorage.setItem(AMBIENT.key, JSON.stringify(w)); } catch { /* ignorat */ }
+      return w;
+    } catch { return null; }
+  }
+  // place: 'in' | 'out'. Întoarce { place, tAir, rh, tOut?, rhOut?, source }.
+  function envFrom(place, w) {
+    if (!w) return { ...DEFAULT_ENV, place, tAir: place === 'out' ? 10 : AMBIENT.indoorT };
+    if (place === 'out') return { place, tAir: w.tOut, rh: w.rhOut, tOut: w.tOut, rhOut: w.rhOut, source: 'meteo' };
+    const vapor = w.rhOut * pSat(w.tOut);                    // vaporii din aerul de afară ajung și înăuntru
+    const rhIn = Math.max(0.2, Math.min(0.7, vapor / pSat(AMBIENT.indoorT)));
+    return { place, tAir: AMBIENT.indoorT, rh: rhIn, tOut: w.tOut, rhOut: w.rhOut, source: 'meteo' };
+  }
+  async function getAmbient(place = 'in') { return envFrom(place, await fetchWeather()); }
+  function describeEnv(env, laptopLike) {
+    const e = env || DEFAULT_ENV, a = ambientFactors(e, laptopLike);
+    const where = e.place === 'out' ? 'afară' : 'în interior';
+    const src = e.source === 'meteo'
+      ? (e.place === 'out' ? 'vremea locală' : `estimat din vremea de afară (${fmt(e.tOut, 0)} °C, ${Math.round(e.rhOut * 100)}%)`)
+      : e.source === 'laptop' ? 'primite de la laptop' : 'valori implicite';
+    return { text: `${fmt(e.tAir, 0)} °C · ${Math.round(e.rh * 100)}% umiditate (${where}, ${src})`, factors: a };
+  }
+  function nonceDelayMs(nonce) {
+    const s = String(nonce || '');
+    if (!s) return Math.round(rnd(600, 1900));
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+    return 600 + (h % 1301);
+  }
+
+  function analyzeBreath(breath) {
+    if (!breath || breath.skipped) return [];
+    const frames = breath.frames || [];
+    const calEnd = breath.calEnd ?? 1500;
+    const promptAt = breath.promptAt ?? (calEnd + 1000);
+    if (frames.length < 25) {
+      return [
+        feature('Condens la semnal (claritate)', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.08),
+        feature('Stabilitatea luminozității', 'insuficient', 0.25, 'Date insuficiente.', 0.05),
+        feature('Curba de evaporare', 'insuficient', 0.25, 'Date insuficiente.', 0.06),
+      ];
+    }
+
+    const sSm = movingAvg(frames.map((fr) => fr.s), 3);
+    const bSm = movingAvg(frames.map((fr) => fr.b), 3);
+    const scSm = movingAvg(frames.map((fr) => fr.sc ?? fr.s), 3);
+    const seSm = movingAvg(frames.map((fr) => fr.se ?? fr.s), 3);
+
+    const calIdx = [];
+    for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
+    if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
+
+    const S0 = median(calIdx.map((i) => sSm[i]));
+    const B0 = median(calIdx.map((i) => bSm[i]));
+    const Sc0 = Math.max(0.5, median(calIdx.map((i) => scSm[i])));
+    const Se0 = Math.max(0.5, median(calIdx.map((i) => seSm[i])));
+    const red0 = Math.max(0.2, median(calIdx.map((i) => frames[i].red ?? 0.5)));
+
+    if (S0 < 0.8 || B0 < 15) {
+      return [
+        feature('Condens la semnal (claritate)', 'lumină slabă', 0.25, 'Imagine prea întunecată sau fără textură la calibrare.', 0.08),
+        feature('Stabilitatea luminozității', `B₀ ${fmt(B0, 0)}`, 0.25, 'Cameră acoperită sau întuneric complet.', 0.05),
+        feature('Curba de evaporare', 'lipsă', 0.25, 'Calibrarea nu a putut stabili un reper.', 0.06),
+      ];
+    }
+
+    const f = [];
+
+    // 1. Condens sincronizat cu semnalul
+    let preMin = S0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].t > calEnd && frames[i].t < promptAt + 120 && sSm[i] < preMin) preMin = sSm[i];
+    }
+    let onsetIdx = -1, minIdx = -1, sMin = S0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].t < promptAt) continue;
+      if (onsetIdx < 0 && sSm[i] < 0.78 * S0) onsetIdx = i;
+      if (frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
+    }
+    const rS = sMin / S0;
+    const amb = ambientFactors(breath.env, !!breath.laptop);
+    const fogLimit = amb.fogLimit;
+    const tOnset = onsetIdx >= 0 ? frames[onsetIdx].t : null;
+    const tMin = minIdx >= 0 ? frames[minIdx].t : promptAt + 1000;
+    let dropScore, dropNote;
+    if (preMin < 0.65 * S0) {
+      dropScore = 0.05;
+      dropNote = 'Claritatea a scăzut înainte de semnal — sincronizare ratată.';
+    } else if (tOnset != null && tOnset - promptAt < 120) {
+      dropScore = 0.05;
+      dropNote = 'Reacție prea rapidă (< 120 ms) după semnal.';
+    } else if (rS > fogLimit) {
+      dropScore = 0.10;
+      dropNote = 'Lentila nu s-a aburit suficient. Suflă aer cald cu gura deschisă („haaa”) aproape de cameră.';
+    } else {
+      dropScore = 1 - ramp(rS, fogLimit - 0.23, fogLimit) * 0.85;
+      dropNote = 'Claritatea a scăzut brusc după semnal, tipic condensului de micro-picături.';
+    }
+    f.push(feature('Condens la semnal (claritate)', `−${Math.round((1 - rS) * 100)}% claritate`, dropScore, dropNote, 0.08));
+
+    // 2. Stabilitatea luminozității (distinge aburul difuz de acoperirea lentilei)
+    const fogThr = Math.max(0.70 * S0, sMin + 0.35 * (S0 - sMin));
+    const fogIdx = [];
+    let milkyCount = 0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].t >= promptAt && sSm[i] <= fogThr) {
+        fogIdx.push(i);
+        if (sSm[i] < 0.68 * S0 && bSm[i] > 0.52 * B0) milkyCount++;
+      }
+    }
+    if (!fogIdx.length || rS > fogLimit) {
+      f.push(feature('Stabilitatea luminozității', 'fără abur', 0.25, 'Nu s-a detectat o fază clară de neclaritate.', 0.05));
+    } else {
+      const bFogRatio = median(fogIdx.map((i) => bSm[i])) / B0;
+      const bMinRatio = Math.min(...fogIdx.map((i) => bSm[i])) / B0;
+      const redSpike = median(fogIdx.map((i) => frames[i].red ?? red0)) / red0;
+      const hasMilky = milkyCount >= 5;
+      let bScore, bNote;
+      if (bFogRatio < 0.42 || (bMinRatio < 0.28 && !hasMilky) || (redSpike > 1.35 && bFogRatio < 0.65)) {
+        bScore = 0.05;
+        bNote = 'Luminozitatea s-a prăbușit sau imaginea a devenit roșiatică — lentila a fost acoperită, nu aburită.';
+        if (f[0] && f[0].score > 0.15) {
+          f[0].score = 0.10;
+          f[0].note = 'Scăderea clarității a fost cauzată de acoperirea lentilei, nu de condens.';
+        }
+      } else {
+        bScore = clamp01(0.3 + 0.7 * ramp(bFogRatio, 0.42, 0.65));
+        bNote = 'Imaginea a rămas luminoasă și lăptoasă în timpul neclarității (condens difuz).';
+      }
+      f.push(feature('Stabilitatea luminozității', `${Math.round(bFogRatio * 100)}% din B₀`, bScore, bNote, 0.05));
+    }
+
+    // 3. Durata expirației (măsurată automat, cu minim)
+    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const ex = detectExhale(breath, sSm, S0);
+    if (!ex || rS > fogLimit) {
+      f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
+    } else {
+      const exS = ex.durMs / 1000;
+      let exScore, exNote;
+      if (ex.durMs >= minEx) {
+        exScore = exS > 8.5 ? 0.8 : 1;
+        exNote = `Expirație continuă de ${fmt(exS, 1)} s (minim ${fmt(minEx / 1000, 1)} s), măsurată din ${ex.source}.`;
+      } else {
+        exScore = 0.25 + 0.6 * ramp(ex.durMs, 0.4 * minEx, minEx);
+        exNote = `Expirație prea scurtă: ${fmt(exS, 1)} s din minimul de ${fmt(minEx / 1000, 1)} s.`;
+      }
+      f.push(feature('Durata expirației', `${fmt(exS, 1)} s`, exScore, exNote, 0.05));
+    }
+
+    // 4. Curba de revenire (evaporare exponențială ajustată, după ce se termină expirația)
+    const drop = S0 - sMin;
+    if (drop < 0.20 * S0 || minIdx < 0) {
+      f.push(feature('Curba de revenire', 'fără condens', 0.15, 'Nu există o scădere suficientă pentru a analiza evaporarea.', 0.07));
+    } else {
+      // Afară, la frig, norul de respirație din aer dispare în ~0,3 s: îl sărim, ca să rămână doar lentila.
+      const tStart = Math.max(tMin, ex ? ex.endT : tMin) + (amb.plume ? 350 : 0);
+      const fit = fitRecovery(frames, sSm, tStart, S0);
+      let maxJump = 0;
+      const radialDiffs = [];
+      const i0 = frames.findIndex((fr) => fr.t >= tStart);
+      for (let i = Math.max(0, i0); i < frames.length; i++) {
+        const si = sSm[i];
+        if (si >= sMin + 0.25 * drop && si <= sMin + 0.75 * drop) radialDiffs.push((seSm[i] / Se0) - (scSm[i] / Sc0));
+        for (let j = i + 1; j < frames.length; j++) {
+          if (frames[j].t - frames[i].t > 130) break;
+          maxJump = Math.max(maxJump, (sSm[j] - si) / drop);
+        }
+      }
+      const lastRec = (sSm[sSm.length - 1] - sMin) / drop;
+      const laptopLike = !!breath.laptop;
+      let evScore, evVal, evNote;
+      if (!fit || fit.n < 6) {
+        evScore = lastRec < 0.4 ? 0.25 : 0.35;
+        evVal = lastRec < 0.4 ? `revenire ${Math.round(lastRec * 100)}%` : 'prea puține puncte';
+        evNote = lastRec < 0.4 ? 'Imaginea nu s-a limpezit în timp util.' : 'Revenirea a fost prea scurtă pentru a ajusta curba.';
+      } else if (fit.tau < 0.28 || maxJump > 0.72) {
+        evScore = 0.05;
+        evVal = `τ = ${fmt(fit.tau, 2)} s (brusc)`;
+        evNote = 'Revenire bruscă: un obiect a fost îndepărtat din fața lentilei, nu s-a evaporat condens.';
+      } else {
+        // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
+        const shape = ramp(fit.r2, 0.55, 0.92);
+        const tauOk = fit.tau <= 7 * Math.max(1, amb.tauMult) ? 1 : 0.6;
+        // τ așteptat ține cont de durata expirației ȘI de temperatura/umiditatea aerului
+        const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike) * amb.tauMult;
+        const ratio = fit.tau / expT;
+        // Banda e mai strânsă acum că τ așteptat include temperatura și umiditatea.
+        const consist = ratio >= 0.45 && ratio <= 2.2 ? 1 : ratio >= 0.3 && ratio <= 3.3 ? 0.8 : 0.6;
+        const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
+        evScore = clamp01((0.35 + 0.6 * shape) * tauOk * consist + (radial ? 0.05 : 0));
+        evVal = `τ = ${fmt(fit.tau, 1)} s · R² ${fmt(fit.r2, 2)}`;
+        evNote = fit.r2 < 0.55
+          ? 'Revenirea nu urmează o evaporare exponențială (formă neregulată).'
+          : consist < 1
+            ? `Evaporare exponențială, dar τ nu se potrivește cu durata expirației (așteptat ~${fmt(expT, 1)} s).`
+            : radial
+              ? 'Evaporare exponențială continuă; marginile s-au limpezit înaintea centrului.'
+              : 'Evaporare exponențială continuă, consecventă cu durata expirației.';
+      }
+      f.push(feature('Curba de revenire', evVal, evScore, evNote, 0.07));
+    }
+
+    // 4. Sincronizare audio → optic (turbulența aerului în microfon)
+    const au = breath.audio;
+    if (!au || au.length < 10) {
+      f.push(feature('Sincronizare audio → optic', 'fără microfon', 0.5, 'Microfon indisponibil la aburire; validat optic.', 0));
+    } else if (tOnset == null || rS > fogLimit) {
+      f.push(feature('Sincronizare audio → optic', 'lipsă abur', 0.25, 'Nu s-a produs scăderea clarității.', 0.03));
+    } else {
+      const preAu = au.filter((b) => b.t < promptAt).map((b) => b.rms);
+      const floor = Math.max(1e-5, preAu.length ? median(preAu) : 1e-5);
+      const winAu = au.filter((b) => b.t >= tOnset - 450 && b.t <= tOnset + 250 && b.rms > 2.0 * floor && (b.hf ?? 0.3) < 0.65);
+      if (winAu.length) {
+        let pk = winAu[0];
+        for (const b of winAu) if (b.rms > pk.rms) pk = b;
+        const leadMs = Math.round(tOnset - pk.t);
+        f.push(feature('Sincronizare audio → optic', `${leadMs >= 0 ? '−' + leadMs : '+' + Math.abs(leadMs)} ms`, 1.0,
+          'Turbulența aerului cald în microfon precede scăderea clarității pe cameră.', 0.03));
+      } else if (floor > 0.03) {
+        f.push(feature('Sincronizare audio → optic', 'zgomot ambiental', 0.65,
+          'Zgomot ambiental ridicat în sală; validat pe baza semnăturii optice.', 0.03));
+      } else {
+        f.push(feature('Sincronizare audio → optic', 'fără suflu', 0.25,
+          'Nu s-a auzit turbulența aerului în microfon la momentul aburirii.', 0.03));
+      }
+    }
+
+    const envInfo = describeEnv(breath.env, !!breath.laptop);
+    f.push(feature('Condiții ambientale', envInfo.text, 1,
+      `Evaporare așteptată ×${fmt(amb.tauMult, 1)} față de o cameră obișnuită (lentilă ~${fmt(amb.tLens, 0)} °C)`
+      + (amb.plume ? '; afară la frig respirația face nor în aer, ignorat la analiza curbei.' : '.'), 0));
+    return f;
+  }
+
+  function summarizeBreath(breath) {
+    const features = analyzeBreath(breath);
+    let wsum = 0, ssum = 0;
+    for (const ft of features) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
+    const score = wsum > 0 ? ssum / wsum : 0;
+    const frames = (breath && breath.frames) || [];
+    const calEnd = (breath && breath.calEnd) ?? 1500;
+    const promptAt = (breath && breath.promptAt) ?? (calEnd + 1000);
+    if (frames.length < 10) return { features, score, tel: null, S0: 0, B0: 0 };
+
+    const sSm = movingAvg(frames.map((fr) => fr.s), 3);
+    const bSm = movingAvg(frames.map((fr) => fr.b), 3);
+    const calIdx = [];
+    for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
+    if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
+    const S0 = Math.max(0.1, median(calIdx.map((i) => sSm[i])));
+    const B0 = Math.max(1, median(calIdx.map((i) => bSm[i])));
+
+    let minIdx = -1, sMin = S0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].t >= promptAt && frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
+    }
+    const dropPct = Math.max(0, Math.min(100, Math.round((1 - sMin / S0) * 100)));
+    const fogThr = Math.max(0.70 * S0, sMin + 0.35 * (S0 - sMin));
+    const fogB = [];
+    for (let i = 0; i < frames.length; i++) if (frames[i].t >= promptAt && sSm[i] <= fogThr) fogB.push(bSm[i]);
+    const brightPct = Math.round((fogB.length ? median(fogB) : B0) / B0 * 100);
+    const drop = S0 - sMin;
+    let evapS = 0;
+    if (minIdx >= 0 && drop >= 0.2 * S0) {
+      let t75 = null;
+      for (let i = minIdx; i < frames.length; i++) {
+        if (sSm[i] >= sMin + 0.75 * drop) { t75 = frames[i].t; break; }
+      }
+      evapS = +((((t75 != null ? t75 : frames[frames.length - 1].t) - frames[minIdx].t) / 1000).toFixed(1));
+    }
+    const audioFt = features.find((x) => x.name.includes('audio'));
+    const brightFt = features.find((x) => x.name.includes('luminozității'));
+    const evapFt = features.find((x) => x.name.includes('revenire'));
+    const ex = detectExhale(breath, sSm, S0);
+    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const fit = minIdx >= 0 && drop >= 0.2 * S0 ? fitRecovery(frames, sSm, Math.max(frames[minIdx].t, ex ? ex.endT : 0), S0) : null;
+    const tel = {
+      dropPct,
+      brightPct,
+      evapS,
+      tauS: fit && fit.n >= 6 ? +Math.min(6, fit.tau).toFixed(1) : 0,
+      r2: fit ? +fit.r2.toFixed(2) : 0,
+      exhaleS: ex ? +(ex.durMs / 1000).toFixed(1) : 0,
+      shortExhale: !ex || ex.durMs < minEx,
+      audioSync: !!(audioFt && audioFt.score >= 0.9),
+      anomaly: !!((brightFt && brightFt.score <= 0.15) || (evapFt && evapFt.score <= 0.15)),
+    };
+    // Minimul de expirație e obligatoriu: sub el rezultatul rămâne cel mult „incert” (cere confirmare).
+    const capped = ex && tel.shortExhale ? Math.min(score, 0.6) : score;
+    return { features, score: capped, tel, S0, B0 };
+  }
+
+  function framesFromTel(tel) {
+    if (!tel) return null;
+    const S0 = 18, B0 = 135, calEnd = 1500, promptAt = 2400;
+    const tOnset = promptAt + 600, tMin = tOnset + 450;
+    const sMin = S0 * (1 - Math.min(0.92, (tel.dropPct || 0) / 100));
+    const bFog = B0 * Math.max(0.12, Math.min(1.15, (tel.brightPct || 100) / 100));
+    const tau = Math.max(0.15, (tel.evapS || 0.2) / 1.4) * 1000;
+    const tEnd = Math.max(6800, tMin + tau * 2.4 + 400);
+    const frames = [];
+    for (let t = 0; t <= tEnd; t += 40) {
+      let s = S0, b = B0;
+      if (t >= tOnset && t <= tMin) {
+        const u = (t - tOnset) / (tMin - tOnset);
+        s = S0 - (S0 - sMin) * u;
+        b = B0 - (B0 - bFog) * u;
+      } else if (t > tMin) {
+        const dt = t - tMin;
+        const rec = tel.anomaly && tel.evapS < 0.4 ? (dt > 120 ? 1 : 0) : (1 - Math.exp(-dt / tau));
+        s = sMin + (S0 - sMin) * rec;
+        b = bFog + (B0 - bFog) * rec;
+      }
+      frames.push({ t, s, b });
+    }
+    return { frames, calEnd, promptAt, S0, B0 };
+  }
+
+  // opts: { sLabel, bLabel, marks: [t…] } — etichete și marcaje suplimentare (ex. testul „Ochi viu”)
+  function drawBreathChart(canvas, frames, calEnd, promptAt, S0, B0, opts = {}) {
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 300;
+    const h = canvas.clientHeight || 160;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cs = getComputedStyle(document.body);
+    const accent = cs.getPropertyValue('--accent').trim() || '#0f8f6e';
+    const warn = cs.getPropertyValue('--unsure').trim() || '#c47a00';
+    const border = cs.getPropertyValue('--border').trim() || '#d3d8cf';
+    const muted = cs.getPropertyValue('--muted').trim() || '#5d655b';
+    const surface = cs.getPropertyValue('--surface').trim() || '#ffffff';
+
+    ctx.fillStyle = surface;
+    ctx.fillRect(0, 0, w, h);
+
+    const padL = 34, padR = 10, padT = 14, padB = 22;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const tMax = Math.max(8000, frames.length ? frames[frames.length - 1].t + 300 : 8000);
+    const xOf = (t) => padL + (t / tMax) * pw;
+    const yOf = (r) => padT + (1 - Math.max(0, Math.min(1.25, r)) / 1.25) * ph;
+
+    // Linii de ghidaj: 100% și 55%
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    for (const r of [1.0, 0.55]) {
+      const y = yOf(r);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    }
+    for (const tm of [promptAt, ...(opts.marks || [])]) {
+      if (tm == null) continue;
+      const xp = xOf(tm);
+      ctx.strokeStyle = warn;
+      ctx.beginPath(); ctx.moveTo(xp, padT); ctx.lineTo(xp, h - padB); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = muted;
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('100%', padL - 4, yOf(1.0) + 4);
+    ctx.fillText('55%', padL - 4, yOf(0.55) + 4);
+    ctx.fillText('0%', padL - 4, h - padB + 3);
+    ctx.textAlign = 'left';
+    const sLabel = opts.sLabel || 'Claritate (S/S₀)';
+    ctx.fillText(sLabel, padL + 4, padT + 10);
+    ctx.fillStyle = warn;
+    ctx.fillText(opts.bLabel || 'Luminozitate (B/B₀)', padL + 12 + ctx.measureText(sLabel).width, padT + 10);
+
+    if (!frames.length || !S0 || !B0) return;
+
+    // Curba luminozității (B/B0)
+    ctx.strokeStyle = warn;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    frames.forEach((fr, i) => {
+      const x = xOf(fr.t), y = yOf(fr.b / B0);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Curba clarității (S/S0) cu umplere discretă
+    ctx.beginPath();
+    frames.forEach((fr, i) => {
+      const x = xOf(fr.t), y = yOf(fr.s / S0);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.lineTo(xOf(frames[frames.length - 1].t), h - padB);
+    ctx.lineTo(xOf(frames[0].t), h - padB);
+    ctx.closePath();
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.12;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- Testul „Ochi viu”: reflexul pupilar la lumină (PLR) ----------
+  // Ecranul dă un flash luminos la un moment aleatoriu (din nonce), apoi se întunecă.
+  // O pupilă vie se contractă la lumină și se dilată la întuneric, cu o latență fiziologică —
+  // și continuă să se contracte DUPĂ ce luminozitatea imaginii s-a stabilizat. O poză sau un
+  // ecran în fața camerei urmează doar luminozitatea globală, fără acea schimbare suplimentară.
+  const PUPIL = { calMs: 1500, flashMs: 1400, darkMs: 1400, postPlateauMs: 800 };
+
+  // Măsoară, într-o regiune centrală (unde e ochiul), fracția de pixeli întunecați (candidat pupilă)
+  // și luminozitatea medie. Prag adaptiv relativ la mediana regiunii.
+  function pupilMetrics(img, W, H) {
+    let sum = 0, n = 0;
+    const vals = [];
+    const x0 = (W * 0.30) | 0, x1 = (W * 0.70) | 0, y0 = (H * 0.28) | 0, y1 = (H * 0.72) | 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const p = (y * W + x) * 4;
+        const lum = 0.299 * img[p] + 0.587 * img[p + 1] + 0.114 * img[p + 2];
+        vals.push(lum); sum += lum; n++;
+      }
+    }
+    const mean = n ? sum / n : 0;
+    vals.sort((a, b) => a - b);
+    const med = vals.length ? vals[vals.length >> 1] : 0;
+    const thr = Math.max(14, med * 0.45);
+    let dark = 0;
+    for (const v of vals) if (v < thr) dark++;
+    return { p: n ? dark / n : 0, b: mean };
+  }
+
+  function summarizePupil(data) {
+    const frames = data.frames || [];
+    const calEnd = data.calEnd ?? PUPIL.calMs;
+    const flashAt = data.flashAt ?? (calEnd + 1000);
+    const darkAt = data.darkAt ?? (flashAt + PUPIL.flashMs);
+    const F = (name, value, score, note, w) => feature(name, value, score, note, w);
+    if (frames.length < 20) {
+      return { score: 0.25, tel: null, p0: 0, b0: 0, flashAt, darkAt, features: [
+        F('Contracția pupilei la lumină', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.12)] };
+    }
+    const pS = movingAvg(frames.map((f) => f.p), 3);
+    const bS = movingAvg(frames.map((f) => f.b), 3);
+    const calIdx = frames.map((f, i) => (f.t <= calEnd ? i : -1)).filter((i) => i >= 0);
+    const idx = calIdx.length >= 4 ? calIdx : frames.map((_, i) => i).slice(0, 12);
+    const p0 = Math.max(0.01, median(idx.map((i) => pS[i])));
+    const b0 = Math.max(1, median(idx.map((i) => bS[i])));
+    const at = (t0) => { const i = frames.findIndex((f) => f.t >= t0); return i < 0 ? frames.length - 1 : i; };
+
+    // Schimbarea pupilei DUPĂ ce luminozitatea s-a stabilizat (fără partea explicată de lumină).
+    // dir = -1 la flash (contracție), +1 la întuneric (dilatare).
+    function afterPlateau(tStart, tEnd, dir) {
+      let bExt = dir < 0 ? -Infinity : Infinity;
+      for (let i = 0; i < frames.length; i++) {
+        if (frames[i].t < tStart || frames[i].t >= tEnd) continue;
+        bExt = dir < 0 ? Math.max(bExt, bS[i]) : Math.min(bExt, bS[i]);
+      }
+      const bFrom = bS[at(tStart)];
+      const range = Math.abs(bExt - bFrom);
+      let plateauT = tStart + 120;
+      if (range > 4) {
+        for (let i = 0; i < frames.length; i++) {
+          if (frames[i].t < tStart) continue;
+          if (Math.abs(bS[i] - bFrom) >= 0.95 * range) { plateauT = frames[i].t + 40; break; }
+        }
+      }
+      const i0 = at(plateauT);
+      const pStart = pS[i0], bStart = bS[i0];
+      let ext = pStart, extT = plateauT;
+      for (let i = i0; i < frames.length; i++) {
+        if (frames[i].t > plateauT + 900 || frames[i].t >= tEnd + 900) break;
+        if (dir < 0 ? pS[i] < ext : pS[i] > ext) { ext = pS[i]; extT = frames[i].t; }
+      }
+      const change = dir < 0 ? (pStart - ext) / p0 : (ext - pStart) / p0;
+      // Latența robustă: momentul în care s-a atins 90% din schimbare (nu minimul, sensibil la zgomot).
+      let t90 = extT;
+      for (let i = i0; i < frames.length && frames[i].t <= extT; i++) {
+        const c = dir < 0 ? (pStart - pS[i]) / p0 : (pS[i] - pStart) / p0;
+        if (c >= 0.9 * change) { t90 = frames[i].t; break; }
+      }
+      extT = t90;
+      const bEnd = bS[at(Math.min(plateauT + 900, frames[frames.length - 1].t))];
+      const bDrift = Math.abs(bEnd - bStart) / Math.max(1, bStart);     // auto-expunerea camerei
+      return { change, extT, range, bDrift };
+    }
+
+    const fl = afterPlateau(flashAt, darkAt, -1);
+    const dk = afterPlateau(darkAt, darkAt + PUPIL.darkMs, +1);
+    const brightOk = fl.range > 4;
+    const latencyMs = Math.round(fl.extT - flashAt);
+    const aeNote = (d) => (d > 0.08 ? ' (luminozitatea camerei a mai variat după flash — auto-expunere, încredere redusă)' : '');
+
+    const f = [];
+    let cScore, cNote;
+    if (!brightOk) { cScore = 0.2; cNote = 'Ecranul nu a produs un flash vizibil pe față — apropie ochiul de cameră, într-o cameră nu foarte luminoasă.'; }
+    else if (fl.change < 0.06) { cScore = 0.1; cNote = 'Pupila nu s-a mai contractat după stabilizarea luminii — tipic unei imagini plate (poză/ecran), nu unui ochi viu.'; }
+    else if (latencyMs < 140) { cScore = 0.25; cNote = 'Reacție prea rapidă pentru o pupilă reală.'; }
+    else {
+      cScore = clamp01(0.3 + 0.7 * ramp(fl.change, 0.06, 0.26)) * (fl.bDrift > 0.08 ? 0.7 : 1);
+      cNote = 'Pupila s-a contractat suplimentar după stabilizarea luminii — reflex fiziologic al unui ochi viu.' + aeNote(fl.bDrift);
+    }
+    f.push(F('Contracția pupilei la lumină', `−${Math.max(0, Math.round(fl.change * 100))}% pupilă`, cScore, cNote, 0.12));
+
+    const hasC = brightOk && fl.change >= 0.06;
+    const latOk = latencyMs >= 140 && latencyMs <= 1100;
+    f.push(F('Latență umană', hasC ? `${latencyMs} ms` : 'n/a', hasC ? (latOk ? 1 : 0.4) : 0.3,
+      !hasC ? 'Fără contracție clară de evaluat.' : latOk ? 'Întârziere între flash și contracția maximă, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.05));
+
+    const dScore = dk.range <= 4 ? 0.3 : dk.change < 0.04 ? 0.15 : clamp01(0.3 + 0.7 * ramp(dk.change, 0.04, 0.22)) * (dk.bDrift > 0.08 ? 0.7 : 1);
+    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dk.change * 100))}% pupilă`, dScore,
+      dk.change < 0.04 ? 'Pupila nu s-a mai dilatat după ce întunericul s-a stabilizat — tipic unei imagini plate.' : 'Pupila a continuat să se dilate după stingerea ecranului, ca un ochi viu.' + aeNote(dk.bDrift), 0.07));
+
+    let wsum = 0, ssum = 0;
+    for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
+    const score = wsum ? ssum / wsum : 0;
+    const tel = {
+      constrictPct: Math.max(0, Math.round(fl.change * 100)),
+      latencyMs: hasC ? latencyMs : 0,
+      dilatePct: Math.max(0, Math.round(dk.change * 100)),
+      flat: brightOk && fl.change < 0.06 && dk.change < 0.04,
+    };
+    return { score, tel, p0, b0, flashAt, darkAt, features: f };
+  }
+
+  function drawPupilChart(canvas, frames, flashAt, darkAt, p0) {
+    if (!canvas || !p0) return;
+    // Mărimea pupilei față de început (100%): scade la flash (contracție), crește la întuneric (dilatare).
+    const b0 = Math.max(1, median((frames || []).slice(0, 12).map((f) => f.b)));
+    drawBreathChart(canvas, (frames || []).map((f) => ({ t: f.t, s: f.p, b: f.b })), null, flashAt, p0, b0,
+      { sLabel: 'Mărimea pupilei', bLabel: 'Lumina pe față', marks: [darkAt] });
+  }
+
+  function runPupilCapture(opts = {}) {
+    const { videoEl, chartCanvas, flashEl, onStatus, nonce } = opts;
+    let cancelled = false, stream = null, rafId = 0;
+    const setFlash = (bg) => { if (flashEl) { flashEl.style.background = bg || ''; flashEl.hidden = !bg; } };
+    const cleanup = () => {
+      cancelled = true; cancelAnimationFrame(rafId); setFlash(null);
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+      if (videoEl) { try { videoEl.srcObject = null; } catch {} }
+    };
+    const promise = (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return { error: 'unsupported', message: 'Browserul nu permite accesul la cameră pe această pagină (folosește HTTPS).' };
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, audio: false });
+      } catch { return { error: 'denied', message: 'Accesul la camera frontală a fost refuzat sau nu există cameră.' }; }
+      if (cancelled) { cleanup(); return { error: 'cancelled' }; }
+      if (videoEl) { videoEl.srcObject = stream; videoEl.muted = true; videoEl.playsInline = true; try { await videoEl.play(); } catch {} }
+
+      const W = 160, H = 120;
+      const off = document.createElement('canvas'); off.width = W; off.height = H;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      const calDur = PUPIL.calMs, waitDur = nonceDelayMs(nonce);
+      const flashAt = calDur + waitDur, darkAt = flashAt + PUPIL.flashMs, endAt = darkAt + PUPIL.darkMs;
+      const frames = [];
+      let stage = 'cal', p0 = 0, b0 = 0, lastSample = 0;
+
+      await new Promise((res) => { const c = () => { if (cancelled || !videoEl || videoEl.readyState >= 2) return res(); setTimeout(c, 40); }; setTimeout(res, 1200); c(); });
+      if (cancelled) { cleanup(); return { error: 'cancelled' }; }
+      const t0 = performance.now();
+
+      return await new Promise((resolve) => {
+        const tick = (nowTs) => {
+          if (cancelled) return resolve({ error: 'cancelled' });
+          if (nowTs - lastSample < 30) { rafId = requestAnimationFrame(tick); return; }
+          lastSample = nowTs;
+          const t = performance.now() - t0;
+          if (videoEl && videoEl.readyState >= 2) {
+            octx.drawImage(videoEl, 0, 0, W, H);
+            const m = pupilMetrics(octx.getImageData(0, 0, W, H).data, W, H);
+            frames.push({ t, p: m.p, b: m.b });
+          }
+          const last = frames[frames.length - 1];
+          if (stage === 'cal') {
+            setFlash(null);
+            if (onStatus) onStatus({ stage: 'cal', leftMs: Math.max(0, calDur - t) });
+            if (t >= calDur) {
+              p0 = median(frames.map((f) => f.p)); b0 = median(frames.map((f) => f.b));
+              stage = 'wait'; if (onStatus) onStatus({ stage: 'wait' });
+            }
+          } else if (stage === 'wait') {
+            setFlash(null);
+            if (onStatus) onStatus({ stage: 'wait' });
+            if (t >= flashAt) { stage = 'flash'; if (navigator.vibrate) navigator.vibrate(40); }
+          } else if (stage === 'flash') {
+            setFlash('#ffffff');
+            if (onStatus) onStatus({ stage: 'flash', pRatio: last && p0 ? last.p / p0 : 1 });
+            if (t >= darkAt) stage = 'dark';
+          } else if (stage === 'dark') {
+            setFlash('#000000');
+            if (onStatus) onStatus({ stage: 'dark', pRatio: last && p0 ? last.p / p0 : 1 });
+            if (t >= endAt) { setFlash(null); cleanup(); return resolve({ pupil: { frames, calEnd: calDur, flashAt, darkAt, nonce } }); }
+          }
+          drawPupilChart(chartCanvas, frames, stage === 'cal' || stage === 'wait' ? null : flashAt, stage === 'dark' ? darkAt : null, p0 || (last ? last.p : 0.1));
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      });
+    })();
+    return { promise, cancel: cleanup };
+  }
+
+  // Date sintetice pentru demo/admin (fără cameră reală).
+  function synthPupil(kind) {
+    const calEnd = PUPIL.calMs, flashAt = calEnd + Math.round(rnd(700, 1600));
+    const darkAt = flashAt + PUPIL.flashMs, endAt = darkAt + PUPIL.darkMs;
+    const p0 = rnd(0.10, 0.16), b0 = rnd(70, 100);
+    const bHi = b0 + rnd(45, 75), bLo = b0 * rnd(0.35, 0.5);
+    const plateau = flashAt + rnd(70, 110);
+    const latency = kind === 'human' ? rnd(300, 600) : kind === 'unsure' ? rnd(220, 420) : 60;
+    const physDrop = kind === 'human' ? rnd(0.16, 0.30) : kind === 'unsure' ? rnd(0.05, 0.10) : 0;   // scădere după platou
+    const dilate = kind === 'human' ? rnd(0.14, 0.26) : kind === 'unsure' ? rnd(0.04, 0.10) : rnd(0, 0.02);
+    const globDrop = 0.25; // partea de scădere a pixelilor întunecați din cauza luminii globale
+    const frames = [];
+    for (let t = 0; t <= endAt; t += 33) {
+      let b = b0, p = p0 + gauss() * 0.004;
+      if (t >= flashAt && t < darkAt) {
+        const u = Math.min(1, (t - flashAt) / (plateau - flashAt));
+        b = b0 + (bHi - b0) * u;
+        let drop = p0 * globDrop * u;                                   // efectul luminii globale (instant)
+        if (t >= plateau) drop = p0 * globDrop + p0 * physDrop * Math.min(1, (t - plateau) / Math.max(1, latency)); // contracție fiziologică
+        p = p0 - drop + gauss() * 0.004;
+      } else if (t >= darkAt) {
+        const ub = Math.min(1, (t - darkAt) / 200);                     // luminozitatea scade rapid
+        b = bHi + (bLo - bHi) * ub;
+        const base = p0 - p0 * globDrop - p0 * physDrop;               // starea de la sfârșitul flash-ului
+        const glob = p0 * globDrop * ub;                               // revenire din cauza luminii (instant)
+        const relax = p0 * physDrop * Math.min(1, (t - darkAt) / 450);  // pupila iese din contracție (lent)
+        const dil = p0 * dilate * Math.min(1, Math.max(0, t - darkAt - 200) / Math.max(1, latency)); // dilatare fiziologică
+        p = base + glob + relax + dil + gauss() * 0.004;
+      }
+      frames.push({ t, p: Math.max(0.005, p), b: Math.max(5, b) });
+    }
+    return { frames, calEnd, flashAt, darkAt, nonce: 'sim' };
+  }
+
+  function runBreathCapture(opts = {}) {
+    const { videoEl, chartCanvas, onStatus, nonce } = opts;
+    const minExhaleMs = Math.max(1000, opts.minExhaleMs || BREATH.minExhaleMs);
+    let cancelled = false, stream = null, audioCtx = null, procNode = null, rafId = 0;
+
+    const cleanup = () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      if (procNode) { try { procNode.disconnect(); } catch {} procNode = null; }
+      if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
+      if (stream) { stream.getTracks().forEach((tr) => tr.stop()); stream = null; }
+      if (videoEl) { try { videoEl.srcObject = null; } catch {} }
+    };
+
+    const promise = (async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return { error: 'unsupported', message: 'Browserul nu permite accesul la cameră pe această pagină (folosește HTTPS).' };
+      }
+      const vidCfg = { facingMode: 'user', width: { ideal: 160 }, height: { ideal: 120 }, frameRate: { ideal: 30 } };
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: vidCfg,
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        });
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: vidCfg, audio: false });
+        } catch (err) {
+          return { error: 'denied', message: 'Accesul la camera frontală a fost refuzat sau nu există cameră.' };
+        }
+      }
+      if (cancelled) { cleanup(); return { error: 'cancelled' }; }
+
+      if (videoEl) {
+        videoEl.srcObject = stream;
+        videoEl.muted = true;
+        videoEl.playsInline = true;
+        try { await videoEl.play(); } catch {}
+      }
+
+      // Audio (opțional) pentru sincronizarea suflului cu aburirea
+      const audioBuf = [];
+      let t0 = 0;
+      if (stream.getAudioTracks().length) {
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) {
+            audioCtx = new AC();
+            await audioCtx.resume();
+            const src = audioCtx.createMediaStreamSource(stream);
+            procNode = audioCtx.createScriptProcessor(512, 1, 1);
+            const gain = audioCtx.createGain();
+            gain.gain.value = 0;
+            procNode.onaudioprocess = (ev) => {
+              if (cancelled || !t0 || audioBuf.length >= 2500) return;
+              const ch = ev.inputBuffer.getChannelData(0);
+              let sumSq = 0, sumDiff = 0;
+              for (let i = 0; i < ch.length; i++) {
+                sumSq += ch[i] * ch[i];
+                if (i > 0) { const d = ch[i] - ch[i - 1]; sumDiff += d * d; }
+              }
+              const r = Math.sqrt(sumSq / ch.length);
+              const hf = sumDiff / (2 * sumSq + 1e-12);
+              audioBuf.push({ t: performance.now() - t0, rms: r, hf });
+            };
+            src.connect(procNode);
+            procNode.connect(gain);
+            gain.connect(audioCtx.destination);
+          }
+        } catch {}
+      }
+
+      const W = 160, H = 120;
+      const off = document.createElement('canvas');
+      off.width = W; off.height = H;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      const gray = new Float32Array(W * H);
+
+      const calDur = 1500;
+      const waitDur = nonceDelayMs(nonce);
+      const promptAt = calDur + waitDur;
+      const frames = [];
+      let stage = 'cal';
+      let S0 = 0, B0 = 0, sMin = Infinity, evapStart = 0, recoveredAt = 0;
+      // Expirația live: start, ultima activitate (suflu în microfon sau condens încă în creștere)
+      let exStart = 0, exLastActive = 0, audioFloor = null, audioIdx = 0;
+      const audioActiveSince = (since) => {
+        if (audioFloor == null) return false;
+        const thr = audioThreshold(audioFloor);
+        for (let k = audioBuf.length - 1; k >= 0 && audioBuf[k].t >= since; k--) {
+          if (audioBuf[k].rms > thr && (audioBuf[k].hf ?? 0.3) < 0.65) return true;
+        }
+        return false;
+      };
+      let lastSample = 0;
+
+      // Așteptăm primul cadru video valid
+      await new Promise((res) => {
+        const check = () => {
+          if (cancelled || !videoEl || videoEl.readyState >= 2) return res();
+          setTimeout(check, 40);
+        };
+        setTimeout(res, 1200);
+        check();
+      });
+      if (cancelled) { cleanup(); return { error: 'cancelled' }; }
+
+      t0 = performance.now();
+
+      return await new Promise((resolve) => {
+        const tick = (nowTs) => {
+          if (cancelled) return resolve({ error: 'cancelled' });
+          if (nowTs - lastSample < 30) { rafId = requestAnimationFrame(tick); return; }
+          lastSample = nowTs;
+          const t = performance.now() - t0;
+
+          if (videoEl && videoEl.readyState >= 2) {
+            octx.drawImage(videoEl, 0, 0, W, H);
+            const img = octx.getImageData(0, 0, W, H).data;
+            let sumY = 0, sumR = 0, sumG = 0, sumB = 0;
+            for (let i = 0, p = 0; i < W * H; i++, p += 4) {
+              const r = img[p], g = img[p + 1], b = img[p + 2];
+              const y = 0.299 * r + 0.587 * g + 0.114 * b;
+              gray[i] = y;
+              sumY += y; sumR += r; sumG += g; sumB += b;
+            }
+            let sumGrad = 0, sumC = 0, cntC = 0, sumE = 0, cntE = 0;
+            for (let y = 0; y < H - 1; y++) {
+              const row = y * W;
+              const inY = y >= 30 && y < 90;
+              for (let x = 0; x < W - 1; x++) {
+                const idx = row + x;
+                const g = 0.5 * (Math.abs(gray[idx + 1] - gray[idx]) + Math.abs(gray[idx + W] - gray[idx]));
+                sumGrad += g;
+                if (inY && x >= 40 && x < 120) { sumC += g; cntC++; }
+                else { sumE += g; cntE++; }
+              }
+            }
+            const nPix = (W - 1) * (H - 1);
+            const s = sumGrad / nPix;
+            const b = sumY / (W * H);
+            const sc = cntC ? sumC / cntC : s;
+            const se = cntE ? sumE / cntE : s;
+            const red = sumR / (sumG + sumB + 1);
+            frames.push({ t, s, b, sc, se, red });
+          }
+
+          const last = frames[frames.length - 1];
+          if (stage === 'cal') {
+            const leftMs = Math.max(0, calDur - t);
+            if (onStatus) onStatus({ stage: 'cal', leftMs, s: last ? last.s : 0, b: last ? last.b : 0 });
+            if (t >= calDur) {
+              S0 = median(frames.map((fr) => fr.s));
+              B0 = median(frames.map((fr) => fr.b));
+              if (B0 < 15 || S0 < 0.8) {
+                cleanup();
+                return resolve({ error: 'dark', message: 'Imaginea e prea întunecată sau lentila e deja acoperită. Eliberează camera frontală și asigură lumină.' });
+              }
+              stage = 'wait';
+              if (onStatus) onStatus({ stage: 'wait', sRatio: 1, bRatio: 1 });
+            }
+          } else if (stage === 'wait') {
+            if (last && onStatus) onStatus({ stage: 'wait', sRatio: last.s / S0, bRatio: last.b / B0 });
+            if (t >= promptAt) {
+              const pre = audioBuf.filter((x) => x.t < promptAt).map((x) => x.rms);
+              audioFloor = pre.length >= 5 ? Math.max(1e-5, median(pre)) : null;
+              stage = 'blow';
+              if (navigator.vibrate) navigator.vibrate(50);
+              if (onStatus) onStatus({ stage: 'blow', sRatio: last ? last.s / S0 : 1, bRatio: last ? last.b / B0 : 1 });
+            }
+          } else if (stage === 'blow') {
+            const sr = last ? last.s / S0 : 1;
+            const br = last ? last.b / B0 : 1;
+            if (last && last.s < sMin) sMin = last.s;
+            const mic = audioFloor != null;
+            const micNow = mic && audioActiveSince(t - 250);
+            const condensing = last && last.s <= sMin * (1 + BREATH.opticRise);
+            if (!exStart && (micNow || (last && last.s < 0.92 * S0))) { exStart = t; exLastActive = t; }
+            let goEvap = false;
+            if (exStart) {
+              // Cu microfon: suflul se aude. Fără: condensul încă se depune (claritatea nu crește).
+              if (mic ? micNow : condensing) exLastActive = t;
+              const measured = exLastActive - exStart;
+              const quiet = t - exLastActive;
+              if (measured >= minExhaleMs && quiet >= BREATH.endQuietMs) goEvap = true;           // s-a oprit după minim
+              else if (t - exStart >= minExhaleMs && quiet >= 1500) goEvap = true;                  // s-a oprit prea devreme
+              else if (t - exStart >= BREATH.maxExhaleMs) goEvap = true;                            // limită de siguranță
+            } else if (t - promptAt >= BREATH.noExhaleMs) goEvap = true;
+            if (onStatus) onStatus({
+              stage: 'blow', sRatio: sr, bRatio: br,
+              exhaleMs: exStart ? exLastActive - exStart : 0, minMs: minExhaleMs, active: !!exStart && t - exLastActive < 300,
+            });
+            if (goEvap) {
+              stage = 'evap';
+              evapStart = t;
+              if (onStatus) onStatus({ stage: 'evap', sRatio: sr, bRatio: br, exhaleMs: exStart ? exLastActive - exStart : 0, minMs: minExhaleMs });
+            }
+          } else if (stage === 'evap') {
+            const sr = last ? last.s / S0 : 1;
+            const br = last ? last.b / B0 : 1;
+            if (onStatus) onStatus({ stage: 'evap', sRatio: sr, bRatio: br });
+            const elEvap = t - evapStart;
+            if (sr >= 0.90) {
+              if (!recoveredAt) recoveredAt = t;
+            } else {
+              recoveredAt = 0;
+            }
+            // Urmărim evaporarea până la revenire susținută (≥ 90%), ca să avem toată curba.
+            const doneRecovered = elEvap >= 1200 && recoveredAt && (t - recoveredAt >= 500);
+            const doneNoFog = sMin >= 0.72 * S0 && elEvap >= 1500;
+            if (doneRecovered || doneNoFog || elEvap >= BREATH.maxEvapMs) {
+              const breath = {
+                frames,
+                audio: audioBuf.length ? audioBuf : null,
+                calEnd: calDur,
+                promptAt,
+                minExhaleMs,
+                laptop: !!opts.laptop,
+                env: opts.env || null,
+              };
+              cleanup();
+              return resolve({ breath });
+            }
+          }
+
+          drawBreathChart(chartCanvas, frames, calDur, stage === 'cal' || stage === 'wait' ? null : promptAt, S0 || (last ? last.s : 1), B0 || (last ? last.b : 1));
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      });
+    })();
+
+    return { promise, cancel: cleanup };
+  }
+
   function analyzeBody(data) {
     const env = analyzeEnv(data.still);
     const features = [
-      ...analyzeTremor(data.still, env),
-      ...analyzePrompts(data.prompts, data.hasGyro),
+      ...(data.still ? analyzeTremor(data.still, env) : []),
+      ...(data.prompts ? analyzePrompts(data.prompts, data.hasGyro) : []),
       ...(data.taps ? analyzeTaps(data.taps, env) : []),
       ...(data.draw ? analyzeDraw(data.draw, env) : []),
-      feature('Mediu', env.moving ? 'vehicul / mers detectat' : 'calm', env.moving ? 0.5 : 1,
-        `vibrații ${fmt(env.vib, 2)} m/s² · balans ${fmt(env.sway, 2)} m/s²`, 0),
+      ...(data.breath ? analyzeBreath(data.breath) : []),
+      ...(data.still ? [feature('Mediu', env.moving ? 'vehicul / mers detectat' : 'calm', env.moving ? 0.5 : 1,
+        `vibrații ${fmt(env.vib, 2)} m/s² · balans ${fmt(env.sway, 2)} m/s²`, 0)] : []),
     ];
     let wsum = 0, ssum = 0;
     for (const ft of features) {
@@ -749,6 +1789,92 @@
     return { shape, path, shownMs: 2000 };
   }
 
+  function synthBreathHuman(opts = {}) {
+    const laptop = !!(opts && opts.laptop);
+    const calEnd = 1500;
+    const promptAt = calEnd + Math.round(rnd(700, 1600));
+    const lat = rnd(450, 950);
+    const tOnset = promptAt + lat;
+    const exhaleMs = opts.exhaleMs ?? rnd(2300, 4800);        // cât suflă omul (diferă de la om la om)
+    const tFog = tOnset + rnd(350, 600);                       // condensul atinge maximul
+    const tEndEx = tOnset + exhaleMs;                          // sfârșitul expirației
+    const tau = (expectedTau(exhaleMs / 1000, laptop) * ambientFactors(opts.env, laptop).tauMult * rnd(0.8, 1.25)) * 1000;
+    const S0 = rnd(14, 24), B0 = rnd(110, 165), red0 = 0.52;
+    const dropFrac = laptop ? rnd(0.48, 0.65) : rnd(0.58, 0.78);
+    const sMin = S0 * (1 - dropFrac);
+    const frames = [];
+    const tEnd = tEndEx + tau * 3 + 600;
+    for (let t = 0; t <= tEnd; t += 33) {
+      let s = S0 + gauss() * 0.25;
+      let sc = s, se = s;
+      let b = B0 + gauss() * 1.2;
+      let red = red0 + gauss() * 0.015;
+      if (t >= tOnset && t <= tEndEx) {
+        const u = Math.min(1, (t - tOnset) / (tFog - tOnset));
+        s = S0 - (S0 - sMin) * u + gauss() * 0.2;           // în timpul expirației condensul se menține
+        sc = s; se = s;
+        b = B0 * (1 - 0.12 * u) + gauss() * 1.2;
+      } else if (t > tEndEx) {
+        const dt = t - tEndEx;
+        const recC = 1 - Math.exp(-dt / (tau * 1.15));
+        const recE = 1 - Math.exp(-dt / (tau * 0.85));
+        sc = sMin + (S0 - sMin) * recC + gauss() * 0.2;
+        se = sMin + (S0 - sMin) * recE + gauss() * 0.2;
+        s = 0.25 * sc + 0.75 * se;
+        b = B0 * (0.88 + 0.12 * recE) + gauss() * 1.2;
+      }
+      frames.push({ t, s: Math.max(0.5, s), b: Math.max(5, b), sc: Math.max(0.5, sc), se: Math.max(0.5, se), red });
+    }
+    const audio = [];
+    const floor = 0.004;
+    const blowStart = tOnset - rnd(120, 280);
+    for (let t = 0; t <= tEnd; t += 20) {
+      let r = Math.max(1e-4, floor * (1 + 0.2 * gauss()));
+      let hf = 0.30;
+      if (t >= blowStart && t <= tEndEx) {
+        r = floor * rnd(4, 10);
+        hf = rnd(0.20, 0.45);
+      }
+      audio.push({ t, rms: r, hf });
+    }
+    return { frames, audio, calEnd, promptAt, minExhaleMs: opts.minExhaleMs ?? BREATH.minExhaleMs, laptop, env: opts.env || null };
+  }
+
+  function synthBreathOccluded() {
+    const calEnd = 1500;
+    const promptAt = calEnd + 1000;
+    const tCover = promptAt + 600;
+    const tUncover = tCover + 1500;
+    const S0 = 18, B0 = 135, red0 = 0.52;
+    const frames = [];
+    for (let t = 0; t <= tUncover + 1500; t += 33) {
+      const cov = t >= tCover && t < tUncover;
+      const s = cov ? 2.0 + gauss() * 0.1 : S0 + gauss() * 0.2;
+      const b = cov ? B0 * 0.18 + gauss() * 1.0 : B0 + gauss() * 1.0;
+      const red = cov ? red0 * 1.7 : red0;
+      frames.push({ t, s: Math.max(0.5, s), b: Math.max(2, b), sc: s, se: s, red });
+    }
+    const audio = [];
+    for (let t = 0; t <= tUncover + 1500; t += 20) audio.push({ t, rms: 0.004, hf: 0.4 });
+    return { frames, audio, calEnd, promptAt };
+  }
+
+  function synthBreathStatic() {
+    const calEnd = 1500;
+    const promptAt = calEnd + 1100;
+    const S0 = 18, B0 = 135, red0 = 0.52;
+    const frames = [];
+    for (let t = 0; t <= 6500; t += 33) {
+      // Scădere înainte de semnal (video pre-înregistrat nesincronizat)
+      const early = t >= 1700 && t <= 2200;
+      const s = early ? S0 * 0.4 : S0;
+      frames.push({ t, s, b: B0, sc: s, se: s, red: red0 });
+    }
+    const audio = [];
+    for (let t = 0; t <= 6500; t += 20) audio.push({ t, rms: 0.004, hf: 0.5 });
+    return { frames, audio, calEnd, promptAt };
+  }
+
   function synthPhone(human, opts = {}) {
     const vehicle = !!(opts && opts.vehicle);
     const still = [];
@@ -766,15 +1892,22 @@
     const prompts = pickPrompts().map((p) => { const r = synthPrompt(p, human, t0); t0 += 3000; return r; });
     const taps = synthTaps(human, vehicle);
     const draw = synthDraw(human);
-    return { still, prompts, hasGyro: true, taps, draw };
+    const breath = human ? synthBreathHuman(opts) : synthBreathStatic();
+    return { still, prompts, hasGyro: true, taps, draw, breath };
   }
 
   root.CC = {
-    cryptoReady, randomToken, makeCode, verifyCode, parseCode,
+    cryptoReady, randomToken, makeCode, verifyCode, parseCode, BREATH, CODE,
+    getAmbient, envFrom, ambientFactors, describeEnv, DEFAULT_ENV,
+    TESTS, activeTests, pickNextTest, testById, isTestActive, setTestActive,
     CAPS, capsList, missingRequired, deviceTag,
-    PROMPTS, PROMPT, pickPrompts, makeShape, analyzeEnv, analyzeTaps, analyzeDraw, analyzeBody,
+    PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,
+    analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,
+    runBreathCapture, runPupilCapture, summarizePupil, drawPupilChart,
+    synthPupilHuman: () => synthPupil('human'), synthPupilStatic: () => synthPupil('static'), synthPupilUnsure: () => synthPupil('unsure'),
     synthPhoneHuman: (o) => synthPhone(true, o),
     synthPhoneEmulator: (o) => synthPhone(false, o),
     synthDrawNoisyBot,
+    synthBreathHuman, synthBreathOccluded, synthBreathStatic,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

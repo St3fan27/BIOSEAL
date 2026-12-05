@@ -16,7 +16,7 @@
   const USER_RE = /^[a-z0-9_-]{3,20}$/; // fără „.”, folosit ca separator în URL-urile QR
   const MIN_PW = 6;
   const LOCK = { tries: 5, ms: 30000 };
-  const ROOT_ADMINS = ['stefan']; // admini permanenți; ceilalți primesc rolul din panoul de admin
+  const ROOT_ADMINS = ['stefan', 'rares']; // admini permanenți; ceilalți primesc rolul din panoul de admin
   const enc = new TextEncoder();
 
   const b64url = (bytes) =>
@@ -227,7 +227,7 @@
     }
 
     function drawCreate() {
-      const u = el('input', { class: 'text-input', placeholder: 'ex: stefan', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' });
+      const u = el('input', { class: 'text-input', placeholder: 'ex: rares', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' });
       const p1 = el('input', { class: 'text-input', type: 'password', placeholder: `minimum ${MIN_PW} caractere`, autocomplete: 'new-password' });
       const p2 = el('input', { class: 'text-input', type: 'password', placeholder: 'aceeași parolă', autocomplete: 'new-password' });
       const ok = el('button', { class: 'primary', type: 'button' }, 'Creează și conectează-te');

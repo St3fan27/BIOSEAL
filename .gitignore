@@ -1,1 +1,3 @@
 .certs/
+.vercel
+.env*
