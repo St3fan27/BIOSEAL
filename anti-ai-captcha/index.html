@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Consciousness CAPTCHA</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="top">
+      <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
+      <ol class="steps" id="steps">
+        <li>Prezență</li>
+        <li>Valori</li>
+        <li>Corp</li>
+        <li>Verdict</li>
+      </ol>
+      <button class="chip" id="rep-chip" title="Profilul de reputație"></button>
+    </header>
+
+    <div class="notice" id="notice" hidden></div>
+
+    <!-- INTRO + PROFIL -->
+    <section id="s-intro" class="screen active">
+      <h1>Dovedește că ești om.<br><span class="muted">Nu prin ce vezi, ci prin cum decizi și cum exiști.</span></h1>
+      <p class="lead">Fiecare test trecut îți crește reputația. Cu cât ai mai multă reputație, cu atât testul devine mai scurt, până ajunge la un singur click.</p>
+
+      <div class="profile" id="profile-card"></div>
+
+      <div class="actions">
+        <button id="start" class="primary">Începe testul</button>
+        <button id="bot-intro" class="ghost">Simulează un bot naiv</button>
+        <button id="farm" class="ghost">Poate un bot să-și „farmeze” reputația?</button>
+      </div>
+
+      <div class="cards">
+        <div class="card"><div class="card-k">01 · Prezență</div><p>Ritmul tastării și traiectoria mouse-ului. Semnale pasive, colectate în fundal.</p></div>
+        <div class="card"><div class="card-k">02 · Valori</div><p>Micro-dileme morale. Contează ezitarea, polarizarea și consecvența, nu răspunsul.</p></div>
+        <div class="card"><div class="card-k">03 · Corp</div><p>O bilă printr-un labirint. Tremurul și micro-corecțiile mâinii sunt greu de falsificat.</p></div>
+      </div>
+      <p class="fine">Totul rulează local în browser. Profilul e pseudonim și e salvat doar pe acest dispozitiv.</p>
+    </section>
+
+    <!-- VERIFICAT: un click -->
+    <section id="s-quick" class="screen">
+      <div class="eyebrow">Nivel Verificat</div>
+      <h2>Te cunoaștem. Confirmă doar că ești tu.</h2>
+      <p class="muted">Ne uităm doar la cum ajungi la buton. Dacă semnalul e neclar, primești testul complet.</p>
+      <button id="quick-btn" class="quick-btn"><span class="box"></span> Sunt om</button>
+    </section>
+
+    <!-- STEP 1: TYPING -->
+    <section id="s-type" class="screen">
+      <div class="eyebrow" id="type-eyebrow">Pasul 1 · Prezență</div>
+      <h2 id="type-title">Scrie fraza de mai jos</h2>
+      <p class="muted">Tasteaz-o, nu o lipi. Între timp observăm ritmul tastării și cum se mișcă pointerul.</p>
+      <blockquote class="phrase" id="phrase-show"></blockquote>
+      <input id="phrase" class="text-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Scrie aici…">
+      <div class="actions">
+        <button id="type-next" class="primary" disabled>Continuă</button>
+      </div>
+    </section>
+
+    <!-- STEP 2: DILEMMAS -->
+    <section id="s-dilemma" class="screen">
+      <div class="eyebrow">Pasul 2 · Valori · <span id="d-count"></span></div>
+      <h2 id="d-text"></h2>
+      <div class="slider-box">
+        <input id="d-slider" type="range" min="0" max="100" value="50" aria-label="Răspunsul tău">
+        <div class="slider-labels"><span id="d-left"></span><span id="d-right"></span></div>
+      </div>
+      <p class="muted small">Nu există răspunsuri corecte. Contează cum răspunzi, nu ce răspunzi.</p>
+      <div class="actions">
+        <button id="d-next" class="primary">Continuă</button>
+      </div>
+    </section>
+
+    <!-- STEP 3: BALL -->
+    <section id="s-ball" class="screen">
+      <div class="eyebrow">Pasul 3 · Corp</div>
+      <h2>Du bila în gaură</h2>
+      <p class="muted" id="ball-hint">Trage bila cu mouse-ul sau cu degetul, ocolind pereții.</p>
+      <div class="board-wrap"><canvas id="board" aria-label="Labirint cu bilă"></canvas></div>
+      <div class="actions">
+        <button id="tilt" class="ghost" hidden>Folosește înclinarea telefonului</button>
+      </div>
+    </section>
+
+    <!-- RESULT -->
+    <section id="s-result" class="screen">
+      <div class="eyebrow" id="r-eyebrow">Verdict</div>
+      <div class="verdict" id="verdict">
+        <div class="v-label" id="v-label"></div>
+        <div class="v-score"><span id="v-score"></span><span class="v-of">/ 100 probabilitate umană</span></div>
+        <div class="bar"><div class="bar-fill" id="v-bar"></div><div class="bar-mark" style="left:40%"></div><div class="bar-mark" style="left:65%"></div></div>
+        <p class="v-sub" id="v-sub"></p>
+      </div>
+      <div class="rep-change" id="rep-change"></div>
+      <div class="rep-change" id="integrity" hidden></div>
+      <div id="layers" class="layers"></div>
+      <div class="actions">
+        <button id="again" class="primary">Încă un test</button>
+        <button id="to-profile" class="ghost">Înapoi la profil</button>
+        <button id="bot-result" class="ghost">Simulează un bot naiv</button>
+      </div>
+      <p class="fine">Prototip: pragurile sunt euristice și trebuie calibrate pe date reale. Un bot construit special pentru acest test le poate imita. În producție, testul se combină cu atestarea dispozitivului și proof of personhood.</p>
+    </section>
+
+    <!-- FARM SIMULATION -->
+    <section id="s-farm" class="screen">
+      <div class="eyebrow">Simulare · 20 de teste</div>
+      <h2>Poate cineva să-și crească reputația pe nedrept?</h2>
+      <p class="muted">Cinci conturi simulate trec prin aceleași 20 de teste, cu aceleași reguli de reputație. Diferă doar cine răspunde și cât de des.</p>
+      <div class="chart" id="farm-chart"></div>
+      <ul class="legend" id="farm-legend"></ul>
+      <div class="rules">
+        <div class="card-k">Regulile care fac farmarea neprofitabilă</div>
+        <ul>
+          <li><b>Randament descrescător:</b> câștigul scade pe măsură ce reputația crește.</li>
+          <li><b>Spațiere:</b> testele la mai puțin de o oră distanță valorează 15%, cele sub 24 de ore 50%.</li>
+          <li><b>Plafon zilnic:</b> maximum +15 puncte în 24 de ore.</li>
+          <li><b>Penalizare asimetrică:</b> un verdict „bot” costă −25, mult mai mult decât aduce un test reușit.</li>
+          <li><b>Integritate:</b> fiecare sesiune e comparată cu amprenta comportamentală a contului (tastare, mișcare, opinii, timp de gândire). La o schimbare suspectă urmează teste suplimentare. Dacă abaterea se confirmă: −10 și 3 sesiuni în observație.</li>
+          <li><b>Erodare:</b> după 7 zile de inactivitate, contul pierde 3 puncte pe săptămână.</li>
+          <li><b>Verificări aleatorii:</b> și conturile de încredere primesc uneori testul complet.</li>
+        </ul>
+      </div>
+      <div class="actions">
+        <button id="farm-again" class="ghost">Rulează din nou</button>
+        <button id="farm-back" class="primary">Înapoi la profil</button>
+      </div>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
