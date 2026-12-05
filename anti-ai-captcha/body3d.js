@@ -592,9 +592,12 @@ function mount(host, data, opts = {}) {
   function overviewCam() {
     const w = host.clientWidth || 1, h = host.clientHeight || 1;
     const aspect = w / h;
-    const fit = Math.max(2.0, 0.95 / Math.max(0.3, aspect));
+    // Ecran vertical (telefon): corpul (1,82 m) umple aproape toată înălțimea; lățimea e limitată de brațe.
+    const portrait = aspect < 0.8;
+    const fit = portrait ? Math.max(2.12, 0.8 / Math.max(0.3, aspect)) : Math.max(2.0, 0.95 / Math.max(0.3, aspect));
     const dist = (fit / 2) / Math.tan(THREE.MathUtils.degToRad(15));
-    return { pos: new THREE.Vector3(0, 1.08, dist), target: new THREE.Vector3(0, 0.95, 0) };
+    // pe telefon corpul stă puțin mai sus: jos e bara cu factorul de încredere
+    return { pos: new THREE.Vector3(0, portrait ? 0.95 : 1.08, dist), target: new THREE.Vector3(0, portrait ? 0.86 : 0.95, 0) };
   }
   const ov = overviewCam();
   S.cam.pos.copy(ov.pos);
@@ -679,7 +682,11 @@ function mount(host, data, opts = {}) {
       const facing = tmpN.dot(camDir);
       tmpV.project(camera);
       const x = (tmpV.x * 0.5 + 0.5) * W, y = (-tmpV.y * 0.5 + 0.5) * H;
-      const left = zid === 'hand' ? x < W * 0.5 + 40 : zid === 'mouth';
+      let left = zid === 'hand' ? x < W * 0.5 + 40 : zid === 'mouth';
+      // eticheta nu iese din ecran: dacă nu încape pe o parte, trece pe cealaltă
+      const pw = (t.lastChild && t.lastChild.offsetWidth) || 90;
+      if (left && x - 34 - pw < 4) left = false;
+      else if (!left && x + 34 + pw > W - 4) left = true;
       t.style.transform = `translate(${x}px, ${y}px)`;
       t.classList.toggle('left', left);
       t.classList.toggle('hot', S.hover === zid);
@@ -918,8 +925,10 @@ function mount(host, data, opts = {}) {
     ctx.clearRect(0, 0, w, h);
     const availW = wide() && !panel.hidden ? w - 360 * dpr : w;
     const availH = !wide() && !panel.hidden ? h * 0.42 : h;
-    const cx = availW / 2, cy = availH / 2 - (wide() ? 0 : 10 * dpr);
-    const R = Math.min(availW * 0.27, availH * 0.25);
+    // pe ecrane înguste textele HUD stau sus, deci irisul coboară puțin
+    const narrowEye = availW < 560 * dpr;
+    const cx = availW / 2, cy = availH / 2 + (narrowEye ? 34 * dpr : 0);
+    const R = Math.min(availW * (narrowEye ? 0.24 : 0.27), availH * (narrowEye ? 0.22 : 0.25));
     const pupil = pupilAt(e, t);
     const flash = t > e.flashAt && t < e.darkAt ? Math.exp(-(t - e.flashAt) / 0.35) : 0;
     const dark = t > e.darkAt ? Math.min(1, (t - e.darkAt) / 0.4) : 0;
