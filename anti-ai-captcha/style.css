@@ -435,3 +435,133 @@ a.text-link { color: var(--accent); font-weight: 600; text-underline-offset: 3px
 
 .warn-txt { color: var(--unsure); font-weight: 600; }
 #home-check .admin-box { margin-top: 16px; }
+
+/* ---------- Interfață telefon (paletă emerald + componente din design/phone-ui.html) ---------- */
+body.phone {
+  --bg: #f7f8f5;
+  --surface: #ffffff;
+  --text: #10140f;
+  --muted: #5d655b;
+  --border: #d3d8cf;
+  --track: #e2e6de;
+  --accent: #0f8f6e;
+  --accent-soft: #d5efe6;
+  --accent-text: #ffffff;
+  --human: #0f8f6e;
+  --unsure: #c47a00;
+  --bot: #d2463c;
+  --glow: rgba(15, 143, 110, .32);
+}
+@media (prefers-color-scheme: dark) {
+  body.phone {
+    --bg: #0f120f;
+    --surface: #171b16;
+    --text: #ecf1ea;
+    --muted: #94a091;
+    --border: #252b24;
+    --track: #222821;
+    --accent: #46e0b1;
+    --accent-soft: #123a2f;
+    --accent-text: #062018;
+    --human: #46e0b1;
+    --unsure: #f2b33d;
+    --bot: #ff6b5f;
+    --glow: rgba(70, 224, 177, .32);
+  }
+}
+
+.phases { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: -10px 0 20px; }
+.phases i { display: block; height: 4px; border-radius: 4px; background: var(--track); }
+.phases i.done { background: var(--accent); }
+.phases i.cur { background: var(--accent); opacity: 0.65; }
+
+.timeline { list-style: none; padding: 0; margin: 18px 0 0; border-top: 1px solid var(--border); }
+.timeline li {
+  display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center;
+  padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14.5px;
+}
+.timeline .n {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft, var(--track));
+  color: var(--accent); font-size: 12px; font-weight: 700; display: grid; place-items: center;
+}
+.timeline .s { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.ring.warn { background: conic-gradient(var(--unsure) calc(var(--p) * 360deg), var(--track) 0); }
+.ring-wave { position: absolute; left: 50%; transform: translateX(-50%); bottom: 32px; width: 112px; height: 24px; pointer-events: none; }
+.metric-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; }
+.metric small { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.metric b { font-size: 16px; font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+.chip-badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; background: var(--surface); border: 1px solid var(--border); color: var(--text);
+}
+.chip-badge .d { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.chip-badge.warn { border-color: var(--unsure); color: var(--unsure); }
+.chip-badge.warn .d { background: var(--unsure); }
+
+.arrow-badge {
+  width: 148px; height: 148px; margin: 18px auto 12px; border-radius: 50%;
+  background: var(--accent-soft, var(--track)); color: var(--accent);
+  display: grid; place-items: center; font-size: 84px; line-height: 1;
+}
+.dots { display: flex; gap: 6px; justify-content: center; margin-top: 18px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--track); transition: width .2s; }
+.dots i.on { background: var(--accent); }
+.dots i.cur { width: 22px; border-radius: 6px; background: var(--accent); }
+
+.tap-dot { box-shadow: 0 0 0 10px var(--glow, rgba(61, 90, 254, .25)); }
+.tap-hit {
+  position: absolute; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid var(--accent); color: var(--accent); opacity: 0.55;
+  transform: translate(-50%, -50%); display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; pointer-events: none;
+}
+.recoil-svg { position: absolute; left: 10px; right: 10px; bottom: 8px; height: 34px; width: calc(100% - 20px); pointer-events: none; opacity: 0.75; }
+
+.countbar { height: 6px; border-radius: 6px; background: var(--track); overflow: hidden; margin-top: 14px; }
+.countbar i { display: block; height: 100%; width: 100%; background: var(--unsure); border-radius: 6px; transition: width .06s linear; }
+body.phone.dark-draw { background: #000 !important; color: #777 !important; }
+body.phone.dark-draw .top, body.phone.dark-draw .phases, body.phone.dark-draw .eyebrow { opacity: 0.15; }
+body.phone.dark-draw #p-draw-title, body.phone.dark-draw #p-draw-note { color: #666; }
+body.phone.dark-draw .draw-canvas { border-color: #161616; }
+
+/* ---------- Testul aburirii (Breath Condensation) ---------- */
+.breath-tip {
+  background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 12px; padding: 14px 16px; margin-top: 14px; font-size: 14.5px;
+}
+.breath-tip b { color: var(--text); }
+.breath-box {
+  display: grid; gap: 12px; margin-top: 16px; padding: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+}
+.breath-top { display: flex; align-items: center; gap: 14px; }
+.breath-vid {
+  width: 84px; height: 84px; border-radius: 50%; object-fit: cover;
+  transform: scaleX(-1); background: #000; border: 2px solid var(--accent); flex: none;
+}
+.breath-chart { display: block; width: 100%; height: 170px; border-radius: 10px; border: 1px solid var(--border); }
+.breath-banner {
+  padding: 10px 14px; border-radius: 10px; font-weight: 650; font-size: 15px;
+  background: var(--accent-soft, var(--track)); color: var(--accent); text-align: center;
+}
+.breath-banner.warn { background: color-mix(in srgb, var(--unsure) 18%, transparent); color: var(--unsure); }
+
+.halo {
+  width: 170px; height: 170px; margin: 14px auto 8px; border-radius: 50%;
+  display: grid; place-items: center; text-align: center;
+  background: radial-gradient(circle, var(--bg) 0 60%, transparent 61%), conic-gradient(var(--accent) calc(var(--p, 0) * 360deg), var(--track) 0);
+}
+.halo.unsure { background: radial-gradient(circle, var(--bg) 0 60%, transparent 61%), conic-gradient(var(--unsure) calc(var(--p, 0) * 360deg), var(--track) 0); }
+.halo.bot { background: radial-gradient(circle, var(--bg) 0 60%, transparent 61%), conic-gradient(var(--bot) calc(var(--p, 0) * 360deg), var(--track) 0); }
+.halo-num { font-size: 52px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.halo-sub { font-size: 13px; color: var(--muted); }
+
+.fix-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px 16px; margin-top: 16px; font-size: 14px;
+}
+.fix-card ol { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+.fix-card li { margin: 4px 0; }

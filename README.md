@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 | **Prezență** | Se mișcă și tastează ca un om? | Ritmul neregulat al tastării, curbura și accelerațiile mouse-ului, textul lipit |
 | 2 | **Valori** | Decide ca un om sau ca un model aliniat? | Micro-dileme morale: ezitare mai mare la cele grele, poziții clare (nu „50/50”), consecvență imperfectă la o întrebare reformulată |
-| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefon: tremur, 3 comenzi, recul la atingeri (Newton) + microfon palmă/masă, redesenare pe întuneric (propriocepție). Fără telefon: labirint |
+| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefon: tremur, 3 comenzi, recul la atingeri (Newton) + microfon palmă/masă, redesenare pe întuneric (propriocepție) și aburirea camerei (condens termodinamic). Pe calculator: labirint sau aburire pe webcam |
 | 4 | **Reputație** | Contul s-a comportat uman în timp? | Istoricul testelor. Testul se scurtează de la complet la un singur click; protecții anti-farmare |
 | 5 | **Integritate** | E același om care folosește de obicei contul? | Amprenta comportamentală din ultimele 8 sesiuni (scor z pe 11 metrici). La abateri, teste suplimentare și cererea telefonului legat |
 
@@ -66,7 +66,7 @@ Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-t
 
 ## Testele de pe telefon
 
-Testul complet de pe telefon (~25 s) combină tremurul și comenzile de înclinare cu două probe noi de fizică și memorie musculară:
+Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclinare cu trei probe de fizică, memorie musculară și termodinamică (plus modul solo rapid „Doar testul aburirii” în ~8 s):
 
 ### Legea a III-a a lui Newton (Touch + Accelerometru pe axa Z)
 - **Ce face utilizatorul:** atinge 5 puncte care apar la poziții și intervale aleatorii pe ecranul telefonului ținut în palmă.
@@ -88,14 +88,24 @@ Testul complet de pe telefon (~25 s) combină tremurul și comenzile de înclina
   - **Închiderea formei:** fără feedback vizual, oamenii ratează punctul de pornire cu `6–35%` din diagonală.
   - **Încetinirea în colțuri:** conform legii puterii 2/3 a mișcării umane, mâna încetinește în colțurile cu curbură mare; un bot cu viteză constantă și zgomot random pică acest raport.
 
+### Testul aburirii („Breath Condensation CAPTCHA”)
+- **Principiul fizic:** aerul cald și umed din plămâni (~36–37 °C, ~100% umiditate) condensează instant în micro-picături pe sticla mai rece a lentilei frontale, apoi se evaporă treptat în 1–6 secunde.
+- **Ce măsurăm în Vanilla JS (160×120 px, ~30 FPS, praguri relative la baseline):**
+  - **Claritatea ($S / S_0$):** media diferențelor absolute dintre pixeli vecini grayscale. La aburire scade cu 45–80% după un trigger aleatoriu derivat din `nonce` (după calibrarea de 1,5 s).
+  - **Stabilitatea luminozității ($B / B_0$) + filtru de culoare:** condensul păstrează imaginea luminoasă și lăptoasă (`B / B₀ > 0,42`), pe când acoperirea lentilei cu un deget sau obiect opac prăbușește luminozitatea sau produce o nuanță roșiatică.
+  - **Curba de evaporare:** revenirea bruscă (< 0,35 s) indică un obiect îndepărtat; evaporarea reală e continuă și exponențială pe parcursul a ~0,9–6,5 s (cu bonus când marginile se limpezesc înaintea centrului), afișată pe un grafic live în timp real.
+  - **Sincronizare audio → optic (Web Audio API):** verifică dacă turbulența de aer din microfon precede scăderea clarității pe cameră (cu toleranță la zgomotul ambiental din sală).
+- **UX critic:** ecranul cere explicit aer **cald** cu gura deschisă („haaa”, ca pe ochelari), nu suflu cu buzele țuguiate. Pe laptop (unde lentila e mai caldă) evaporarea e mai rapidă (~1–2 s), pragurile relative acoperind ambele cazuri.
+
 ### Ponderile testului de pe telefon
 
 | Semnal | Pondere |
 |---|---|
-| Tremur fiziologic + frecvență (scade ×0,3 în vehicul) | 20% (15% + 5%) |
-| 3 comenzi aleatorii (reacție, execuție, giroscop ↔ orientare) | 30% (10% + 10% + 10%) |
-| Newton: recul axa Z (15%) + suprafață contact (7%) + microfon palmă/masă (8%) | 30% |
-| Propriocepție: asemănare (8%) + închidere (6%) + încetinire în colțuri (6%) | 20% |
+| Tremur fiziologic + frecvență (scade ×0,3 în vehicul) | 15% (11% + 4%) |
+| 3 comenzi aleatorii (reacție, execuție, giroscop ↔ orientare) | 22% (8% + 7% + 7%) |
+| Newton: recul axa Z (12%) + suprafață contact (5%) + microfon palmă/masă (6%) | 23% |
+| Propriocepție: asemănare (7%) + închidere (5%) + încetinire în colțuri (6%) | 18% |
+| Aburire (condens): claritate la semnal (8%) + luminozitate (5%) + evaporare (6%) + audio→optic (3%) | 22% |
 
 ---
 

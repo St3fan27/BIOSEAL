@@ -144,6 +144,44 @@
       <div class="board-wrap"><canvas id="board" aria-label="Labirint cu bilă"></canvas></div>
       <div class="actions">
         <button id="tilt" class="ghost" hidden>Folosește înclinarea telefonului</button>
+        <button id="ball-breath" class="ghost">Sau fă testul aburirii pe cameră (~8 s)</button>
+      </div>
+    </section>
+
+    <!-- STEP 3 (ALTERNATIVĂ): ABURIRE WEBCAM -->
+    <section id="s-breath" class="screen">
+      <div class="eyebrow">Pasul 3 · Corp · Termodinamică</div>
+      <h2>Testul aburirii camerei</h2>
+      <p class="muted">Aerul cald din plămâni condensează pe lentila camerei și se evaporă treptat în 1–5 secunde.</p>
+      <div id="b-ready">
+        <div class="breath-tip">
+          <b>Cum funcționează (~8 s):</b><br>
+          1. Stai normal în fața camerei (1,5 s calibrare).<br>
+          2. La semnal, apropie-te la ~5 cm de webcam și <b>suflă aer CALD cu gura deschisă („haaa”, ca atunci când aburești ochelarii)</b>.<br>
+          3. Retrage-te și lasă aburul să se evapore singur.
+        </div>
+        <div class="actions">
+          <button id="b-go" class="primary">Pornește camera (~8 s)</button>
+          <button id="b-to-ball" class="ghost">Folosește labirintul în schimb</button>
+        </div>
+      </div>
+      <div id="b-live" class="breath-box" hidden>
+        <div class="breath-top">
+          <video id="b-vid" class="breath-vid" autoplay playsinline muted></video>
+          <div style="flex:1;min-width:0">
+            <div class="breath-banner" id="b-banner">Calibrare cameră (1,5 s)…</div>
+            <p class="muted small" id="b-hint" style="margin:6px 0 0">Stai normal în fața camerei, cu lentila liberă.</p>
+          </div>
+        </div>
+        <canvas id="b-chart" class="breath-chart"></canvas>
+        <div class="chips" id="b-chips"></div>
+      </div>
+      <div id="b-err" hidden>
+        <p class="small msg bad" id="b-err-msg"></p>
+        <div class="actions">
+          <button id="b-retry" class="primary">Reîncearcă camera</button>
+          <button id="b-err-ball" class="ghost">Folosește labirintul în schimb</button>
+        </div>
       </div>
     </section>
 
@@ -159,6 +197,7 @@
           <li>Ține telefonul nemișcat 4 secunde și execută cele 3 comenzi.</li>
           <li>Atinge 5 puncte pe ecran cu telefonul ținut în palmă.</li>
           <li>Memorează forma 2 s și redeseneaz-o pe întuneric.</li>
+          <li>Aburește camera frontală cu aer cald („haaa”).</li>
           <li>Introdu codul afișat pe telefon.</li>
         </ol>
       </div>

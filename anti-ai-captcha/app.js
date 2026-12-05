@@ -369,6 +369,7 @@ function resetState() {
     pasted: false,
     answers: {}, dilemmaIds: [],
     ball: { path: [], start: 0, end: 0, mode: 'drag' },
+    breathData: null,
     queue: [], planned: new Set(), done: {}, current: null,
     escalated: false, spotCheck: false, watched: false, simulated: false,
     integrityRun: false, integrityFirst: null, integrity: null,
@@ -378,8 +379,8 @@ function resetState() {
 resetState();
 
 const STEP_KEYS = ['type', 'dilemma', 'body', 'result'];
-const STEP_OF = { type: 0, quick: 0, integrity: 0, dilemma: 1, ball: 2, phone: 2, result: 3 };
-const STEP_ALIASES = { type: ['type', 'quick', 'integrity'], dilemma: ['dilemma'], body: ['ball', 'phone'], result: [] };
+const STEP_OF = { type: 0, quick: 0, integrity: 0, dilemma: 1, ball: 2, phone: 2, breath: 2, result: 3 };
+const STEP_ALIASES = { type: ['type', 'quick', 'integrity'], dilemma: ['dilemma'], body: ['ball', 'phone', 'breath'], result: [] };
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
   const screen = name === 'type' && state.current === 'integrity' ? 'integrity' : name;
@@ -466,6 +467,8 @@ function next() {
     show('dilemma');
   } else if (step === 'ball') {
     startBall();
+  } else if (step === 'breath') {
+    startBreathStep();
   } else if (step === 'phone') {
     startPhoneStep();
   }
@@ -795,7 +798,7 @@ async function simulatePhone(kind, input, msgEl, ctx = phoneCtx) {
   const data = kind === 'emulator' ? CC.synthPhoneEmulator() : CC.synthPhoneHuman();
   const res = CC.analyzeBody(data);
   const dev = kind === 'other' || !profile.lastDevice ? randomDev() : { hw: profile.lastDevice.hw, id: profile.lastDevice.id };
-  input.value = await CC.makeCode(ctx.secret, ctx.nonce, res.score, { caps: kind === 'emulator' ? 5 : 31, dev });
+  input.value = await CC.makeCode(ctx.secret, ctx.nonce, res.score, { caps: kind === 'emulator' ? 5 : 63, dev });
   setMsg(msgEl, `${kind === 'emulator' ? 'Emulator simulat' : kind === 'other' ? 'Alt telefon simulat' : 'Telefon simulat'}: scor senzori ${Math.round(res.score * 100)}/100. `
     + 'Codul a fost completat, apasă butonul de lângă el.');
 }
@@ -982,6 +985,75 @@ function skipPhone() {
   next();
 }
 
+let desktopBreathRunner = null;
+function stopDesktopBreath() {
+  if (desktopBreathRunner) { desktopBreathRunner.cancel(); desktopBreathRunner = null; }
+}
+function startBreathStep() {
+  cancelAnimationFrame(raf);
+  stopDesktopBreath();
+  $('#b-ready').hidden = false;
+  $('#b-live').hidden = true;
+  $('#b-err').hidden = true;
+  show('breath');
+}
+async function launchDesktopBreath() {
+  stopDesktopBreath();
+  $('#b-ready').hidden = true;
+  $('#b-err').hidden = true;
+  $('#b-live').hidden = false;
+  const banner = $('#b-banner');
+  const hint = $('#b-hint');
+  const chips = $('#b-chips');
+  banner.className = 'breath-banner';
+  banner.textContent = 'Pornim camera…';
+  hint.textContent = 'Stai normal în fața camerei, cu lentila liberă.';
+  chips.replaceChildren();
+
+  desktopBreathRunner = CC.runBreathCapture({
+    videoEl: $('#b-vid'),
+    chartCanvas: $('#b-chart'),
+    nonce: CC.randomToken(6),
+    onStatus: (st) => {
+      if (st.stage === 'cal') {
+        banner.className = 'breath-banner';
+        banner.textContent = `Calibrare cameră (${(st.leftMs / 1000).toFixed(1).replace('.', ',')} s)…`;
+        hint.textContent = 'Stai normal în fața camerei.';
+      } else if (st.stage === 'wait') {
+        banner.className = 'breath-banner';
+        banner.textContent = 'Pregătește-te… așteaptă semnalul';
+        hint.textContent = 'Nu sufla încă.';
+      } else if (st.stage === 'blow') {
+        banner.className = 'breath-banner warn';
+        banner.textContent = 'HAAA pe cameră — ACUM!';
+        hint.textContent = 'Suflă aer CALD cu gura deschisă (ca pe ochelari) la ~5 cm de webcam!';
+      } else if (st.stage === 'evap') {
+        banner.className = 'breath-banner';
+        banner.textContent = 'Retrage-te · Analizăm evaporarea…';
+        hint.textContent = 'Nu șterge lentila! Urmărește curba clarității.';
+      }
+      if (st.sRatio != null && st.bRatio != null) {
+        chips.innerHTML = `<span class="chip-badge"><span class="d"></span>Claritate ${Math.round(st.sRatio * 100)}%</span>`
+          + `<span class="chip-badge ${st.bRatio < 0.45 ? 'warn' : ''}"><span class="d"></span>Luminozitate ${Math.round(st.bRatio * 100)}%</span>`;
+      }
+    },
+  });
+
+  const out = await desktopBreathRunner.promise;
+  desktopBreathRunner = null;
+  if (out.error === 'cancelled') return;
+  if (out.error) {
+    $('#b-live').hidden = true;
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
+    return;
+  }
+  state.breathData = out.breath;
+  state.done.breath = true;
+  state.done.body = true;
+  next();
+}
+
 // ============================================================
 //  Evaluare. Fiecare strat scrie și metricile brute în `m`,
 //  folosite apoi ca amprentă comportamentală.
@@ -1159,7 +1231,7 @@ function phoneLayer() {
     ? [
       feature('Semnătura telefonului legat', 'validă', 1, 'Codul a fost semnat de telefonul legat la cont, pentru această sesiune. Nu poate fi refolosit.'),
       feature('Senzorii telefonului', `${Math.round(p.score * 100)}/100`, p.score, p.score >= THRESHOLDS.human
-        ? 'Tremur, reacții la comenzi aleatorii, recul fizic la atingeri, redesenare din memoria musculară.'
+        ? 'Tremur, comenzi aleatorii, recul Newton, desen pe întuneric și aburire termodinamică.'
         : 'Semnalele senzorilor nu arată ca ale unui telefon ținut în mână.'),
     ]
     : [feature('Semnătura telefonului legat', 'invalidă', 0.05, `${PHONE.maxTries} coduri greșite. Codul nu a venit de la telefonul legat.`)];
@@ -1173,7 +1245,10 @@ function evaluate() {
   const layers = [layer('presence', '01 · Prezență', evalPresence(!!state.done.type, m))];
   if (state.done.dilemma) layers.push(layer('values', '02 · Valori', evalValues(m)));
   if (state.done.body && state.phoneProof) layers.push(phoneLayer());
-  else if (state.done.body) layers.push(layer('body', '03 · Corp', evalBody(m)));
+  else if (state.done.body && state.breathData) {
+    const br = CC.analyzeBody({ breath: state.breathData });
+    layers.push({ key: 'body', title: '03 · Corp (aburire cameră)', features: br.features, score: br.score });
+  } else if (state.done.body) layers.push(layer('body', '03 · Corp', evalBody(m)));
   const wsum = layers.reduce((a, l) => a + WEIGHTS[l.key], 0);
   layers.forEach((l) => { l.weight = WEIGHTS[l.key] / wsum; });
   return { layers, total: layers.reduce((a, l) => a + l.score * l.weight, 0), metrics: m };
@@ -1557,7 +1632,7 @@ function runFarm() {
 $('#start').addEventListener('click', startTest);
 $('#again').addEventListener('click', startTest);
 $('#farm-again').addEventListener('click', runFarm);
-const toProfile = () => { cancelAnimationFrame(raf); setNotice(null); renderChrome(); show('intro'); };
+const toProfile = () => { cancelAnimationFrame(raf); stopDesktopBreath(); setNotice(null); renderChrome(); show('intro'); };
 $('#farm-back').addEventListener('click', toProfile);
 $('#to-profile').addEventListener('click', toProfile);
 $('#rep-chip').addEventListener('click', toProfile);
@@ -1591,6 +1666,11 @@ $('#check-sim').addEventListener('click', () => simulatePhone('human', $('#check
 $('#check-sim-other').addEventListener('click', () => simulatePhone('other', $('#check-code'), $('#check-msg'), checkCtx));
 $('#check-skip').addEventListener('click', () => { skipLink = true; renderChrome(); });
 $('#phone-sim-other').addEventListener('click', () => simulatePhone('other', $('#phone-code'), $('#phone-msg')));
+$('#ball-breath').addEventListener('click', () => { state.planned.add('breath'); startBreathStep(); });
+$('#b-go').addEventListener('click', launchDesktopBreath);
+$('#b-retry').addEventListener('click', launchDesktopBreath);
+$('#b-to-ball').addEventListener('click', () => { stopDesktopBreath(); startBall(); });
+$('#b-err-ball').addEventListener('click', () => { stopDesktopBreath(); startBall(); });
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 
 $('#logout-btn').addEventListener('click', () => { Auth.logout(); showLogin(); });

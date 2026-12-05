@@ -144,8 +144,8 @@
           setProfile(a.user, (q) => {
             const t = Date.now() + (q.timeOffset || 0);
             const dev = q.lastDevice ? { hw: q.lastDevice.hw, id: q.lastDevice.id } : { hw: Math.floor(Math.random() * 256), id: Math.floor(Math.random() * 256) };
-            q.phone = { secret: randomSecret(), linkedAt: t, lastCheck: t, firstScore: 0.95, simulated: true, dev, caps: 31 };
-            q.lastDevice = { ...dev, caps: 31, t };
+            q.phone = { secret: randomSecret(), linkedAt: t, lastCheck: t, firstScore: 0.95, simulated: true, dev, caps: 63 };
+            q.lastDevice = { ...dev, caps: 63, t };
           });
           notice(`„${a.user}” are acum un telefon simulat legat și poate face testul.`);
         } }, 'Leagă telefon simulat'));
