@@ -436,7 +436,7 @@ a.text-link { color: var(--accent); font-weight: 600; text-underline-offset: 3px
 .warn-txt { color: var(--unsure); font-weight: 600; }
 #home-check .admin-box { margin-top: 16px; }
 
-/* ---------- Interfață telefon (paletă emerald + componente din design/phone-ui.html) ---------- */
+/* ---------- Interfață telefon (paletă emerald) ---------- */
 body.phone {
   --bg: #f7f8f5;
   --surface: #ffffff;
