@@ -784,3 +784,34 @@ body.pf .top { margin-bottom: 14px; }
 .btn-link.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn-link.pf-mini { margin: 0; padding: 6px 12px; font-size: 13px; }
 .pf-code-card .code-show { font-size: clamp(22px, 7vw, 34px); white-space: nowrap; }
+
+/* ============================================================
+   Testul cu ritm (rhythm.js) pe telefon
+   ============================================================ */
+#p-rhythm { text-align: center; }
+#p-rhythm h2 { margin-bottom: 4px; }
+.rh-steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 14px; }
+.rh-steps i { width: 28px; height: 4px; border-radius: 2px; background: var(--track); transition: background .3s; }
+.rh-steps i.cur { background: var(--accent); }
+.rh-steps i.done { background: var(--human); }
+.rh-pad { position: relative; width: min(74vw, 320px); aspect-ratio: 1; margin: 8px auto 12px; border-radius: 50%; display: grid; place-items: center;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%);
+  border: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.rh-core { width: 46%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text);
+  font: 700 13px/1 system-ui, sans-serif; letter-spacing: .08em; transition: transform .08s ease; pointer-events: none; }
+.rh-pad.hit .rh-core { transform: scale(.92); }
+.rh-pad.beat .rh-core { animation: rhbeat .22s ease-out; }
+@keyframes rhbeat { 0% { transform: scale(1.25); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { transform: scale(1); box-shadow: 0 0 0 26px transparent; } }
+.rh-pad.cue { animation: rhcue .5s ease-out; }
+@keyframes rhcue { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--human) 70%, transparent); } to { box-shadow: 0 0 0 30px transparent; } }
+.rh-ripple { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; animation: rhrip .45s ease-out forwards; }
+@keyframes rhrip { from { transform: scale(.4); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.rh-dots { display: flex; gap: 8px; justify-content: center; min-height: 12px; margin-bottom: 10px; }
+.rh-dots i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--border); }
+.rh-dots i.on { background: var(--accent); border-color: var(--accent); }
+.rh-progress { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; max-width: 320px; margin: 0 auto 6px; }
+.rh-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+.center-actions { justify-content: center; }
+.rh-chart { width: 100%; height: 230px; display: block; margin: 8px 0 12px; }
+@media (prefers-reduced-motion: reduce) { .rh-pad.beat .rh-core, .rh-pad.cue, .rh-ripple { animation: none; } }

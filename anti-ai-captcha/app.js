@@ -1045,6 +1045,11 @@ const PERSONAL_METRICS = {
     { k: 'dropPct', label: 'Scăderea clarității', unit: '%', d: 0, abs: 12 },
     { k: 'brightPct', label: 'Luminozitatea în abur', unit: '%', d: 0, abs: 12 },
   ],
+  rhythm: [
+    { k: 'pullPct', label: 'Simplificarea ritmului', unit: '%', d: 0, abs: 15 },
+    { k: 'alpha', label: 'Corecția după perturbare (α)', unit: '', d: 2, abs: 0.25 },
+    { k: 'asyncSdMs', label: 'Variabilitatea sincronizării', unit: ' ms', d: 0, rel: 0.4, abs: 10 },
+  ],
   iris: [
     { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0, rel: 0.35, abs: 6 },
     { k: 'latencyMs', label: 'Latența reflexului', unit: ' ms', d: 0, rel: 0.25, abs: 120 },
@@ -1135,7 +1140,7 @@ function rememberTestResult(attempt) {
 }
 
 function featuresFromTel(tel, score) {
-  if (!tel || isIrisTest()) {
+  if (!tel || scoreOnlyTest()) {
     const name = (state.activeTest && state.activeTest.short) || 'Test';
     return [feature(`${name} (telefon)`, `${Math.round(score * 100)}/100`, score,
       'Analizat pe telefon; scorul a ajuns aici semnat HMAC, legat de această sesiune.')];
@@ -1154,6 +1159,9 @@ function featuresFromTel(tel, score) {
 
 // Textele ecranului de test, în funcție de testul activ (aburire / ochi viu / teste viitoare).
 const isIrisTest = () => !!(state.activeTest && state.activeTest.id === 'iris');
+const isRhythmTest = () => !!(state.activeTest && state.activeTest.id === 'rhythm');
+// Teste la care codul de pe telefon aduce doar scorul (fără telemetria aburirii).
+const scoreOnlyTest = () => isIrisTest() || isRhythmTest();
 function applyTestUi(round, thrPct) {
   const iris = isIrisTest();
   $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
@@ -1176,6 +1184,21 @@ function applyTestUi(round, thrPct) {
       ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
       : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`)
     : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
+  // Testul cu ritm: doar pe telefon (vibrație / sunet + senzori de mișcare)
+  const rhythm = isRhythmTest();
+  const optA = $('#b-go').closest('.breath-card');
+  if (optA) optA.hidden = rhythm;
+  if (rhythm) {
+    $('#b-title').textContent = round === 1 ? 'Testul cu ritm' : 'Test suplimentar de confirmare';
+    $('#b-tip').innerHTML = '<b>Instrucțiune (~25 s, pe telefon):</b> telefonul îți transmite un ritm, prin <b>vibrație</b> pe Android sau prin <b>sunet</b> pe iPhone. Întâi bați pe ecran <b>odată cu</b> ritmul, apoi <b>repeți din memorie</b> două ritmuri scurte. Nu contează cât de bine ții ritmul: un AI îl bate perfect, un om îl greșește în moduri foarte specifice.';
+    $('#b-amb-row').hidden = true;
+    $('#b-amb-fine').hidden = true;
+    $('#b-optB-text').textContent = 'Scanează cu telefonul, fă testul cu ritm și scrie codul de 12 caractere.';
+    $('#b-sim-human').textContent = 'Simulează Om (ritm uman)';
+    $('#b-sim-unsure').textContent = 'Simulează bot cu zgomot (incert)';
+    $('#b-sim-finger').textContent = 'Simulează atingeri injectate (respins)';
+    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Testul se face doar pe telefon; raportul îl primești aici.`;
+  } else $('#b-sim-unsure').textContent = 'Simulează Incert (cere al 2-lea test)';
 }
 
 function renderBreathQr() {
@@ -1222,7 +1245,8 @@ async function verifyBreathCode() {
     setMsg($('#b-qr-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod invalid. Scanează din nou codul QR.', 'bad');
     return;
   }
-  const cp = capsProblem(r.caps);
+  // Testul cu ritm nu folosește camera: nu o cerem.
+  const cp = isRhythmTest() ? null : capsProblem(r.caps);
   if (cp) { setMsg($('#b-qr-msg'), cp, 'bad'); return; }
   const d = recordDevice(r, breathQrCtx.pairing ? 'link' : 'test');
   if (breathQrCtx.pairing && r.score >= PHONE.pairMinScore) {
@@ -1241,9 +1265,9 @@ async function verifyBreathCode() {
     source: 'Telefon legat (cod HMAC)',
     score: r.score,
     env: ambient,
-    features: isIrisTest() ? featuresFromTel(null, r.score) : [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
+    features: scoreOnlyTest() ? featuresFromTel(null, r.score) : [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
       `Trimise telefonului prin QR; evaporare așteptată ×${fmt(CC.ambientFactors(ambient, false).tauMult, 1)}.`)],
-    tel: isIrisTest() ? null : r.tel,
+    tel: scoreOnlyTest() ? null : r.tel,
     breath: null,
     at: clock(),
   });
@@ -1313,6 +1337,7 @@ async function launchDesktopPupil() {
 }
 
 async function launchDesktopBreath() {
+  if (isRhythmTest()) return; // doar pe telefon
   if (isIrisTest()) return launchDesktopPupil();
   stopDesktopBreath();
   $('#b-ready').hidden = true;
@@ -1388,6 +1413,19 @@ async function launchDesktopBreath() {
 }
 
 function runSimBreath(kind) {
+  if (isRhythmTest()) {
+    // Ritm: om sintetic / bot cu zgomot (incert) / atingeri injectate fără șoc fizic
+    const botKind = kind === 'human' ? 'simhuman' : kind === 'finger' ? 'injectedTaps' : 'noisy';
+    const rec = Ritm.simulate(botKind, 'adm-' + CC.randomToken(6));
+    const sum = Ritm.summarize(rec);
+    const testMeta = state.activeTest;
+    onAttemptDone({
+      round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
+      source: `Simulare Admin (${{ simhuman: 'om', injectedTaps: 'atingeri injectate', noisy: 'bot cu zgomot' }[botKind]})`, score: sum.score,
+      env: ambient, features: sum.features, tel: sum.tel, breath: null, rhythm: sum, diag: sum.diag, at: clock(),
+    });
+    return;
+  }
   if (isIrisTest()) {
     const pupil = kind === 'human' ? CC.synthPupilHuman() : kind === 'finger' ? CC.synthPupilStatic() : CC.synthPupilUnsure();
     const sum = CC.summarizePupil(pupil);
@@ -1517,8 +1555,10 @@ function finalizeVerification() {
     })),
     chartBreath: lastAttempt.breath || null,
     chartPupil: lastAttempt.pupil || null,
+    chartRhythm: lastAttempt.rhythm || null,
+    testId: lastAttempt.testId,
     diag: state.attempts.map((a) => ({ runda: a.round, test: a.testId, sursa: a.source, scor: Math.round(a.score * 100), diag: a.diag || null })),
-    chartTel: lastAttempt.pupil ? null : (lastAttempt.tel || null),
+    chartTel: lastAttempt.pupil || lastAttempt.testId === 'rhythm' ? null : (lastAttempt.tel || null),
     rep: {
       before: repSummary.before, after: repSummary.after, delta: repSummary.delta,
       tierBefore: repSummary.tierBefore.name, tierAfter: repSummary.tierAfter.name, reasons: repSummary.reasons,
@@ -1527,7 +1567,7 @@ function finalizeVerification() {
   };
   state.lastReport = report;
   if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
-  profile.lastReport = { ...report, chartBreath: null, chartPupil: null }; // păstrăm telemetria compactă în localStorage
+  profile.lastReport = { ...report, chartBreath: null, chartPupil: null, chartRhythm: null }; // păstrăm telemetria compactă în localStorage
   // Ultimul rezultat pe fiecare test, pentru zonele manechinului 3D (ochi, gură, palmă).
   profile.zoneLast = profile.zoneLast || {};
   profile.zoneLast[lastAttempt.testId] = {
@@ -1617,9 +1657,11 @@ function renderReport(rpt, repObj) {
   const sub = {
     human: rpt.rounds.length > 1
       ? 'Primul test a fost la limită, dar al doilea test a confirmat prezența fizică umană. Reputația a fost ajustată.'
-      : (rpt.chartPupil ? 'Reacția pupilei la lumină a confirmat un ochi viu din prima încercare. Acces permis.' : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.'),
+      : (rpt.chartPupil ? 'Reacția pupilei la lumină a confirmat un ochi viu din prima încercare. Acces permis.'
+        : rpt.testId === 'rhythm' ? 'Felul în care ai greșit ritmul (simplificare, corecție treptată, șoc fizic la atingere) e tipic uman. Acces permis.'
+        : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.'),
     unsure: 'Nici după al doilea test semnalul nu a atins pragul de convingere. Reputația a scăzut ușor.',
-    bot: rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
+    bot: rpt.testId === 'rhythm' ? 'Semnal respins: ritm reprodus prea perfect, fără corecție umană sau fără șoc fizic la atingeri. Reputația a fost penalizată.' : rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
   }[tone];
 
   $('#r-eyebrow').textContent = `Raport de verificare pe laptop · ${rpt.id}`;
@@ -1657,7 +1699,13 @@ function renderReport(rpt, repObj) {
   }
   $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
   $('#r-foot').textContent = `Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
-  if (pupilPlot) {
+  if (rpt.chartRhythm && window.Ritm) {
+    chartCard.hidden = false;
+    $('#r-chart-title').textContent = 'Ritmul: asincronia pe bătăi și proporțiile reproduse';
+    $('#r-chart-src').textContent = 'Sus: atingerea față de bătaie (zona marcată = după perturbare). Jos: ritmul primit (gri) și cum l-ai repetat.';
+    requestAnimationFrame(() => Ritm.drawChart(chartCanvas, rpt.chartRhythm));
+    plot = null;
+  } else if (pupilPlot) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = 'Primul marcaj = ecranul devine alb, al doilea = negru. O pupilă vie se micșorează după flash și crește la întuneric.';
     requestAnimationFrame(() => CC.drawPupilChart(chartCanvas, pupilPlot.frames, pupilPlot.flashAt, pupilPlot.darkAt, pupilPlot.p0));
@@ -1672,7 +1720,7 @@ function renderReport(rpt, repObj) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = plot.src;
     requestAnimationFrame(() => CC.drawBreathChart(chartCanvas, plot.frames, plot.calEnd, plot.promptAt, plot.S0, plot.B0));
-  } else if (!pupilPlot) {
+  } else if (!pupilPlot && !(rpt.chartRhythm && window.Ritm)) {
     chartCard.hidden = true;
   }
 

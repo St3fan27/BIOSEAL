@@ -89,7 +89,20 @@
   $('#p-title').textContent = ctx.mode === 'pair'
     ? 'Leagă telefonul · Testul aburirii'
     : 'Testul aburirii camerei';
-  $('#p-lead').textContent = currentTest.id === 'iris'
+  if (currentTest.id === 'rhythm') {
+    $('#p-title').textContent = ctx.mode === 'pair' ? 'Leagă telefonul · Testul cu ritm' : 'Testul cu ritm';
+    const tl = document.querySelector('#p-intro .timeline');
+    if (tl) tl.innerHTML = '<li><span class="n">1</span><span>Bate pe ecran <b>odată</b> cu ritmul (vibrație sau sunet)</span><span class="s">~9 s</span></li>'
+      + '<li><span class="n">2</span><span>Ascultă un ritm scurt de două ori, apoi <b>repetă-l din memorie</b></span><span class="s">2 ritmuri</span></li>'
+      + '<li><span class="n">3</span><span>Ține telefonul în mână tot timpul</span><span class="s">~25 s</span></li>';
+    $('#p-start').textContent = 'Începe testul (~25 s)';
+    $('#p-note').textContent = Ritm.canVibrate()
+      ? 'Ritmul vine prin vibrație. Atingerile și senzorii de mișcare sunt analizați local pe telefon.'
+      : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Atingerile și senzorii de mișcare sunt analizați local.';
+  }
+  $('#p-lead').textContent = currentTest.id === 'rhythm'
+    ? 'Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: noi măsurăm CUM greșești ritmul, nu cât de bine îl ții.'
+    : currentTest.id === 'iris'
     ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
     : ctx.mode === 'pair'
       ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
@@ -249,10 +262,91 @@
     finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest, raw: out.pupil });
   }
 
+  // ---------- Modul: Ritm tactil (vibrație / sunet + atingeri), vezi rhythm.js ----------
+  const RH_BOT = (() => { const b = new URLSearchParams(location.search).get('bot'); return window.Ritm && Ritm.BOTS.includes(b) ? b : null; })();
+  let rhythmRunner = null;
+  function rhythmUi() {
+    const pad = $('#p-rh-pad');
+    const steps = $('#p-rh-steps').querySelectorAll('i');
+    return {
+      pad,
+      setTitle: (t) => { $('#p-rh-title').textContent = t; },
+      setSub: (t) => { $('#p-rh-sub').textContent = t; },
+      setStep: (i) => steps.forEach((el, k) => { el.classList.toggle('done', k < i); el.classList.toggle('cur', k === i); }),
+      progress: (k) => { $('#p-rh-prog').style.width = `${Math.round(Math.max(0, Math.min(1, k)) * 100)}%`; },
+      dots: (n, filled) => {
+        const box = $('#p-rh-dots');
+        box.replaceChildren(...Array.from({ length: n }, (_, i) => Object.assign(document.createElement('i'), { className: i < filled ? 'on' : '' })));
+      },
+      ripple: (e) => {
+        const r = pad.getBoundingClientRect();
+        const el = Object.assign(document.createElement('span'), { className: 'rh-ripple' });
+        el.style.left = `${e.clientX - r.left}px`;
+        el.style.top = `${e.clientY - r.top}px`;
+        pad.append(el);
+        setTimeout(() => el.remove(), 500);
+        pad.classList.add('hit');
+        setTimeout(() => pad.classList.remove('hit'), 90);
+      },
+      pulse: () => { pad.classList.remove('beat'); void pad.offsetWidth; pad.classList.add('beat'); },
+      cue: () => { pad.classList.remove('cue'); void pad.offsetWidth; pad.classList.add('cue'); },
+      showAlt: (label, fn) => { const b = $('#p-rh-alt'); b.textContent = label; b.hidden = false; b.onclick = () => { b.hidden = true; fn(); }; },
+      hideAlt: () => { $('#p-rh-alt').hidden = true; },
+      confirm: (label) => new Promise((resolve) => {
+        const b = $('#p-rh-confirm');
+        b.textContent = label;
+        b.hidden = false;
+        b.onclick = () => { b.hidden = true; resolve(); };
+      }),
+    };
+  }
+  // Pregătirea (permisiuni iOS, sunet, wake lock) trebuie făcută SINCRON din tap.
+  function runRhythmTest(noticeText = null) {
+    if (rhythmRunner) { rhythmRunner.cancel(); rhythmRunner = null; }
+    show('p-rhythm');
+    const nEl = $('#p-rh-notice');
+    nEl.hidden = !noticeText;
+    nEl.textContent = noticeText || '';
+    $('#p-rh-eyebrow').textContent = (soloAttempts.length ? 'Confirmare (Testul 2) · ' : 'Test activ · ') + 'Ritm tactil' + (RH_BOT ? ` · bot simulat: ${RH_BOT}` : '');
+    $('#p-rh-dots').replaceChildren();
+    $('#p-rh-prog').style.width = '0';
+    $('#p-rh-alt').hidden = true;
+    const ui = rhythmUi();
+    ui.setStep(-1);
+    const go = () => { void rhythmFlow(ui, Ritm.prepare()); };
+    if (noticeText) {
+      // reluare: avem nevoie de un tap nou pentru sunet / vibrație
+      ui.setTitle('Încă o rundă');
+      ui.setSub('Apasă când ești gata.');
+      const b = $('#p-rh-confirm');
+      b.textContent = 'Începe din nou';
+      b.hidden = false;
+      b.onclick = () => { b.hidden = true; go(); };
+      return;
+    }
+    $('#p-rh-confirm').hidden = true;
+    go();
+  }
+  async function rhythmFlow(ui, prep) {
+    rhythmRunner = Ritm.run({ ui, prep, nonce: (ctx.nonce || CC.randomToken(6)) + '|ritm', bot: RH_BOT });
+    const out = await rhythmRunner.promise;
+    rhythmRunner = null;
+    if (prep.wake) prep.wake.then((w) => w && w.release && w.release()).catch(() => {});
+    if (out.error === 'cancelled') return;
+    if (out.error) return fail('Testul cu ritm nu a putut rula', out.message || 'Încearcă din nou.');
+    const sum = Ritm.summarize(out.rec);
+    if (sum.skipped) {
+      recordPhone({ test: 'rhythm', title: 'Ritm tactil', result: 'reluare', sum, raw: out.rec, message: sum.message });
+      return runRhythmTest(sum.message);
+    }
+    finishTest(sum, { hasCam: false, hasMic: false, hasMotion: out.rec.hasMotion, tel: null, title: 'Ritm tactil', retry: runRhythmTest, raw: out.rec, rhythm: sum });
+  }
+
   // Hartă modulară de teste: când se activează teste noi în CC.TESTS, ele se leagă aici.
   const RUNNERS = {
     breath: runBreathTest,
     iris: runPupilTest,
+    rhythm: runRhythmTest,
   };
 
   async function onBreathComplete(breath) {
@@ -311,7 +405,7 @@
     } else {
       let code;
       try {
-        const caps = (o.hasCam ? 32 : 0) | (o.hasMic ? 8 : 0);
+        const caps = (o.hasCam ? 32 : 0) | (o.hasMic ? 8 : 0) | (o.hasMotion ? 1 : 0);
         code = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps, dev: CC.deviceTag(), tel: o.tel || undefined });
       } catch {
         return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
@@ -355,6 +449,10 @@
       row.append(name, val, note);
       box.append(row);
     }
+    // Graficul ritmului: asincronia pe bătăi și proporțiile stimul vs. reproducere
+    const rhC = $('#p-rh-chart');
+    rhC.hidden = !o.rhythm;
+    if (o.rhythm) requestAnimationFrame(() => Ritm.drawChart(rhC, o.rhythm));
     CC.renderDatasetPanel($('#p-dataset'), dsId, { prefix: `set-date-telefon-${user || 'solo'}` });
     // Detalii tehnice pentru calibrare (se pot fotografia sau salva ca fișier).
     const dBox = $('#p-diag');

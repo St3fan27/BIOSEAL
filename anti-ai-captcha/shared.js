@@ -73,6 +73,7 @@
     { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false, ready: false, where: 'telefon' },
     { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false, ready: false, where: 'telefon' },
     { id: 'iris', name: 'Ochi viu (reflex pupilar la lumină)', short: 'Ochi viu', duration: '~12 s', active: false, ready: true, where: 'laptop + telefon' },
+    { id: 'rhythm', name: 'Ritm tactil (vibrație / sunet + atingeri)', short: 'Ritm', duration: '~25 s', active: false, ready: true, where: 'telefon', phoneOnly: true },
   ];
   // Adminul poate activa/dezactiva testele în ciclu (salvat în browser, peste valorile implicite).
   const TEST_STATE_KEY = 'cc_tests_active';
