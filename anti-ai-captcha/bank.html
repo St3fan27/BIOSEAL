@@ -39,122 +39,138 @@
     .nav { display: flex; gap: 4px; flex: 1; }
     .nav a { color: var(--ink); padding: 23px 12px; border-bottom: 3px solid transparent; font-size: 14.5px; }
     .nav a.on { border-bottom-color: var(--db-blue); color: var(--db-blue); font-weight: 600; }
-    .nav a.locked { color: #9aa3b2; }
-    .nav a.locked::after { content: " 🔒"; font-size: 11px; }
     .session { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
     .dot { width: 9px; height: 9px; border-radius: 50%; background: #9aa3b2; }
     .session.ok .dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(31,138,76,.15); }
     .session.bad .dot { background: var(--bad); }
 
-    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 24px 48px; }
-    h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.015em; font-weight: 600; }
-    .lead { color: var(--ink-2); margin: 0 0 22px; max-width: 640px; }
-
-    .gate { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: start; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 24px; }
-    .card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
-    .card .sub { color: var(--ink-2); font-size: 14px; margin: 0 0 18px; }
-
-    /* Căsuța clasică, moartă */
-    .old { border: 1px solid #d3d3d3; background: #f9f9f9; border-radius: 3px; padding: 14px 16px; display: flex; align-items: center; gap: 14px; position: relative; }
-    .old .box { width: 26px; height: 26px; border: 2px solid #c1c1c1; border-radius: 2px; background: #fff; display: grid; place-items: center; color: var(--ok); font-weight: 700; flex: none; }
-    .old .lbl { flex: 1; color: #555; }
-    .old .badge { font-size: 11px; color: #888; text-align: center; line-height: 1.2; }
-    .old.dead { opacity: .75; }
-    .old.dead .lbl { text-decoration: line-through; }
-    .stamp { position: absolute; right: 12px; top: 50%; transform: translateY(-50%) rotate(-6deg); border: 2px solid var(--bad); color: var(--bad); font-weight: 700; font-size: 12px; letter-spacing: .08em; padding: 3px 8px; border-radius: 3px; background: #fff; }
-    .old-note { font-size: 13px; color: var(--bad); margin: 8px 0 18px; }
-
-    .cc { border: 2px solid var(--db-blue); border-radius: 6px; padding: 18px; background: #f6f8ff; }
-    .cc-head { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
-    .cc-logo { width: 42px; height: 42px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 22px; flex: none; }
-    .cc-head b { display: block; }
-    .cc-head small { color: var(--ink-2); }
-    .cc ul { margin: 0 0 14px; padding-left: 18px; color: var(--ink-2); font-size: 14px; }
-    .btn { height: 46px; padding: 0 22px; border-radius: 4px; border: 1px solid var(--db-blue); font-weight: 600; font-size: 15px; }
-    .btn.primary { background: var(--db-blue); color: #fff; width: 100%; }
-    .btn.primary:hover { background: var(--db-blue-dark); }
-    .btn.ghost { background: #fff; color: var(--db-blue); }
-
-    .locked-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .feat { border: 1px solid var(--line); border-radius: 6px; padding: 14px; background: #fff; position: relative; }
-    .feat b { display: block; font-size: 14.5px; }
-    .feat small { color: var(--ink-2); font-size: 12.5px; }
-    .feat .lock { position: absolute; right: 12px; top: 12px; font-size: 14px; }
-    .feat.off { background: #f7f8fa; color: #8a93a3; }
-    .feat.off small { color: #a0a8b6; }
-
-    .bots { margin-top: 18px; font-size: 13.5px; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 14px; }
-    .bots-row { display: flex; justify-content: space-between; padding: 4px 0; }
-    .bots-row b { color: var(--ink); }
-
-    /* Rezultat */
-    .banner { border-radius: 6px; padding: 14px 18px; display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
-    .banner .ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 18px; flex: none; }
-    .banner.ok { background: #e9f6ee; border: 1px solid #bfe3cc; } .banner.ok .ic { background: var(--ok); }
-    .banner.bad { background: #fdecec; border: 1px solid #f4c3c3; } .banner.bad .ic { background: var(--bad); }
-    .banner.warn { background: #fff5e6; border: 1px solid #f3d9a9; } .banner.warn .ic { background: var(--warn); }
-    .banner p { margin: 2px 0 0; color: var(--ink-2); font-size: 14px; }
-    .banner .btn { margin-left: auto; width: auto; flex: none; }
-
+    /* Pagina băncii (în spatele popup-ului cât timp sesiunea nu e verificată) */
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 24px 48px; transition: filter .35s ease; }
+    body.locked .wrap, body.locked .nav { filter: blur(5px); pointer-events: none; user-select: none; }
+    body.locked { overflow: hidden; }
+    h1 { font-size: 26px; margin: 0 0 18px; letter-spacing: -0.015em; font-weight: 600; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 22px 24px; }
+    .card h3 { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+    .banner { border-radius: 6px; padding: 12px 16px; display: flex; gap: 12px; align-items: center; margin-bottom: 18px; background: #e9f6ee; border: 1px solid #bfe3cc; }
+    .banner .ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; background: var(--ok); flex: none; }
+    .banner p { margin: 0; color: var(--ink-2); font-size: 14px; }
     .dash { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; }
     .acct { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid #eef0f4; }
-    .acct:last-child { border-bottom: 0; }
+    .acct:last-of-type { border-bottom: 0; }
     .acct small { color: var(--ink-2); display: block; }
     .acct .bal { font-weight: 700; font-size: 17px; }
     .tx { display: flex; justify-content: space-between; font-size: 14px; padding: 9px 0; border-bottom: 1px solid #eef0f4; }
     .tx:last-child { border-bottom: 0; }
-    .tx .neg { color: var(--ink); } .tx .pos { color: var(--ok); }
+    .tx .pos { color: var(--ok); }
     .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .quick a { border: 1px solid var(--line); border-radius: 6px; padding: 14px 12px; color: var(--ink); font-size: 14px; background: #fff; }
     .quick a:hover { border-color: var(--db-blue); color: var(--db-blue); }
-    .proof { font-size: 12.5px; color: var(--ink-2); margin-top: 14px; line-height: 1.6; }
+    .proof { font-size: 12.5px; color: var(--ink-2); margin-top: 14px; line-height: 1.7; }
     .proof code { font-family: ui-monospace, Consolas, monospace; background: #f1f3f7; padding: 1px 5px; border-radius: 3px; }
+
+    /* Popup-ul de verificare */
+    .overlay { position: fixed; inset: 0; background: rgba(8, 18, 48, .45); display: grid; place-items: center; padding: 16px; z-index: 50; animation: fade .25s ease; }
+    .modal { width: min(440px, 100%); background: #fff; border-radius: 10px; box-shadow: 0 24px 64px rgba(8, 18, 48, .35); overflow: hidden; animation: pop .3s cubic-bezier(.2, .9, .3, 1.2); }
+    .m-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--line); font-weight: 600; color: var(--db-blue); }
+    .m-head .mark { width: 24px; height: 24px; border-width: 2px; }
+    .m-head .mark::after { width: 3px; height: 18px; }
+    .m-head small { margin-left: auto; font-weight: 400; color: var(--ink-2); font-size: 12px; }
+    .m-body { padding: 20px; }
+    .m-body h2 { margin: 0 0 4px; font-size: 19px; letter-spacing: -0.01em; }
+    .m-body .sub { margin: 0 0 16px; color: var(--ink-2); font-size: 14px; }
+
+    .old { border: 1px solid #d3d3d3; background: #f9f9f9; border-radius: 3px; padding: 12px 14px; display: flex; align-items: center; gap: 12px; position: relative; opacity: .8; }
+    .old .box { width: 24px; height: 24px; border: 2px solid #c1c1c1; border-radius: 2px; background: #fff; display: grid; place-items: center; color: var(--ok); font-weight: 700; flex: none; }
+    .old .lbl { flex: 1; color: #555; text-decoration: line-through; }
+    .stamp { position: absolute; right: 10px; top: 50%; transform: translateY(-50%) rotate(-6deg); border: 2px solid var(--bad); color: var(--bad); font-weight: 700; font-size: 11.5px; letter-spacing: .08em; padding: 2px 7px; border-radius: 3px; background: #fff; }
+    .old-note { font-size: 13px; color: var(--bad); margin: 7px 0 16px; }
+
+    .cc { border: 2px solid var(--db-blue); border-radius: 8px; padding: 16px; background: #f6f8ff; }
+    .cc-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+    .cc-logo { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 20px; flex: none; }
+    .cc-head b { display: block; }
+    .cc-head small { color: var(--ink-2); }
+    .cc ul { margin: 0 0 14px; padding-left: 18px; color: var(--ink-2); font-size: 13.5px; }
+    .btn { height: 46px; padding: 0 20px; border-radius: 6px; border: 1px solid var(--db-blue); font-weight: 600; font-size: 15px; width: 100%; }
+    .btn.primary { background: var(--db-blue); color: #fff; }
+    .btn.primary:hover { background: var(--db-blue-dark); }
+    .m-foot { padding: 12px 20px; background: #f7f8fa; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); }
+
+    .blocked { text-align: center; }
+    .blocked .ic { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; margin: 4px auto 12px; color: #fff; font-size: 26px; font-weight: 700; background: var(--bad); }
+    .blocked.warn .ic { background: var(--warn); }
+    .blocked p { color: var(--ink-2); font-size: 14px; margin: 0 0 16px; }
+
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.97); } }
 
     footer { border-top: 1px solid var(--line); background: #fff; color: var(--ink-2); font-size: 12.5px; }
     footer div { max-width: 1180px; margin: 0 auto; padding: 18px 24px; display: flex; gap: 22px; flex-wrap: wrap; }
 
-    @media (max-width: 900px) {
-      .gate, .dash { grid-template-columns: 1fr; }
-      .nav { display: none; }
-    }
-    @media (max-width: 520px) { .locked-grid, .quick { grid-template-columns: 1fr; } .banner { flex-wrap: wrap; } .banner .btn { margin-left: 0; } }
+    @media (max-width: 900px) { .dash { grid-template-columns: 1fr; } .nav { display: none; } }
+    @media (max-width: 520px) { .quick { grid-template-columns: 1fr; } }
   </style>
 </head>
-<body>
+<body class="locked">
   <div class="demo-strip">Demo de hackathon pentru Consciousness CAPTCHA · Nu este un site al unei bănci reale · Date fictive</div>
 
   <header class="top">
     <div class="top-in">
       <div class="brand"><span class="mark" aria-hidden="true"></span><div>DB Vault<small>Online Banking</small></div></div>
-      <nav class="nav" id="nav">
-        <a href="#" class="on">Acces</a>
-        <a href="#" class="locked">Conturi</a>
-        <a href="#" class="locked">Plăți</a>
-        <a href="#" class="locked">Carduri</a>
-        <a href="#" class="locked">Credite</a>
+      <nav class="nav">
+        <a href="#" class="on">Conturi</a>
+        <a href="#">Plăți</a>
+        <a href="#">Carduri</a>
+        <a href="#">Credite</a>
       </nav>
       <div class="session" id="session"><span class="dot"></span><span id="session-txt">Sesiune neverificată</span></div>
     </div>
   </header>
 
-  <!-- Poarta: funcțiile băncii sunt blocate până se confirmă un om -->
-  <main class="wrap" id="v-gate">
-    <h1>Bine ai venit în Online Banking</h1>
-    <p class="lead">Ca să ținem boții departe de conturi, plăți și formulare, fiecare sesiune nouă trebuie să arate că în spatele ei e un om.</p>
-
-    <div class="gate">
+  <main class="wrap" aria-hidden="true" id="page">
+    <div class="banner" id="banner" hidden>
+      <div class="ic">✓</div>
+      <p id="banner-txt"></p>
+    </div>
+    <h1>Conturile tale</h1>
+    <div class="dash">
       <section class="card">
-        <h3>Confirmă că ești om</h3>
-        <p class="sub">Verificarea durează ~12 secunde și se face o singură dată pe sesiune.</p>
+        <div class="acct"><div><b>Cont curent</b><small class="num">RO49 DBVT 0000 1234 5678 8821</small></div><div class="bal num">12.850,40 EUR</div></div>
+        <div class="acct"><div><b>Cont de economii</b><small class="num">RO12 DBVT 0000 9876 5432 1100</small></div><div class="bal num">34.200,00 EUR</div></div>
+        <div class="acct"><div><b>Card de credit</b><small class="num">•••• 4092</small></div><div class="bal num">−640,15 EUR</div></div>
+        <h3 style="margin-top:22px">Tranzacții recente</h3>
+        <div class="tx"><span>Supermarket · card</span><span class="num">−84,30 EUR</span></div>
+        <div class="tx"><span>Salariu</span><span class="pos num">+4.250,00 EUR</span></div>
+        <div class="tx"><span>Factură energie</span><span class="num">−112,75 EUR</span></div>
+      </section>
+      <aside class="card">
+        <h3>Acțiuni rapide</h3>
+        <div class="quick">
+          <a href="#">Transfer nou</a><a href="#">Plătește o factură</a>
+          <a href="#">Deschide un depozit</a><a href="#">Programare în agenție</a>
+        </div>
+        <div class="proof" id="proof"></div>
+      </aside>
+    </div>
+  </main>
 
-        <div class="old dead" aria-hidden="true">
+  <footer><div><span>© 2080 DB Vault (demo)</span><a href="#">Protecția datelor</a><a href="#">Termeni</a><a href="#">Securitate</a><a href="index.html">Consciousness CAPTCHA</a></div></footer>
+
+  <!-- Popup: funcțiile băncii rămân blocate până confirmă un om -->
+  <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="modal">
+      <div class="m-head"><span class="mark" aria-hidden="true"></span>DB Vault<small>Verificare de securitate</small></div>
+
+      <div class="m-body" id="m-gate">
+        <h2 id="m-title">Confirmă că ești om</h2>
+        <p class="sub">Înainte să intri în Online Banking, verificăm că sesiunea e a unui om, nu a unui bot.</p>
+
+        <div class="old" aria-hidden="true">
           <span class="box">✓</span>
           <span class="lbl">Nu sunt un robot</span>
-          <span class="badge">CAPTCHA<br>clasic</span>
           <span class="stamp">ÎNLOCUIT</span>
         </div>
-        <p class="old-note">Căsuța clasică nu mai oprește nimic: agenții AI o bifează și rezolvă puzzle-urile cu imagini în mai puțin de o secundă.</p>
+        <p class="old-note">Căsuța clasică nu mai oprește nimic: agenții AI o bifează și rezolvă puzzle-urile cu imagini.</p>
 
         <div class="cc">
           <div class="cc-head">
@@ -162,67 +178,24 @@
             <div><b>Consciousness CAPTCHA</b><small>Dovadă fizică de om, în locul căsuței</small></div>
           </div>
           <ul>
-            <li>Un test scurt, cu camera laptopului sau cu telefonul: respirație, reflex pupilar sau ritm.</li>
-            <li>Măsoară lucruri pe care un model AI nu le poate genera: aburul respirației, pupila care reacționează la lumină.</li>
+            <li>Un test scurt cu camera laptopului sau cu telefonul: respirație, reflex pupilar sau ritm.</li>
+            <li>Măsoară reacții fizice pe care un model AI nu le poate genera.</li>
             <li>Nu se salvează nicio imagine sau înregistrare.</li>
           </ul>
-          <button class="btn primary" type="button" id="go-cc">Verifică-mă cu Consciousness CAPTCHA →</button>
+          <button class="btn primary" type="button" id="go-cc">Verifică-mă →</button>
         </div>
-      </section>
+      </div>
 
-      <section class="card">
-        <h3>Ce se deblochează după verificare</h3>
-        <p class="sub">Până atunci, niciun script nu ajunge la funcțiile de mai jos.</p>
-        <div class="locked-grid">
-          <div class="feat off"><span class="lock">🔒</span><b>Conturi și solduri</b><small>Extrase, sold în timp real</small></div>
-          <div class="feat off"><span class="lock">🔒</span><b>Plăți și transferuri</b><small>SEPA, instant, programate</small></div>
-          <div class="feat off"><span class="lock">🔒</span><b>Deschidere de cont</b><small>Formularele online</small></div>
-          <div class="feat off"><span class="lock">🔒</span><b>Cerere de credit</b><small>Simulare și aplicare</small></div>
-          <div class="feat off"><span class="lock">🔒</span><b>Programări în agenție</b><small>Locuri limitate, ținta preferată a boților</small></div>
-          <div class="feat off"><span class="lock">🔒</span><b>Carduri</b><small>Blocare, limite, PIN</small></div>
-        </div>
-        <div class="bots">
-          <div class="bots-row"><span>Încercări automate oprite azi la această poartă</span><b class="num" id="bots-today">18.432</b></div>
-          <div class="bots-row"><span>Dintre ele, ar fi trecut de căsuța clasică</span><b class="num">17.911 (97%)</b></div>
-          <div class="bots-row"><span>Timp mediu pentru un om</span><b class="num">~12 s</b></div>
-        </div>
-      </section>
+      <div class="m-body blocked" id="m-blocked" hidden>
+        <div class="ic" id="bl-ic">✕</div>
+        <h2 id="bl-title">Acces blocat</h2>
+        <p id="bl-text"></p>
+        <button class="btn primary" type="button" id="retry">Reîncearcă verificarea</button>
+      </div>
+
+      <div class="m-foot">Protejat de Consciousness CAPTCHA · o verificare pe sesiune</div>
     </div>
-  </main>
-
-  <!-- După verificare -->
-  <main class="wrap" id="v-after" hidden>
-    <div class="banner" id="banner">
-      <div class="ic" id="b-ic"></div>
-      <div><b id="b-title"></b><p id="b-text"></p></div>
-      <button class="btn ghost" type="button" id="b-retry" hidden>Reîncearcă verificarea</button>
-    </div>
-
-    <div class="dash" id="dash">
-      <section class="card">
-        <h3>Conturile tale</h3>
-        <div class="acct"><div><b>Cont curent</b><small class="num">RO49 DBVT 0000 1234 5678 8821</small></div><div class="bal num">12.850,40 EUR</div></div>
-        <div class="acct"><div><b>Cont de economii</b><small class="num">RO12 DBVT 0000 9876 5432 1100</small></div><div class="bal num">34.200,00 EUR</div></div>
-        <div class="acct"><div><b>Card de credit</b><small class="num">•••• 4092</small></div><div class="bal num">−640,15 EUR</div></div>
-        <h3 style="margin-top:22px">Tranzacții recente</h3>
-        <div class="tx"><span>Kaufland · card</span><span class="neg num">−84,30 EUR</span></div>
-        <div class="tx"><span>Salariu · Nova Robotics GmbH</span><span class="pos num">+4.250,00 EUR</span></div>
-        <div class="tx"><span>Factură energie</span><span class="neg num">−112,75 EUR</span></div>
-      </section>
-      <aside>
-        <section class="card">
-          <h3>Acțiuni rapide</h3>
-          <div class="quick">
-            <a href="#">Transfer nou</a><a href="#">Plătește o factură</a>
-            <a href="#">Deschide un depozit</a><a href="#">Programare în agenție</a>
-          </div>
-          <div class="proof" id="proof"></div>
-        </section>
-      </aside>
-    </div>
-  </main>
-
-  <footer><div><span>© 2080 DB Vault (demo)</span><a href="#">Protecția datelor</a><a href="#">Termeni</a><a href="#">Securitate</a><a href="index.html">Consciousness CAPTCHA</a></div></footer>
+  </div>
 
   <script>
     // Banca → index.html (testul) → înapoi aici. Starea trece prin sessionStorage, în același tab.
@@ -230,50 +203,43 @@
     const RES_KEY = 'cc-bank-result';
     const $ = (s) => document.querySelector(s);
 
-    // Contorul de boți opriți crește încet, ca pe un panou real.
-    let bots = 18432;
-    setInterval(() => { bots += Math.floor(Math.random() * 3); $('#bots-today').textContent = bots.toLocaleString('ro-RO'); }, 1400);
-
     function goToCaptcha() {
       sessionStorage.setItem(GATE_KEY, JSON.stringify({ startedAt: Date.now() }));
       sessionStorage.removeItem(RES_KEY);
       location.href = 'index.html?from=bank';
     }
     $('#go-cc').addEventListener('click', goToCaptcha);
-    $('#b-retry').addEventListener('click', goToCaptcha);
+    $('#retry').addEventListener('click', goToCaptcha);
 
-    function showAfter(res) {
-      const tone = res.tone;
-      const human = tone === 'human';
-      $('#v-gate').hidden = true;
-      $('#v-after').hidden = false;
-      $('#banner').className = 'banner ' + (human ? 'ok' : tone === 'bot' ? 'bad' : 'warn');
-      $('#b-ic').textContent = human ? '✓' : tone === 'bot' ? '✕' : '!';
-      $('#b-title').textContent = human ? 'Om confirmat · acces deblocat' : tone === 'bot' ? 'Acces blocat · trafic automat detectat' : 'Verificare neconcludentă · acces blocat';
-      $('#b-text').textContent = human
-        ? `Consciousness CAPTCHA a confirmat prezența unui om (scor ${res.score}/100). Toate funcțiile Online Banking sunt disponibile în această sesiune.`
-        : tone === 'bot'
-          ? `Semnalul nu vine de la un om (scor ${res.score}/100). Sesiunea nu are acces la conturi, plăți sau formulare.`
-          : `Semnalul nu a atins pragul (scor ${res.score}/100). Funcțiile rămân blocate până la o verificare reușită.`;
-      $('#b-retry').hidden = human;
-      $('#dash').hidden = !human;
-      const s = $('#session');
-      s.className = 'session ' + (human ? 'ok' : 'bad');
-      $('#session-txt').textContent = human ? `Om verificat · ${res.score}/100` : 'Sesiune blocată';
-      document.querySelectorAll('#nav a').forEach((a, i) => {
-        a.classList.toggle('locked', !human && i > 0);
-        a.classList.toggle('on', human ? i === 1 : i === 0);
-      });
-      if (human) {
-        $('#proof').innerHTML = '';
-        const lines = [['Dovadă', res.id || '—'], ['Verificat la', new Date(res.at || Date.now()).toLocaleString('ro-RO')], ['Imagini salvate', 'niciuna']];
-        lines.forEach(([k, v]) => { const d = document.createElement('div'); d.append(k + ': '); const c = document.createElement('code'); c.textContent = v; d.append(c); $('#proof').append(d); });
-      }
+    function unlock(res) {
+      document.body.classList.remove('locked');
+      $('#overlay').hidden = true;
+      $('#page').removeAttribute('aria-hidden');
+      $('#session').className = 'session ok';
+      $('#session-txt').textContent = `Om verificat · ${res.score}/100`;
+      $('#banner').hidden = false;
+      $('#banner-txt').textContent = `Consciousness CAPTCHA a confirmat prezența unui om (scor ${res.score}/100). Ai acces la toate funcțiile în această sesiune.`;
+      const lines = [['Dovadă', res.id || '—'], ['Verificat la', new Date(res.at || Date.now()).toLocaleString('ro-RO')]];
+      $('#proof').replaceChildren(...lines.map(([k, v]) => { const d = document.createElement('div'); d.append(k + ': '); const c = document.createElement('code'); c.textContent = v; d.append(c); return d; }));
+    }
+    function block(res) {
+      const bot = res.tone === 'bot';
+      $('#m-gate').hidden = true;
+      $('#m-blocked').hidden = false;
+      $('#m-blocked').className = 'm-body blocked' + (bot ? '' : ' warn');
+      $('#bl-ic').textContent = bot ? '✕' : '!';
+      $('#bl-title').textContent = bot ? 'Acces blocat · trafic automat' : 'Verificare neconcludentă';
+      $('#bl-text').textContent = bot
+        ? `Semnalul nu vine de la un om (scor ${res.score}/100). Sesiunea nu are acces la conturi, plăți sau formulare.`
+        : `Semnalul nu a atins pragul (scor ${res.score}/100). Funcțiile rămân blocate până la o verificare reușită.`;
+      $('#session').className = 'session bad';
+      $('#session-txt').textContent = 'Sesiune blocată';
     }
 
     let res = null;
     try { res = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); } catch { res = null; }
-    if (res && res.tone) showAfter(res);
+    if (res && res.tone === 'human') unlock(res);
+    else if (res && res.tone) block(res);
   </script>
 </body>
 </html>
