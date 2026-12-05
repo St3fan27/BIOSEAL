@@ -112,14 +112,13 @@ Prototip de sistem anti-AI care combină trei idei:
 
 **https://db-captcha.vercel.app** — HTTPS real, fără avertismente, merge pe orice rețea (inclusiv date mobile). Juriul scanează QR-ul și testează pe telefonul propriu.
 
-Republicare după modificări (din folderul aplicației, cont Vercel conectat în CLI):
+Republicare după modificări (din **rădăcina** repo-ului, cont Vercel conectat în CLI):
 
 ```bash
-cd anti-ai-captcha
 vercel deploy --prod
 ```
 
-Se publică doar fișierele statice din `anti-ai-captcha/`; `.vercelignore` exclude fișierele ascunse (`.env*`, `.vercel`). Conturile rămân salvate în browser, dar pe o adresă fixă.
+Proiectul Vercel are `rootDirectory = anti-ai-captcha`, iar `.vercelignore` din rădăcină încarcă **doar** folderul aplicației (fără `.certs/`, scripturi sau `design/`). Conturile rămân salvate în browser, dar pe o adresă fixă.
 
 ### Local (rezervă, fără internet)
 

@@ -1,0 +1,5 @@
+# Se încarcă pe Vercel doar folderul aplicației (rootDirectory = anti-ai-captcha).
+/*
+!/anti-ai-captcha
+/anti-ai-captcha/.env*
+/anti-ai-captcha/.vercel
