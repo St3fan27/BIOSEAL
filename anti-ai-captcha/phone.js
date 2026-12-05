@@ -81,14 +81,18 @@
   const currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
   $('#p-test-badge').innerHTML = '';
   $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
-    `${chosen ? 'Test cerut de laptop' : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
+    `${chosen ? (ctx.mode === 'solo' ? 'Test ales' : 'Test cerut de laptop') : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
 
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
     : ctx.mode === 'test' ? `Verificare · ${ctx.acct}` : 'Verificare pe telefon';
-  $('#p-title').textContent = ctx.mode === 'pair'
-    ? 'Leagă telefonul · Testul aburirii'
-    : 'Testul aburirii camerei';
+  // Titlurile urmează testul ales (aburire / ochi viu), nu sunt fixe.
+  const isIris = currentTest.id === 'iris';
+  const testTitle = isIris ? 'Testul „Ochi viu”' : 'Testul aburirii camerei';
+  $('#p-title').textContent = ctx.mode === 'pair' ? `Leagă telefonul · ${isIris ? 'Ochi viu' : 'Testul aburirii'}` : testTitle;
+  $('#p-breath-title').textContent = testTitle;
+  document.title = `Verificare corporală · ${isIris ? 'Ochi viu' : 'Testul aburirii'}`;
+  if (isIris) $('#p-code-note').textContent = 'Codul conține semnate scorul, reacția pupilei și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
   $('#p-lead').textContent = currentTest.id === 'iris'
     ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
     : ctx.mode === 'pair'
@@ -114,6 +118,7 @@
     $('#p-breath-eyebrow').textContent = soloAttempts.length
       ? 'Confirmare (Testul 2) · Termodinamică · Aburire'
       : 'Test activ · Termodinamică · Aburire';
+    $('#p-breath-title').textContent = 'Testul aburirii camerei';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
 
@@ -197,6 +202,7 @@
     nEl.hidden = !noticeText;
     nEl.textContent = noticeText || '';
     $('#p-breath-eyebrow').textContent = soloAttempts.length ? 'Confirmare (Testul 2) · Ochi viu' : 'Test activ · Ochi viu (reflex pupilar)';
+    $('#p-breath-title').textContent = 'Testul „Ochi viu”';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
     const banner = $('#p-breath-banner'), hint = $('#p-breath-hint'), chips = $('#p-breath-chips');
