@@ -66,10 +66,10 @@ Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-t
 
 ## Fluxul modular (1 test pe verificare, ciclare + raport pe laptop)
 
-1. **Cont & Admini:** primul ecran, pe laptop și pe telefon. Te conectezi cu utilizator și parolă (hash PBKDF2 local). **`stefan`** și **`rares`** sunt admini permanenți (`ROOT_ADMINS` în `auth.js`), au acces direct la `admin.html` și pot testa și fără telefon legat.
+1. **Cont & Admini:** primul ecran, pe laptop și pe telefon. Te conectezi cu utilizator și parolă (hash PBKDF2 local). **`stefan`**, **`rares`** și **`tavi`** sunt admini permanenți (`ROOT_ADMINS` în `auth.js`), au acces direct la `admin.html` și pot testa și fără telefon legat. Conturile lor există pe **orice dispozitiv** (inclusiv pe Vercel): în `auth.js` (`SEED_ACCOUNTS`) e doar hash-ul PBKDF2 al parolei, nu parola; istoricul fiecărui cont rămâne local, în browser.
 2. **Teste separate, 1 singur test pe verificare (`CC.TESTS`):**
-   - Toate modulele (`breath`, `newton`, `draw`, `tremor`) sunt separate independent în registrul `CC.TESTS` (`shared.js`).
-   - **Momentan este activ exclusiv `breath` (Testul aburirii · ~8 s).** Pe măsură ce se activează noi teste (`active: true`), sistemul ciclează automat între ele (`profile.testCursor`), rulând **1 singur test per verificare**.
+   - Testele sunt module separate în registrul `CC.TESTS` (`shared.js`): **`breath`** (aburirea, laptop + telefon), **`iris`** („Ochi viu”, laptop + telefon), **`rhythm`** (ritm tactil, doar telefon) și `newton` (în lucru). Propriocepția și tremurul au fost scoase din registru.
+   - **Implicit e activ în ciclu doar `breath`**; adminul adaugă celelalte teste în ciclu din panou. Pe măsură ce se activează noi teste (`active: true`), sistemul ciclează automat între ele (`profile.testCursor`), rulând **1 singur test per verificare**.
    - Verificarea poate fi făcută direct pe **camera laptopului** sau pe **telefon** (prin cod QR → cod semnat de 12 caractere `XXXX-XXXX-XXXX` care include scorul, senzorii, amprenta dispozitivului și telemetria aburirii).
 3. **Re-verificare automată când nu e convins & adaptarea reputației:**
    - Pragul de convingere se adaptează la reputația contului: `65/100` (`Nou`), `62/100` (`Cunoscut`), `58/100` (`De încredere` / `Verificat`), respectiv `72/100` dacă contul e `în observație`.
@@ -211,6 +211,29 @@ node start.mjs --port 9443
 - **Disponibil:** laptop (webcam) și telefon (QR). Pe telefon, scorul ajunge pe laptop prin codul semnat de 12 caractere. Apare în panoul de admin ca test **gata**: „Rulează acum” sau „Adaugă în ciclu”.
 - **Limite:** depinde de lumina din cameră (merge cel mai bine fără lumină puternică) și de calitatea camerei; ochelarii cu reflexii adaugă zgomot. Nu facem recunoaștere de identitate și nu stocăm imaginea ochiului — doar seria temporală a mărimii pupilei.
 
+### Testul cu ritm („RitmCheck”, testul tactil)
+
+> *„Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: omul simte muzica, nu o măsoară.”*
+
+- **Ce face utilizatorul (~25 s, doar pe telefon):** telefonul transmite un ritm prin **vibrație** (Android) sau prin **clicuri de sunet** (iPhone), cu puls vizual ca rezervă. Butoanele „N-am simțit nimic” / „N-am auzit nimic” schimbă canalul.
+  1. **Sincronizare:** bate pe ecran odată cu ritmul (10–14 bătăi, 450–700 ms). La o bătaie aleatoare (după a 6-a) ritmul e perturbat: tempo ±10–15% sau decalaj ±50–80 ms.
+  2. **Reproducere:** ascultă de două ori un ritm scurt cu proporții „ciudate” (între proporțiile simple, ex. 1 : 1,68 : 1,32 : 1) și repetă-l din memorie. Se face pentru 2 ritmuri.
+- **Ce trădează un om:**
+
+  | Semnal | Ce înseamnă | Bot |
+  |---|---|---|
+  | **Simplificarea ritmului** (`ratioPull`, cel mai important) | reproducerea e trasă spre proporții muzicale simple (1:1, 1:2, 2:3); măsurăm proiecția spre șablon și câte intervale se mișcă în direcția lui | reproduce exact proporțiile |
+  | **Corecția după perturbare** (α) | omul corectează treptat, pe 2–4 bătăi (α ≈ 0,1–0,8, din regresia A[n+1] față de A[n]) | corecție instantă (α = 1) sau deloc |
+  | **Eroarea crește cu intervalul** | greșeala e proporțională cu lungimea intervalului (legea scalară a timpului) | zgomot constant sau zero |
+  | **Anticiparea și variabilitatea** | omul bate puțin înaintea bătăii, cu variație de zeci de ms | exact pe bătaie sau după ea (reactiv) |
+  | **Șocul fizic la atingere** | fiecare atingere mișcă telefonul (accelerometru + giroscop, în 0–120 ms); ferestrele în care vibrează motorul sunt ignorate | atingerile injectate n-au niciun șoc |
+
+- **Reguli dure (→ BOT):** atingeri fără niciun șoc fizic, `pointerType ≠ touch`, proporții reproduse perfect. Dacă senzorii lipsesc, verificarea fizică e **sărită, nu penalizată**.
+- **Vibrația e verificată cu accelerometrul:** la început telefonul vibrează de 3 ori; dacă motorul nu apare în senzor (vibrații oprite, economisire baterie), testul trece automat pe sunet. Detectarea folosește salturile bruște dintre eșantioane (motorul la ~150–200 Hz), nu nivelul absolut, ca mișcarea mâinii să nu o ascundă.
+- **Boți pentru demo / testare pe laptop:** `phone.html?bot=perfect|reactive|noisy|injectedTaps|simhuman#x=rhythm`. În simulare (200 de rulări): om sintetic 185 HUMAN / 15 incert / 0 BOT; `perfect`, `reactive`, `injectedTaps` 200/200 BOT; `noisy` (ritm exact + zgomot) e de obicei incert, dar trece în ~12% din cazuri — de aceea pe scenă folosim `perfect` sau `injectedTaps`.
+- **Pe laptop:** testul apare doar cu QR (fără cameră); raportul are graficul asincroniei pe bătăi și al proporțiilor (stimul vs. reproducere). Adminul are 3 simulări (om, bot cu zgomot, atingeri injectate).
+- **Cod:** `anti-ai-captcha/rhythm.js` (generare din `nonce`, transmitere, analiză pură, boți, grafic). Toate pragurile și ponderile sunt în `CONFIG`, la începutul fișierului.
+
 ### Calibrare pe dispozitive reale și diagnostic
 
 - **Aburire:** pragul de abur e realist pentru camere reale (webcam: claritatea scade cu cel puțin ~12%, telefon ~16%), iar o expirație sub minim scade scorul ușor (×0,85), fără să-l blocheze sub prag.
@@ -225,10 +248,33 @@ node start.mjs --port 9443
 - **Set de date pentru calibrare:** fiecare test real (laptop sau telefon, inclusiv încercările cu reluare) se salvează local cu datele brute, condițiile, rezultatul și **dispozitivul folosit** (platformă, model, ecran, camera și setările ei). Sub rezultat se alege o **etichetă** (om real / poză / deget / altceva) și o notă, apoi „Exportă setul de date” descarcă un `.json`. Fișierele exportate se pun în `date-calibrare/` (exclus din git).
 - **Salvare automată pe server:** fiecare test (și eticheta/nota) se trimite imediat la `/api/dataset`, fără export manual. Pe Vercel ajunge într-un Blob store privat (`cc-teste`); local (`start.bat`) în `date-calibrare/local/`. Fără rețea, testul rămâne marcat și se retrimite la următoarea deschidere. Citirea cere cheia `DATASET_KEY` (variabilă de mediu, copie în `.env.local`); `node tools/descarca-teste.mjs` aduce tot în `date-calibrare/vercel/`.
 
+### Tuning pe testele reale salvate (5 decembrie)
+
+Scorurile au fost recalibrate pe cele 40 de teste salvate automat pe server (etichetate „om” / „deget” din aplicație).
+
+**Aburire (25 de teste de telefon):** oamenii reali care trec (≥ 65) au crescut de la **4 din 24 la 19 din 24**; testul cu degetul a scăzut de la 31 la 21; falsurile sintetice (deget, imagine statică) rămân sub 40.
+- **Cadre stricate de la cameră:** telefoanele trimit uneori cadre goale (claritate ~0) care păreau abur sau o „reacție prea rapidă”. Acum se elimină cu o mediană glisantă pe 5 cadre (`despike` în `shared.js`).
+- **Durata expirației:** pe multe telefoane microfonul e departe de camera frontală, deci o rafală scurtă (< 0,6 s) nu mai e luată drept expirație; durata se măsoară optic. La scor se cere jumătate din minimul cerut live (`BREATH.scoreExhaleFrac`).
+- **Telefon apropiat devreme:** dacă imaginea era deja încețoșată la semnal (frecvent pe Android), sincronizarea e neutră (50), nu „fraudă” (5).
+- **Curba de evaporare:** benzi mai largi pentru τ și R², potrivite curbelor reale de telefon.
+- **Lentilă acoperită:** aburul păstrează sau crește luminozitatea (oameni 92–128%), un deget o scade (76%) → sub 82% (`BREATH.fingerBright`) testul e respins.
+
+**Ritm (4 teste):** testele reale ale lui Ștefan au crescut de la 42 / 32 / 58 la **71 / 64 / 67**, boții simulați au rămas neschimbați. Oamenii reali bat mult mai liber decât în simulare (±90–130 ms), așa că atunci când zgomotul face măsurătorile fine imposibile (`sloppySd`, `sloppyRelErr`), α, simplificarea și eroarea scalară devin **neutre**, nu „ca un bot”; verificarea fizică (șocul atingerii) rămâne apărarea principală.
+
+**Ochi viu:** nerecalibrat încă — testele reale etichetate „om” sunt toate „reluare” (cameră prea luminoasă), deci lipsesc rezultate reușite pe care să calibrăm.
+
+Analiza se poate repeta oricând: `node tools/descarca-teste.mjs` (cu `DATASET_KEY` în `.env.local`) aduce testele în `date-calibrare/vercel/`, iar `summarizeBreath` / `summarizePupil` (`shared.js`) și `Ritm.summarize` (`rhythm.js`) se pot rula în Node pe câmpul `brut` al fiecărui test.
+
 ### Contribuțiile lui Tavi (integrate)
 
-- **Profilul 3D** (`profile.html`, `body3d.js`, `bodydata.js`, `bodymesh.js`, Three.js): un manechin pe care fiecare zonă testată (ochi ← „Ochi viu”, gură ← aburirea, palmă) își arată ultimul scor, plus un factor de încredere „cyborg → om”. Apare pe ecranul principal după conectare, în raport („Vezi pe manechin”) și pe telefon („Vezi profilul 3D”).
-- **PursuitCheck** (`pursuitcheck/`, TypeScript + Vite): urmărești 12 s un cerc; iluzia de mișcare a fundalului face omul să devieze sistematic, un AI care citește poziția reală nu. Pe telefon, „Simon spune” (tremor + atingeri). Build-ul (`npm run build`) e copiat în `anti-ai-captcha/pursuit/`, deci rulează la `/pursuit/` (link în panoul de admin).
+- **Profilul 3D** (`profile.html`, `body3d.js`, `bodydata.js`, `bodymesh.js`, Three.js inclus local):
+  - **Manechinul** e o singură suprafață netedă (funcție de distanță + Surface Nets, generată în browser în ~0,2 s), cu schelet intern, deci brațul și capul se mișcă natural. Se rotește prin tragere.
+  - **Zonele:** ochi ← „Ochi viu”, gură ← aburirea, palmă / antebraț ← testul cu ritm. Hover = contur luminos, etichete cu scorul, click = zoom + animație (scanarea irisului cu reflexul pupilar; respirația care rămâne în aer, cu hologramă din linii; brațul ridicat cu pulsuri de atingere) și panoul cu statisticile ultimului test.
+  - **Butonul „▶ Fă testul …”** din panoul fiecărei zone pornește exact testul zonei (pe laptop direct ecranul testului, pe telefon `phone.html#x=<test>`).
+  - **Factorul de încredere** (scorurile pe zone + reputația) transformă manechinul parte cu parte: spre **cyborg** (metal, inele luminoase, vizieră roșie) sau spre **om** (piele, haine, ochi, sprâncene, păr).
+  - **Pe telefon:** după test, „Vezi profilul 3D” duce codul semnat în `profile.html`, unde e verificat automat cu secretul telefonului și adăugat la profil. Pe ecranul îngust manechinul ocupă tot ecranul, iar factorul de încredere devine o bară jos.
+  - **Demo:** `profile.html?demo=human|cyborg|mixed` (date marcate „Date demo”).
+- **PursuitCheck** (`pursuitcheck/`, TypeScript + Vite): urmărești 12 s un cerc; iluzia de mișcare a fundalului face omul să devieze sistematic, un AI care citește poziția reală nu. Pe telefon, „Simon spune” (tremor + atingeri). Build-ul (`npm run build`) e copiat în `anti-ai-captcha/pursuit/`, deci rulează la `/pursuit/` (linkul a fost scos din panoul de admin, pagina rămâne accesibilă direct).
 
 ### Alegerea testelor (admin)
 
@@ -236,14 +282,14 @@ node start.mjs --port 9443
 - Un test nou se adaugă în `CC.TESTS` cu `ready: true` când are implementare; până atunci apare ca „În lucru”.
 
 
-- **`admin.html`** (link „Admin” în antet, doar pentru admini). Contul **`stefan`** e admin principal: rolul nu i se poate retrage, iar contul nu poate fi șters.
+- **`admin.html`** (link „Admin” în antet, doar pentru admini). Conturile **`stefan`**, **`rares`** și **`tavi`** sunt admini principali: rolul nu li se poate retrage, iar conturile nu pot fi șterse.
 - **Din panou:**
   - faci sau retragi alți admini;
   - legi un telefon simulat sau dezlegi telefonul;
   - ceri verificarea telefonului acum;
   - avansezi timpul (+1 zi);
-  - resetezi profilul sau ștergi contul;
-  - pornești demonstrațiile: test fără telefon, simulare de bot, graficul de farmare, preluarea contului altcuiva.
+  - resetezi profilul sau ștergi orice alt cont (inclusiv alți admini numiți din panou);
+  - pornești demonstrațiile: graficul de farmare a reputației, preluarea contului altcuiva și profilul 3D.
 - **Adminii pot face testul fără telefon** și pot simula telefoane (același, altul, emulator).
 - **Rolurile, ca și conturile, sunt salvate local, în browser.** Sunt potrivite pentru demo, nu ca protecție reală.
 
@@ -344,7 +390,8 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 
 ## Butoane de demo
 
-- **Simulează un bot naiv:** generează date de tip script (linii drepte, ritm constant, răspunsuri pe la 50%).
+- **Simulează un bot naiv** (`index.html#admin=bot`, nu mai are link în panou): generează date de tip script (linii drepte, ritm constant, răspunsuri pe la 50%).
+- **Boții pentru testul cu ritm:** `phone.html?bot=perfect|reactive|noisy|injectedTaps|simhuman#x=rhythm`.
 - **Poate cineva să-și crească reputația pe nedrept?:** grafic cu 5 conturi simulate pe 20 de teste.
 - **Avansează timpul cu o zi:** arată urcarea de nivel fără să aștepți.
 - **Preia contul altcuiva:** încarcă un cont cu istoricul altei persoane. Faceți un test și sistemul ar trebui să ceară verificare de integritate.
@@ -359,12 +406,19 @@ anti-ai-captcha/
 ├── app.js             # straturi, scoruri, reputație, integritate, legarea telefonului
 ├── phone.html         # pagina de telefon: tremur + comenzi + atingeri Newton + desen pe întuneric → cod/verdict
 ├── phone.js           # senzori, microfon (palmă vs. masă), touch, canvas propriocepție
-├── shared.js          # comun: HMAC/coduri, analiza senzorilor/Newton/Procrustes, date sintetice
-├── auth.js            # conturi: user + parolă (PBKDF2), sesiune, roluri admin, transfer prin QR, ecranul de conectare
+├── shared.js          # comun: HMAC/coduri, registrul de teste, aburire, Ochi viu, date sintetice, setul de date
+├── rhythm.js          # testul cu ritm: generare, vibrație/sunet/puls vizual, atingeri, analiză, boți, grafic
+├── auth.js            # conturi: user + parolă (PBKDF2), conturile echipei, sesiune, roluri admin, transfer prin QR
 ├── admin.html / admin.js  # panoul de admin
+├── profile.html / profile.js  # profilul 3D (în special pe telefon), cu preluarea automată a codului
+├── body3d.js          # scena 3D: manechinul, zonele, animațiile, panourile, transformarea cyborg ↔ om
+├── bodymesh.js        # corpul neted (SDF + Surface Nets) și greutățile pe schelet
+├── bodydata.js        # datele pe zone (ochi / gură / palmă) și factorul de încredere
+├── api/dataset.js     # funcția Vercel care salvează testele în Blob (setul de date pentru calibrare)
 ├── qr.html            # cod QR mare pentru telefon
 ├── style.css          # temă luminoasă/întunecată, responsive
-└── vendor/qrcode.min.js   # qrcode-generator 1.4.4 (MIT), inclus local ca să meargă offline
+└── vendor/            # qrcode-generator 1.4.4 (MIT) și three.js r170 (MIT), incluse local
+tools/descarca-teste.mjs  # descarcă testele salvate pe server în date-calibrare/vercel/
 ```
 
 Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `WEIGHTS`, `THRESHOLDS`, `TIERS`, `REP`, `FINGERPRINT`, `INTEGRITY`.
