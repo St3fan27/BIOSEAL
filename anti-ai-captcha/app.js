@@ -1481,6 +1481,12 @@ function finalizeVerification() {
   state.lastReport = report;
   if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
   profile.lastReport = { ...report, chartBreath: null, chartPupil: null }; // păstrăm telemetria compactă în localStorage
+  // Ultimul rezultat pe fiecare test, pentru zonele manechinului 3D (ochi, gură, palmă).
+  profile.zoneLast = profile.zoneLast || {};
+  profile.zoneLast[lastAttempt.testId] = {
+    t: clock(), score: finalScore, tone, source: lastAttempt.source, tel: lastAttempt.tel || null,
+    features: (lastAttempt.features || []).map((f) => ({ name: f.name, value: f.value, score: f.score, note: f.note })),
+  };
   profile.history.push({
     t: clock(), score: Math.round(finalScore * 100), tone, gain: profile.rep - before,
     fp: {}, integrity: 'n/a', phone: state.phoneProof ? Math.round(state.phoneProof.score * 100) : null,
@@ -1916,6 +1922,37 @@ function renderChrome() {
 
   const openLast = $('#open-last-report');
   if (openLast) openLast.hidden = !profile.lastReport;
+  renderBody();
+}
+
+// ---------- Manechinul 3D (body3d.js): profilul arătat pe corp ----------
+let body3d = null;
+const BODY_DEMO = ['human', 'cyborg', 'mixed'].find((k) => new URLSearchParams(location.search).get('demo') === k) || null;
+function bodyData() {
+  if (BODY_DEMO) return BodyData.collect(BodyData.demoAccount(BODY_DEMO), { demo: true });
+  const acc = (currentUser && Auth.get(currentUser)) || {};
+  return BodyData.collect({ ...acc, user: currentUser, profile });
+}
+function renderBody(focusZone) {
+  const host = $('#body-stage');
+  if (!host || !currentUser) return;
+  const go = () => {
+    const data = bodyData();
+    if (body3d) body3d.update(data);
+    else body3d = Body3D.mount(host, data, { onStartTest: () => startTest() });
+    if (focusZone) setTimeout(() => body3d && body3d.focus(focusZone), 700);
+  };
+  if (window.Body3D) go();
+  else window.addEventListener('body3d-ready', go, { once: true });
+}
+function openBodyFromReport() {
+  const rpt = state.lastReport || profile.lastReport;
+  const tid = rpt && BodyData.testIdFromName(rpt.testName);
+  const z = tid && BodyData.zoneOfTest(tid);
+  setNotice(null);
+  show('intro');
+  renderChrome();
+  if (!$('#home-ready').hidden) renderBody(z ? z.id : null);
 }
 
 function phoneRow() {
@@ -2233,6 +2270,7 @@ $('#farm-again').addEventListener('click', runFarm);
 const toProfile = () => { cancelAnimationFrame(raf); stopDesktopBreath(); setNotice(null); renderChrome(); show('intro'); };
 $('#farm-back').addEventListener('click', toProfile);
 $('#to-profile').addEventListener('click', toProfile);
+$('#r-body').addEventListener('click', openBodyFromReport);
 $('#rep-chip').addEventListener('click', toProfile);
 
 $('#pair-verify').addEventListener('click', verifyPair);
