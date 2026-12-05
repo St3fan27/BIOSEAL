@@ -406,7 +406,7 @@
         const hist = ((acc && acc.soloHistory) || []).concat({ t: Date.now(), score: pct, test: activeTestId }).slice(-30);
         const body = ((acc && acc.bodyResults) || []).concat({
           t: Date.now(), test: activeTestId, score: finalScore, tone, features: compactFeatures(sum.features),
-          tel: sum.tel || null, source: 'Telefon (fără laptop)',
+          tel: sum.tel || null, eye: sum.eye || null, source: 'Telefon (fără laptop)',
         }).slice(-40);
         Auth.update(user, { soloHistory: hist, bodyResults: body });
       }
@@ -427,7 +427,7 @@
       try {
         sessionStorage.setItem('cc_phone_last', JSON.stringify({
           nonce: ctx.nonce, acct: ctx.acct, test: activeTestId, score: Math.round(sum.score * 100) / 100,
-          features: compactFeatures(sum.features), tel: sum.tel || null, t: Date.now(),
+          features: compactFeatures(sum.features), tel: sum.tel || null, eye: sum.eye || null, t: Date.now(),
         }));
       } catch { /* ignorat */ }
     }

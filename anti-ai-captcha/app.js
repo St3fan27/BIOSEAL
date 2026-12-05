@@ -183,7 +183,7 @@ function runAdminAction(action) {
   if (!isAdmin()) return;
   if (action.startsWith('test-')) {
     const t = CC.testById(action.slice(5));
-    if (t && t.ready) { adminForcedTest = t; skipLink = true; renderChrome(); startTest(); }
+    if (t && t.ready) { adminForcedTest = t; renderChrome(); startTest(); }
     else setNotice('Testul ales nu are încă implementare în fluxul modular.', 'warn');
     return;
   }
@@ -1249,6 +1249,14 @@ async function verifyBreathCode() {
   // Testul cu ritm nu folosește camera: nu o cerem.
   const cp = isRhythmTest() ? null : capsProblem(r.caps);
   if (cp) { setMsg($('#b-qr-msg'), cp, 'bad'); return; }
+  // Testul contează doar dacă vine de pe telefonul legat (aceeași amprentă hardware).
+  const linkedDev = profile.phone && profile.phone.dev;
+  if (!breathQrCtx.pairing && linkedDev && linkedDev.hw !== r.dev.hw) {
+    profile.deviceLog = (profile.deviceLog || []).concat({ t: clock(), kind: 'test', change: 'refuzat', hw: r.dev.hw, id: r.dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
+    saveProfile();
+    setMsg($('#b-qr-msg'), 'Codul vine de pe alt telefon decât cel legat de cont, deci testul nu e acceptat. Fă testul pe telefonul legat sau, din profil, dezleagă telefonul și leagă-l pe acesta.', 'bad');
+    return;
+  }
   const d = recordDevice(r, breathQrCtx.pairing ? 'link' : 'test');
   if (breathQrCtx.pairing && r.score >= PHONE.pairMinScore) {
     profile.phone = { secret: breathQrCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
@@ -1571,8 +1579,10 @@ function finalizeVerification() {
   profile.lastReport = { ...report, chartBreath: null, chartPupil: null, chartRhythm: null }; // păstrăm telemetria compactă în localStorage
   // Ultimul rezultat pe fiecare test, pentru zonele manechinului 3D (ochi, gură, palmă).
   profile.zoneLast = profile.zoneLast || {};
+  // culoarea irisului măsurată la „Ochi viu” → ochii manechinului
+  if (lastAttempt.eye && lastAttempt.eye.name && tone !== 'bot') profile.eyeColor = { ...lastAttempt.eye, t: clock() };
   profile.zoneLast[lastAttempt.testId] = {
-    t: clock(), score: finalScore, tone, source: lastAttempt.source, tel: lastAttempt.tel || null,
+    t: clock(), score: finalScore, tone, source: lastAttempt.source, tel: lastAttempt.tel || null, eye: lastAttempt.eye || null,
     features: (lastAttempt.features || []).map((f) => ({ name: f.name, value: f.value, score: f.score, note: f.note })),
   };
   profile.history.push({
@@ -1981,14 +1991,15 @@ function renderChrome() {
   chip.style.color = profile.watch > 0 ? 'var(--bot)' : tierColor(tier);
 
   // Fără telefon legat, ecranul principal e doar codul QR de legare.
-  const adminSkip = skipLink && isAdmin();
+  const adminSkip = false; // nu se mai poate sări peste legare (cerința: telefonul legat = telefonul testelor)
   const needLink = !profile.phone && !adminSkip;
   const needCheck = !needLink && phoneCheckDue() && !adminSkip;
   $('#home-link').hidden = !needLink;
   $('#home-check').hidden = !needCheck;
   $('#home-ready').hidden = needLink || needCheck;
-  $('#skip-wrap').hidden = !isAdmin();
-  $('#check-skip-wrap').hidden = !isAdmin();
+  // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
+  $('#skip-wrap').hidden = true;
+  $('#check-skip-wrap').hidden = true;
   // Pe rețeaua locală (https://IP:8443), pagina de certificat stă pe http://IP:8080.
   const onLan = location.protocol === 'https:' && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
   $('#cert-wrap').hidden = !onLan;
