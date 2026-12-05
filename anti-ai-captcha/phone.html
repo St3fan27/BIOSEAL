@@ -21,12 +21,13 @@
       <ol class="pair-steps">
         <li>Ține telefonul în mână, nemișcat, ca și cum ai citi (4 secunde).</li>
         <li>Execută 3 comenzi aleatorii: înclină sau ridică telefonul.</li>
-        <li>Introdu pe calculator codul afișat la final.</li>
+        <li>Atinge 5 puncte pe ecran cu telefonul ținut în palmă.</li>
+        <li>Memorează o formă timp de 2 secunde și redeseneaz-o pe întuneric (~25 secunde în total).</li>
       </ol>
       <div class="actions">
         <button id="p-start" class="primary">Începe</button>
       </div>
-      <p class="fine" id="p-note">Datele senzorilor sunt analizate pe telefon. Calculatorul primește doar un cod semnat cu scorul.</p>
+      <p class="fine" id="p-note">Datele senzorilor și sunetul sunt analizate pe telefon; nimic nu e înregistrat sau trimis.</p>
     </section>
 
     <!-- STILL -->
@@ -45,10 +46,27 @@
       <div class="tilt-meter"><div class="tilt-fill" id="p-tilt"></div></div>
     </section>
 
+    <!-- NEWTON TAPS -->
+    <section id="p-taps" class="screen">
+      <div class="eyebrow">3 · Newton</div>
+      <h2>Atinge punctele (<span id="p-tap-count">0</span>/5)</h2>
+      <p class="muted">Ține telefonul în palmă (nu pe masă) și atinge fiecare punct cu degetul.</p>
+      <div id="p-tap-area" class="tap-area"></div>
+    </section>
+
+    <!-- PROPRIOCEPTIE -->
+    <section id="p-draw" class="screen">
+      <div class="eyebrow">4 · Propriocepție</div>
+      <h2 id="p-draw-title">Memorează forma (2 s)</h2>
+      <p class="muted" id="p-draw-note">Privește forma și punctul verde de pornire.</p>
+      <canvas id="p-draw-canvas" class="draw-canvas"></canvas>
+    </section>
+
     <!-- DONE -->
     <section id="p-done" class="screen">
       <div class="eyebrow">Gata</div>
-      <h2>Introdu codul pe calculator</h2>
+      <h2 id="p-done-title">Introdu codul pe calculator</h2>
+      <div id="p-verdict-solo" class="verdict-big" hidden></div>
       <div class="code-show" id="p-code"></div>
       <p class="muted small" id="p-code-note">Codul e valabil doar pentru sesiunea curentă și doar pentru contul legat.</p>
       <div class="layer" id="p-features"></div>
