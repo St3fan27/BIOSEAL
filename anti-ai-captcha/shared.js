@@ -144,7 +144,7 @@
       ],
       donts: [
         'Nu lăsa telefonul pe o suprafață rigidă (masă/birou) — senzorii verifică reculul natural în palmă.',
-        'Nu-ți face griji dacă nu ții ritmul la milisecundă: micile variații umane sunt chiar dovada că nu ești un bot.',
+        'Nu-ți face griji dacă nu ții ritmul la milisecundă: micile variații umane sunt chiar dovada unui sistem nervos viu.',
       ],
     },
   };

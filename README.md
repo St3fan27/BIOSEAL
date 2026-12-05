@@ -1,9 +1,10 @@
-# DB-Hackathon: Consciousness CAPTCHA
+# DB-Hackathon: Consciousness · Active Biophysical Liveness & Continuity
 
 > Hackathon 2080 · *Ești uman? CAPTCHA a murit, dovedește-o altfel.*
-> CAPTCHA-urile clasice testau dacă **vezi** ca un om, iar AI-ul le rezolvă azi mai bine decât noi.
-> Noi testăm dacă în spatele contului există un **corp viu**, prin fizică pe care un model nu o poate genera:
-> aburul respirației, reflexul pupilei și felul în care un om simte un ritm.
+> Nu propunem un alt CAPTCHA. Consciousness este o **metodă științifică de atestare bio-fizică a unui om viu**:
+> orice laptop sau telefon devine un instrument de măsură care dovedește că în fața lui se află un **organism uman viu**
+> (nu un AI, un deepfake în timp real sau un agent autonom) și că este **același om** în timp.
+> Măsurăm fizică pe care un model nu o poate genera: condensul respirației, reflexul pupilar și felul în care un sistem nervos simte un ritm.
 
 **Online:** https://db-captcha.vercel.app (HTTPS, merge pe orice rețea, inclusiv pe date mobile).
 
@@ -14,7 +15,7 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 ## Cuprins
 
 1. [Pe scurt](#pe-scurt)
-2. [Fluxul unei verificări](#fluxul-unei-verificări)
+2. [Fluxul unei atestări](#fluxul-unei-atestări)
 3. [Cele 3 teste](#cele-3-teste)
 4. [Telefonul: legare, verificare periodică, coduri semnate](#telefonul-legare-verificare-periodică-coduri-semnate)
 5. [Conturi, reputație, comparația cu istoricul](#conturi-reputație-comparația-cu-istoricul)
@@ -31,18 +32,18 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 
 | Ce | Cum |
 |---|---|
-| **Teste** | 3 teste fizice, câte **unul pe verificare**: **Aburire** (gură), **Ochi viu** (ochi), **Ritm tactil** (palmă). Adminul alege care sunt în ciclu. |
+| **Teste** | 3 teste fizice, câte **unul pe atestare**: **Aburire** (gură), **Ochi viu** (ochi), **Ritm tactil** (palmă). Adminul alege care sunt în ciclu. |
 | **Unde** | Pe camera laptopului (aburire, ochi viu) sau pe telefon, prin cod QR (toate trei; ritmul doar pe telefon). |
-| **Verdict** | Scor 0–100: **≥ 65 om**, 40–64 incert, < 40 bot. Fiecare semnal are o explicație, deci verdictul nu e o cutie neagră. |
+| **Verdict** | Indice de certitudine biologică 0–100: **≥ 65 om viu**, 40–64 incert, < 40 sintetic. Fiecare semnal are o explicație, deci verdictul nu e o cutie neagră; rezultatul e un certificat tehnic de atestare. |
 | **Confirmare** | Dacă primul scor e sub pragul contului sau diferă mult de istoricul lui, se cere automat un al doilea test. |
-| **Reputație** | Crește încet cu testele reușite și scade repede la „bot”; pragul de convingere depinde de nivel. |
+| **Reputație** | Crește încet cu testele reușite și scade repede la un verdict „sintetic”; pragul de convingere depinde de nivel. |
 | **Telefon** | Legat de cont o singură dată, reverificat la 7 zile. Rezultatele de pe telefon ajung pe laptop printr-un cod semnat de 12 caractere. |
 | **Profil 3D** | Un manechin cu zone (ochi, gură, palmă) care arată ultimul rezultat al fiecărui test și se transformă spre **om** sau spre **cyborg**. |
 | **Date reale** | Fiecare test real se salvează pe server (Vercel Blob), iar pragurile au fost recalibrate pe ele. |
 
 ---
 
-## Fluxul unei verificări
+## Fluxul unei atestări
 
 1. **Contul.** Primul ecran, pe laptop și pe telefon: utilizator + parolă sau cont nou.
 2. **Legarea telefonului** (obligatorie pentru utilizatorii obișnuiți; adminii pot testa și fără). QR-ul de legare apare direct pe ecranul principal cât timp contul nu are telefon. Testul făcut la legare **se salvează ca test normal** (istoric + zona lui pe manechin).
@@ -182,12 +183,12 @@ Analiza se poate repeta: `summarizeBreath` / `summarizePupil` (`shared.js`) și 
 
 ---
 
-## Pagina inițială: demo-ul bancar (`bank.html`)
+## Pagina inițială: demo de integrare (`bank.html`)
 
 Pe Vercel, `/` trimite la `bank.html` (redirect în `anti-ai-captcha/vercel.json`; aplicația rămâne la `/index.html`); local, `Deschide aplicatia.bat` o deschide direct.
-Pagina arată cum o bancă (DB Vault, fictivă) folosește Consciousness CAPTCHA în locul căsuței „Nu sunt un robot”: funcțiile Online Banking stau blocate sub un popup până când sesiunea trece testul.
-Butonul trimite la `index.html?from=bank`; după verdict, raportul are butonul „Revino la DB Vault”, iar banca se deblochează (om) sau rămâne blocată (bot / incert). Doar un verdict obținut după plecarea din bancă contează, nu un raport vechi.
-Designul paginii e provizoriu; contractul cu `app.js` e descris în comentariul de la începutul fișierului.
+Pagina arată cum o bancă (DB Vault, fictivă) integrează atestarea bio-fizică în trei operațiuni critice: **deschidere de cont (KYC anti-deepfake)**, **transfer către un beneficiar nou** și **aprobarea unui ordin pregătit de un agent AI** (supraveghere umană, EU AI Act art. 14).
+Butonul operațiunii deschide un dialog care trimite la `index.html?from=bank`; după verdict, certificatul are butonul „Trimite certificatul la DB Vault”, iar operațiunea apare aprobată (om viu) sau respinsă (sintetic / incert), cu câmpurile reale ale certificatului. Doar un verdict obținut după plecarea din bancă contează, nu un certificat vechi.
+Contractul cu `app.js` e descris în comentariul de la începutul fișierului.
 
 ## Rulare și deploy
 
@@ -217,7 +218,7 @@ node start.mjs --port 9443
 start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset local
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
-├── bank.html              # pagina inițială: banca demo cu popup-ul de verificare
+├── bank.html              # pagina inițială: DB Vault, demo de integrare a atestării în 3 operațiuni
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
 ├── phone.html / phone.js  # telefon: legare, test cerut de laptop, mod solo, cod semnat
 ├── shared.js              # comun: coduri HMAC, registrul testelor, aburirea, Ochi viu, date sintetice, setul de date

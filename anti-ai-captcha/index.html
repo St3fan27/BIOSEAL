@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Consciousness CAPTCHA</title>
+  <title>Consciousness · Atestare bio-fizică</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="wrap">
     <header class="top">
-      <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
+      <div class="brand"><span class="logo">◐</span> Consciousness · Atestare bio-fizică</div>
       <ol class="steps" id="steps">
         <li>Pregătire</li>
         <li>Test activ</li>
         <li>Confirmare</li>
-        <li>Raport</li>
+        <li>Certificat</li>
       </ol>
       <div class="top-acct">
         <button class="chip" id="rep-chip" title="Profilul de reputație" hidden></button>
@@ -99,9 +99,9 @@
         <div class="body-stage" id="body-stage"></div>
         <div class="profile" id="profile-card"></div>
         <div class="actions">
-          <button id="start" class="primary big">Începe verificarea (1 test)</button>
+          <button id="start" class="primary big">Începe atestarea (1 test)</button>
           <button id="start-random" class="ghost big" type="button">🎲 Test aleatoriu</button>
-          <button id="open-last-report" class="ghost" hidden>Vezi ultimul raport</button>
+          <button id="open-last-report" class="ghost" hidden>Vezi ultimul certificat</button>
         </div>
       </div>
 
@@ -157,7 +157,7 @@
     <section id="s-breath" class="screen">
       <div class="eyebrow" id="b-eyebrow">Verificare · Test activ (1/1 în ciclu) · Aburirea camerei</div>
       <h2 id="b-title">Testul aburirii camerei</h2>
-      <p class="muted" id="b-sub">Aerul cald și umed din plămâni condensează pe lentila rece și se evaporă treptat în 1–5 secunde. După test primești raportul complet aici pe laptop.</p>
+      <p class="muted" id="b-sub">Aerul cald și umed din plămâni condensează pe lentila rece și se evaporă treptat în 1–5 secunde. După test primești certificatul complet aici pe laptop.</p>
 
       <div id="b-ready">
         <div class="test-guide" id="b-guide"></div>
@@ -180,7 +180,7 @@
           </div>
           <div class="breath-card">
             <h3>Opțiunea B · Pe telefon (QR)</h3>
-            <p class="muted small" style="margin:0" id="b-optB-text">Scanează cu telefonul, fă testul aburirii și scrie codul de 12 caractere pentru raportul pe laptop.</p>
+            <p class="muted small" style="margin:0" id="b-optB-text">Scanează cu telefonul, fă testul aburirii și scrie codul de 12 caractere pentru certificatul pe laptop.</p>
             <div class="qr-box" id="b-qr"></div>
             <div class="code-row" style="margin-top:4px">
               <input id="b-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
@@ -250,13 +250,13 @@
       </div>
     </section>
 
-    <!-- RAPORT PE LAPTOP -->
+    <!-- CERTIFICAT PE LAPTOP -->
     <section id="s-result" class="screen">
-      <div class="eyebrow" id="r-eyebrow">Raport de verificare</div>
+      <div class="eyebrow" id="r-eyebrow">Certificat de atestare bio-fizică</div>
       <div class="report-meta" id="r-meta"></div>
       <div class="verdict" id="verdict">
         <div class="v-label" id="v-label"></div>
-        <div class="v-score"><span id="v-score"></span><span class="v-of">/ 100 probabilitate umană</span></div>
+        <div class="v-score"><span id="v-score"></span><span class="v-of">/ 100 indice de certitudine biologică</span></div>
         <div class="bar"><div class="bar-fill" id="v-bar"></div><div class="bar-mark" style="left:40%"></div><div class="bar-mark" style="left:65%"></div></div>
         <p class="v-sub" id="v-sub"></p>
       </div>
@@ -278,14 +278,14 @@
       </details>
       <div class="layer ds-box" id="r-dataset"></div>
       <div class="actions">
-        <button id="r-download" class="primary">Descarcă raport (.md)</button>
+        <button id="r-download" class="primary">Descarcă certificatul (.md)</button>
         <button id="r-print" class="ghost">Tipărește / PDF</button>
         <button id="r-body" class="ghost">Vezi pe manechin</button>
         <button id="again" class="ghost">Verificare nouă</button>
         <button id="again-random" class="ghost" type="button">🎲 Alt test aleatoriu</button>
         <button id="to-profile" class="ghost">Înapoi la profil</button>
       </div>
-      <p class="fine" id="r-foot">Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ și adaptează reputația contului după rezultate.</p>
+      <p class="fine" id="r-foot">Certificat generat local pe laptop. Sistemul rulează 1 test per atestare din ciclul activ și adaptează reputația contului după rezultate.</p>
     </section>
 
     <!-- FARM SIMULATION -->
@@ -301,7 +301,7 @@
           <li><b>Randament descrescător:</b> câștigul scade pe măsură ce reputația crește.</li>
           <li><b>Spațiere:</b> testele la mai puțin de o oră distanță valorează 15%, cele sub 24 de ore 50%.</li>
           <li><b>Plafon zilnic:</b> maximum +15 puncte în 24 de ore.</li>
-          <li><b>Penalizare asimetrică:</b> un verdict „bot” costă −25, mult mai mult decât aduce un test reușit.</li>
+          <li><b>Penalizare asimetrică:</b> un verdict „sintetic” costă −25, mult mai mult decât aduce un test reușit.</li>
           <li><b>Integritate:</b> fiecare sesiune e comparată cu amprenta comportamentală a contului (tastare, mișcare, opinii, timp de gândire). La o schimbare suspectă urmează teste suplimentare. Dacă abaterea se confirmă: −10 și 3 sesiuni în observație.</li>
           <li><b>Erodare:</b> după 7 zile de inactivitate, contul pierde 3 puncte pe săptămână.</li>
           <li><b>Verificări aleatorii:</b> și conturile de încredere primesc uneori testul complet.</li>

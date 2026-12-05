@@ -1,8 +1,8 @@
 @echo off
-rem Porneste Consciousness CAPTCHA si deschide aplicatia in browser.
+rem Porneste Consciousness (atestare bio-fizica) si deschide aplicatia in browser.
 rem Lasa fereastra deschisa cat folosesti aplicatia; inchiderea ei opreste serverul.
 chcp 65001 >nul
-title Consciousness CAPTCHA
+title Consciousness - Atestare bio-fizica
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (

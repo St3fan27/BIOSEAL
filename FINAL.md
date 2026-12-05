@@ -1,4 +1,4 @@
-# Consciousness CAPTCHA — puncte forte & idei pentru prezentare
+# Consciousness (atestare bio-fizică) — puncte forte & idei pentru prezentare
 
 > *Hackathon 2080 · „Ești uman? CAPTCHA a murit, dovedește-o altfel.”*
 >
@@ -9,7 +9,7 @@
 
 ## 1. Pitch-ul în 30 de secunde
 
-CAPTCHA-urile clasice testau dacă **vezi** ca un om (litere distorsionate, semafoare). AI-ul le rezolvă azi mai bine decât noi. Noi schimbăm întrebarea: **dovedește că decizi, exiști fizic și ești același om în timp.**
+CAPTCHA-urile clasice testau dacă **vezi** ca un om (litere distorsionate, semafoare). AI-ul le rezolvă azi mai bine decât noi. Noi nu construim un alt CAPTCHA, ci o **metodă de atestare bio-fizică**: **dovedește că exiști fizic, ca organism viu, și că ești același om în timp.**
 
 Nu un singur test, ci un **sistem pe straturi** legat de un **cont cu reputație**: cu cât contul se comportă mai uman în timp, cu atât frecarea scade — de la test complet, la un singur gest.
 

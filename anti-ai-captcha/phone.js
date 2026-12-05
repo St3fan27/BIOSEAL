@@ -101,17 +101,17 @@
     $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
       `${chosen || ctx.mode === 'solo' ? (ctx.mode === 'solo' ? 'Test ales' : 'Test cerut de laptop') : `Test activ (1/${activeList.length} în ciclu)`}: ${t.short} · ${t.duration}`);
     $('#p-code-note').textContent = isIris
-      ? 'Codul conține semnate scorul, reacția pupilei, culoarea irisului și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.'
+      ? 'Codul conține semnate scorul, reacția pupilei, culoarea irisului și amprenta dispozitivului. Introdu-l pe laptop pentru certificatul complet.'
       : isRhythm
-        ? 'Codul conține semnate scorul, parametrii ritmului și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.'
-        : 'Codul conține semnate scorul, telemetria aburirii și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
+        ? 'Codul conține semnate scorul, parametrii ritmului și amprenta dispozitivului. Introdu-l pe laptop pentru certificatul complet.'
+        : 'Codul conține semnate scorul, telemetria aburirii și amprenta dispozitivului. Introdu-l pe laptop pentru certificatul complet.';
     $('#p-start').textContent = `Începe testul (${t.duration})`;
     $('#p-lead').textContent = isRhythm
       ? 'Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: noi măsurăm CUM greșești ritmul, nu cât de bine îl ții.'
       : isIris
         ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
         : ctx.mode === 'pair'
-          ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
+          ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite certificatul pe laptop.'
           : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
     if (isRhythm) {
       $('#p-note').textContent = Ritm.canVibrate()
@@ -474,7 +474,7 @@
       $('#p-halo-num').textContent = String(pct);
       const vLbl = $('#p-verdict-label');
       vLbl.className = 'verdict-big center ' + tone;
-      vLbl.textContent = finalScore >= 0.65 ? 'Om confirmat' : finalScore >= 0.4 ? 'Incert' : 'Respins / Bot';
+      vLbl.textContent = finalScore >= 0.65 ? 'Om viu confirmat' : finalScore >= 0.4 ? 'Incert' : 'Sintetic / Respins';
       $('#p-verdict-sub').textContent = soloAttempts.length > 1
         ? `Runda 1: ${Math.round(soloAttempts[0].score * 100)}/100 · Runda 2: ${Math.round(soloAttempts[1].score * 100)}/100`
         : 'Validat din prima încercare.';

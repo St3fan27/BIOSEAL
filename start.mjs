@@ -255,7 +255,7 @@ server.listen(PORT, '0.0.0.0', () => {
   httpServer.listen(HTTP_PORT, '0.0.0.0');
   const base = `https://${ip}:${PORT}`;
   log('\n' + '═'.repeat(64));
-  log('  Consciousness CAPTCHA rulează în rețeaua locală');
+  log('  Consciousness · Atestare bio-fizică rulează în rețeaua locală');
   log('═'.repeat(64));
   log(`  Aplicația:        ${base}/`);
   log(`  Test pe telefon:  ${base}/phone.html`);

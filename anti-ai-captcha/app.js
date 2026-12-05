@@ -1,7 +1,7 @@
 'use strict';
 
 /* ============================================================
-   Consciousness CAPTCHA — prototip
+   Consciousness · Active Biophysical Liveness & Continuity — prototip
    3 straturi: Prezență (pasiv), Valori (dileme), Corp (labirint)
    + cont de reputație: testul devine mai scurt în timp
    + integritate: comparăm sesiunea curentă cu istoricul contului;
@@ -10,7 +10,7 @@
    ============================================================ */
 
 // ---------- Configurare test ----------
-const PHRASE = 'nu sunt un robot, doar am dormit puțin';
+const PHRASE = 'sunt un om viu, doar am dormit puțin';
 const INTEGRITY_PHRASES = [
   'pisica mea doarme pe tastatură în fiecare dimineață',
   'azi am băut prea multă cafea și tot mi-e somn',
@@ -294,7 +294,7 @@ const topDeviations = (cmp, n = 2) =>
 function computeGain(p, total, tone, integrity, at) {
   const reasons = [];
   if (tone === 'bot') {
-    reasons.push({ kind: 'bad', text: `Verdict „bot”: penalizare ${REP.botPenalty}. O greșeală costă mai mult decât aduc câteva teste reușite.` });
+    reasons.push({ kind: 'bad', text: `Verdict „sintetic”: penalizare ${REP.botPenalty}. O greșeală costă mai mult decât aduc câteva teste reușite.` });
     return { gain: REP.botPenalty, reasons };
   }
   if (tone === 'unsure') {
@@ -1206,8 +1206,8 @@ function applyTestUi(round, thrPct) {
   $('#b-sim-finger').textContent = iris ? 'Simulează Poză / ecran (respins)' : 'Simulează Deget pe cameră (respins)';
   $('#b-sub').textContent = round === 1
     ? (iris
-      ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
-      : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`)
+      ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești certificatul complet pe laptop.`
+      : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești certificatul complet.`)
     : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
   // Testul cu ritm: doar pe telefon (vibrație / sunet + senzori de mișcare)
   const optA = $('#b-go').closest('.breath-card');
@@ -1221,7 +1221,7 @@ function applyTestUi(round, thrPct) {
     $('#b-sim-human').textContent = 'Simulează Om (ritm uman)';
     $('#b-sim-unsure').textContent = 'Simulează bot cu zgomot (incert)';
     $('#b-sim-finger').textContent = 'Simulează atingeri injectate (respins)';
-    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Testul se face doar pe telefon; raportul îl primești aici.`;
+    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Testul se face doar pe telefon; certificatul îl primești aici.`;
   } else $('#b-sim-unsure').textContent = 'Simulează Incert (cere al 2-lea test)';
 }
 
@@ -1641,9 +1641,9 @@ function downloadJson(name, obj) {
 
 function buildReportMarkdown(rpt) {
   const dt = new Date(rpt.at).toLocaleString('ro-RO');
-  const verdictTxt = { human: 'OM CONFIRMAT', unsure: 'INCERT', bot: 'BOT / RESPINS' }[rpt.tone];
+  const verdictTxt = { human: 'PREZENȚĂ BIOLOGICĂ CONFIRMATĂ', unsure: 'INCERT', bot: 'SINTETIC / RESPINS' }[rpt.tone];
   const lines = [
-    `# Raport de Verificare Consciousness CAPTCHA (${rpt.id})`,
+    `# Certificat Tehnic de Atestare Bio-Fizică · Consciousness (${rpt.id})`,
     '',
     `- **Data și ora:** ${dt}`,
     `- **Cont:** ${rpt.user}${rpt.admin ? ' (Admin)' : ''}`,
@@ -1676,7 +1676,7 @@ function downloadReport() {
   const blob = new Blob([buildReportMarkdown(rpt)], { type: 'text/markdown;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `raport-captcha-${rpt.user}-${rpt.id.toLowerCase()}.md`;
+  a.download = `certificat-atestare-${rpt.user}-${rpt.id.toLowerCase()}.md`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -1686,7 +1686,7 @@ function renderReport(rpt, repObj) {
   const dtStr = `${dt.toLocaleDateString('ro-RO')} ${dt.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`;
   const meta = $('#r-meta');
   meta.replaceChildren(
-    h('div', { class: 'rm-item' }, h('small', {}, 'ID Raport'), h('b', {}, rpt.id)),
+    h('div', { class: 'rm-item' }, h('small', {}, 'ID Certificat'), h('b', {}, rpt.id)),
     h('div', { class: 'rm-item' }, h('small', {}, 'Cont'), h('b', {}, rpt.user + (rpt.admin ? ' · Admin' : ''))),
     h('div', { class: 'rm-item' }, h('small', {}, 'Dată & Oră'), h('b', {}, dtStr)),
     h('div', { class: 'rm-item' }, h('small', {}, 'Sursă'), h('b', {}, rpt.source)),
@@ -1695,7 +1695,7 @@ function renderReport(rpt, repObj) {
   );
 
   const tone = rpt.tone;
-  const label = { human: 'Om confirmat', unsure: 'Incert', bot: 'Bot / Respins' }[tone];
+  const label = { human: 'Om viu confirmat', unsure: 'Incert', bot: 'Sintetic / Respins' }[tone];
   const sub = {
     human: rpt.rounds.length > 1
       ? 'Primul test a fost la limită, dar al doilea test a confirmat prezența fizică umană. Reputația a fost ajustată.'
@@ -1706,7 +1706,7 @@ function renderReport(rpt, repObj) {
     bot: rpt.testId === 'rhythm' ? 'Semnal respins: ritm reprodus prea perfect, fără corecție umană sau fără șoc fizic la atingeri. Reputația a fost penalizată.' : rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
   }[tone];
 
-  $('#r-eyebrow').textContent = `Raport de verificare pe laptop · ${rpt.id}`;
+  $('#r-eyebrow').textContent = `Certificat de atestare pe laptop · ${rpt.id}`;
   $('#v-label').className = 'v-label ' + tone;
   $('#v-label').textContent = label;
   $('#v-score').textContent = Math.round(rpt.score * 100);
@@ -1740,7 +1740,7 @@ function renderReport(rpt, repObj) {
     };
   }
   $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
-  $('#r-foot').textContent = `Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
+  $('#r-foot').textContent = `Certificat generat local pe laptop. Sistemul rulează 1 test per atestare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
   if (rpt.chartRhythm && window.Ritm) {
     chartCard.hidden = false;
     $('#r-chart-title').textContent = 'Ritmul: asincronia pe bătăi și proporțiile reproduse';
@@ -1769,7 +1769,7 @@ function renderReport(rpt, repObj) {
   // Jurnal runde
   const rBox = $('#r-rounds');
   rBox.hidden = false;
-  rBox.replaceChildren(h('div', { class: 'rc-title', style: 'margin-bottom:6px' }, 'Jurnalul verificării (1 test activ din ciclu)'));
+  rBox.replaceChildren(h('div', { class: 'rc-title', style: 'margin-bottom:6px' }, 'Jurnalul atestării (1 test activ din ciclu)'));
   for (const r of rpt.rounds) {
     const rt = r.score >= rpt.threshold ? 'human' : r.score >= 0.4 ? 'unsure' : 'bot';
     rBox.append(h('div', { class: 'round-row' },
@@ -2148,7 +2148,7 @@ function renderDocks() {
   randDock.addEventListener('click', () => startRandomTest());
   next.append(randDock);
   if (profile.lastReport) {
-    const b = h('button', { class: 'cy-btn', type: 'button' }, 'Vezi ultimul raport');
+    const b = h('button', { class: 'cy-btn', type: 'button' }, 'Vezi ultimul certificat');
     b.addEventListener('click', () => $('#open-last-report').click());
     next.append(b);
   }
@@ -2258,7 +2258,7 @@ function phoneRow() {
 function renderResult({ layers, total }, rep, integrity) {
   let tone = toneOf(total);
   const integrityFail = tone === 'human' && integrity && integrity.ready && integrity.suspicious;
-  let label = { human: 'Om', unsure: 'Incert', bot: 'Bot probabil' }[tone];
+  let label = { human: 'Om', unsure: 'Incert', bot: 'Sintetic probabil' }[tone];
   let sub = {
     human: 'Semnalele combinate arată ca ale unei persoane reale. Acces permis.',
     unsure: 'Unele semnale arată uman, altele nu. În producție ar urma o verificare suplimentară (atestarea dispozitivului sau proof of personhood).',
@@ -2649,7 +2649,7 @@ if (Auth.current()) enterAccount(Auth.current());
 else showLogin();
 
 // ---------- Revenirea la banca demo (bank.html) ----------
-// bank.html ține funcțiile blocate până la un verdict: trimite aici, iar după test butonul duce rezultatul înapoi la bancă.
+// bank.html cere o atestare bio-fizică pentru o operațiune critică: trimite aici, iar după test butonul duce certificatul înapoi la bancă.
 (() => {
   const GATE_KEY = 'cc-bank-gate';
   const RES_KEY = 'cc-bank-result';
@@ -2658,7 +2658,7 @@ else showLogin();
   if (!gate) return;
 
   const bar = h('div', { class: 'bank-bar' },
-    h('span', {}, 'DB Vault așteaptă confirmarea că ești om ca să deblocheze Online Banking.'),
+    h('span', {}, `DB Vault așteaptă atestarea bio-fizică pentru: ${gate.label || 'operațiunea cerută'}.`),
     h('a', { href: 'bank.html', class: 'bank-cancel' }, 'Înapoi la bancă'));
   bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(GATE_KEY));
   Object.assign(bar.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap',
@@ -2671,7 +2671,7 @@ else showLogin();
   renderReport = function (rpt, repObj) {
     origRender.call(this, rpt, repObj);
     const btnOld = document.getElementById('bank-return');
-    // Doar un verdict obținut după plecarea din bancă deblochează accesul (nu un raport vechi redeschis).
+    // Doar un verdict obținut după plecarea din bancă contează (nu un certificat vechi redeschis).
     if (!sessionStorage.getItem(GATE_KEY) || !rpt || (rpt.at || 0) < (gate.startedAt || 0)) { if (btnOld) btnOld.remove(); return; }
     const score = Math.round((rpt.score || 0) * 100);
     let btn = btnOld;
@@ -2682,9 +2682,9 @@ else showLogin();
       const v = document.getElementById('verdict');
       v.parentNode.insertBefore(btn, v.nextSibling);
     }
-    btn.textContent = rpt.tone === 'human' ? 'Revino la DB Vault · intră în Online Banking →' : 'Revino la DB Vault →';
+    btn.textContent = rpt.tone === 'human' ? 'Trimite certificatul la DB Vault →' : 'Revino la DB Vault →';
     btn.onclick = () => {
-      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at }));
+      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at, scenario: gate.scenario || null }));
       sessionStorage.removeItem(GATE_KEY);
       location.href = 'bank.html';
     };
