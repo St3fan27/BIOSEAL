@@ -36,7 +36,7 @@
       <div id="home-link" class="home" hidden>
         <div class="eyebrow">Primul pas</div>
         <h1>Leagă-ți telefonul</h1>
-        <p class="lead">Telefonul dovedește că în spatele contului e un om real printr-un singur test rapid: aburirea camerei (~8 secunde).</p>
+        <p class="lead">Telefonul dovedește că în spatele contului e un om real printr-un singur test rapid: aburirea camerei (~15 secunde).</p>
         <div class="link-hero">
           <div class="qr-box qr-xl" id="pair-qr"></div>
           <div class="link-side">
@@ -46,7 +46,7 @@
               <li><span><b>Fă testul</b> și scrie aici codul primit.</span></li>
             </ol>
             <div class="code-row">
-              <input id="pair-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
+              <input id="pair-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
               <button id="pair-verify" class="primary">Leagă</button>
             </div>
             <p id="pair-msg" class="small msg"></p>
@@ -68,7 +68,7 @@
       <div id="home-check" class="home" hidden>
         <div class="eyebrow">Verificare periodică</div>
         <h1>Verifică-ți telefonul</h1>
-        <p class="lead">Din când în când verificăm că telefonul legat e tot același printr-un singur test din ciclu (~8 secunde).</p>
+        <p class="lead">Din când în când verificăm că telefonul legat e tot același printr-un singur test din ciclu (~15 secunde).</p>
         <div class="link-hero">
           <div class="qr-box qr-xl" id="check-qr"></div>
           <div class="link-side">
@@ -78,7 +78,7 @@
               <li><span><b>Scrie aici</b> codul primit.</span></li>
             </ol>
             <div class="code-row">
-              <input id="check-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
+              <input id="check-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
               <button id="check-verify" class="primary">Verifică</button>
             </div>
             <p id="check-msg" class="small msg"></p>
@@ -147,7 +147,7 @@
       <div class="board-wrap"><canvas id="board" aria-label="Labirint cu bilă"></canvas></div>
       <div class="actions">
         <button id="tilt" class="ghost" hidden>Folosește înclinarea telefonului</button>
-        <button id="ball-breath" class="ghost">Sau fă testul aburirii pe cameră (~8 s)</button>
+        <button id="ball-breath" class="ghost">Sau fă testul aburirii pe cameră (~15 s)</button>
       </div>
     </section>
 
@@ -159,21 +159,21 @@
 
       <div id="b-ready">
         <div class="breath-tip">
-          <b>Instrucțiune critică (~8 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate. Apoi îndepărtează-te și lasă aburul să se evapore singur.
+          <b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.
         </div>
         <div class="breath-split">
           <div class="breath-card">
             <h3>Opțiunea A · Camera laptopului</h3>
             <p class="muted small" style="margin:0">Rulează testul direct aici pe webcam + microfon, cu grafic live al evaporării.</p>
             <div style="flex:1"></div>
-            <button id="b-go" class="primary">Pornește camera laptopului (~8 s)</button>
+            <button id="b-go" class="primary">Pornește camera laptopului (~15 s)</button>
           </div>
           <div class="breath-card">
             <h3>Opțiunea B · Pe telefon (QR)</h3>
-            <p class="muted small" style="margin:0">Scanează cu telefonul, fă testul aburirii (~8 s) și scrie codul de 12 caractere pentru raportul pe laptop.</p>
+            <p class="muted small" style="margin:0">Scanează cu telefonul, fă testul aburirii și scrie codul de 16 caractere pentru raportul pe laptop.</p>
             <div class="qr-box" id="b-qr"></div>
             <div class="code-row" style="margin-top:4px">
-              <input id="b-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
+              <input id="b-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
               <button id="b-verify" class="primary">Verifică</button>
             </div>
             <p id="b-qr-msg" class="small msg" style="margin:0"></p>
@@ -226,7 +226,7 @@
       </div>
       <p class="mono small muted" id="phone-link"></p>
       <div class="code-row">
-        <input id="phone-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="phone-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false">
         <button id="phone-verify" class="primary">Verifică</button>
       </div>
       <p id="phone-msg" class="small msg"></p>

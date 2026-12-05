@@ -436,7 +436,7 @@ function startTest() {
   applyDecay(profile, clock());
   saveProfile();
 
-  const chosen = CC.pickNextTest(profile.testCursor || 0);
+  const chosen = pickTestForAccount();
   state.activeTest = chosen;
   setNotice(profile.watch > 0
     ? `Cont în observație: pragul de convingere este ridicat la ${Math.round(convictionThreshold(profile) * 100)}/100.`
@@ -814,7 +814,7 @@ const daysSince = (t) => Math.max(0, Math.floor((clock() - t) / DAY));
 const daysUntilCheck = () => Math.max(0, Math.ceil((lastCheckAt() + PHONE.checkEveryDays * DAY - clock()) / DAY));
 const recentPhoneChanges = () => (profile.deviceLog || [])
   .filter((e) => e.change === 'new' && clock() - e.t < PHONE.repeatWindowDays * DAY).length;
-const codeFormatMsg = 'Codul are 12 caractere, de forma XXXX-XXXX-XXXX.';
+const codeFormatMsg = 'Codul are 16 caractere, de forma XXXX-XXXX-XXXX-XXXX.';
 
 function capsProblem(caps) {
   const miss = CC.missingRequired(caps);
@@ -996,20 +996,104 @@ function stopDesktopBreath() {
   if (desktopBreathRunner) { desktopBreathRunner.cancel(); desktopBreathRunner = null; }
 }
 
+// ============================================================
+//  Teste specifice contului: fiecare rezultat e comparat cu testele anterioare ale aceluiași cont
+//  (separat pe telefon / laptop, pentru că lentilele au temperaturi diferite).
+// ============================================================
+const PERSONAL = { minSamples: 3, window: 10, zStrong: 3, meanZ: 2.2, weight: 0.2 };
+const PERSONAL_METRICS = {
+  breath: [
+    { k: 'exhaleS', label: 'Durata expirației', unit: ' s', d: 1, rel: 0.3, abs: 0.6 },
+    { k: 'tauS', label: 'Constanta de evaporare τ', unit: ' s', d: 1, rel: 0.35, abs: 0.3 },
+    { k: 'dropPct', label: 'Scăderea clarității', unit: '%', d: 0, abs: 12 },
+    { k: 'brightPct', label: 'Luminozitatea în abur', unit: '%', d: 0, abs: 12 },
+  ],
+};
+const sourceKind = (attempt) => (/telefon/i.test(attempt.source || '') ? 'phone' : 'laptop');
+const personalSamples = (testId, kind) => ((profile.testStats || {})[testId] || []).filter((x) => x.kind === kind).slice(-PERSONAL.window);
+
+function comparePersonal(attempt) {
+  const defs = PERSONAL_METRICS[attempt.testId];
+  const tel = attempt.tel;
+  if (!defs || !tel) return null;
+  const kind = sourceKind(attempt);
+  const hist = personalSamples(attempt.testId, kind);
+  if (hist.length < PERSONAL.minSamples) return { ready: false, n: hist.length, kind };
+  const rows = [];
+  for (const d of defs) {
+    const vals = hist.map((h) => h[d.k]).filter((v) => v != null && v > 0);
+    const cur = tel[d.k];
+    if (cur == null || !(cur > 0) || vals.length < PERSONAL.minSamples) continue;
+    const st = stats(vals);
+    const floor = Math.max(d.abs || 0, (d.rel || 0) * Math.abs(st.mean));
+    rows.push({ ...d, cur, mean: st.mean, z: (cur - st.mean) / Math.max(st.sd, floor) });
+  }
+  const strong = rows.filter((r) => Math.abs(r.z) > PERSONAL.zStrong).length;
+  const meanZ = avg(rows.map((r) => Math.min(Math.abs(r.z), 5)));
+  // Suspect: două abateri puternice, o abatere medie mare, sau o abatere puternică pe fondul unei abateri medii ridicate.
+  const suspicious = rows.length >= 2 && (strong >= 2 || meanZ > PERSONAL.meanZ || (strong >= 1 && meanZ > 1.6));
+  return { ready: true, n: hist.length, kind, rows, strong, meanZ, suspicious };
+}
+function personalFeature(cmp) {
+  const where = cmp.kind === 'phone' ? 'pe telefon' : 'pe laptop';
+  if (!cmp.ready) {
+    return feature('Comparație cu testele tale', `${cmp.n}/${PERSONAL.minSamples} teste`, 0.5,
+      `Profilul personal ${where} se construiește: după ${PERSONAL.minSamples} teste reușite fiecare rezultat e comparat cu cele anterioare.`);
+  }
+  const dev = cmp.rows.filter((r) => Math.abs(r.z) > 2).map((r) => `${r.label.toLowerCase()} ${fmt(r.cur, r.d)}${r.unit} (de obicei ${fmt(r.mean, r.d)}${r.unit})`);
+  const score = cmp.suspicious ? 0.15 : cmp.meanZ < 1.2 ? 1 : 0.75;
+  const note = cmp.suspicious
+    ? `Diferă mult de ultimele ${cmp.n} teste ${where}: ${dev.join(', ')}.`
+    : dev.length
+      ? `În general consecvent cu ultimele ${cmp.n} teste ${where}; abateri ușoare: ${dev.join(', ')}.`
+      : `Consecvent cu ultimele ${cmp.n} teste ${where} (abatere medie ${fmt(cmp.meanZ, 1)}σ).`;
+  return feature('Comparație cu testele tale', `${fmt(cmp.meanZ, 1)}σ`, score, note);
+}
+// Parametri personalizați: minimul de expirație cerut crește odată cu obiceiul contului (2–4 s).
+function personalMinExhale(kind) {
+  const hist = personalSamples('breath', kind).map((h) => h.exhaleS).filter((v) => v > 0);
+  if (hist.length < PERSONAL.minSamples) return CC.BREATH.minExhaleMs;
+  return Math.round(clamp(0.7 * median(hist) * 1000, CC.BREATH.minExhaleMs, 4000) / 100) * 100;
+}
+// Alegerea testului pentru cont: întâi construim profilul pe fiecare test activ, apoi variem.
+function pickTestForAccount(excludeId) {
+  const list = CC.activeTests();
+  if (list.length <= 1) return list[0] || CC.TESTS[0];
+  const st = profile.testStats || {};
+  const need = list.filter((t) => (st[t.id] || []).length < PERSONAL.minSamples && t.id !== excludeId);
+  if (need.length) return need[(profile.testCursor || 0) % need.length];
+  const lastId = excludeId || (profile.history.slice(-1)[0] || {}).test;
+  const others = list.filter((t) => t.id !== lastId);
+  return others[Math.floor(Math.random() * others.length)] || list[0];
+}
+function rememberTestResult(attempt) {
+  if (!attempt.tel || !PERSONAL_METRICS[attempt.testId]) return;
+  profile.testStats = profile.testStats || {};
+  const list = profile.testStats[attempt.testId] || [];
+  const snap = { t: clock(), kind: sourceKind(attempt) };
+  for (const d of PERSONAL_METRICS[attempt.testId]) snap[d.k] = attempt.tel[d.k] ?? null;
+  list.push(snap);
+  profile.testStats[attempt.testId] = list.slice(-20);
+}
+
 function featuresFromTel(tel, score) {
   if (!tel) {
     return [feature('Testul aburirii (telefon)', `${Math.round(score * 100)}/100`, score, 'Rezultat semnat HMAC primit de pe telefon.')];
   }
+  const tau = tel.tauS ?? tel.evapS ?? 0;
   const sDrop = tel.anomaly ? 0.10 : clamp01(tel.dropPct >= 45 ? 1 : tel.dropPct / 45);
   const sBright = tel.brightPct < 42 ? 0.05 : clamp01(0.3 + 0.7 * ramp(tel.brightPct, 42, 65));
-  const sEvap = tel.evapS < 0.35 ? 0.05 : tel.evapS <= 6 ? 0.95 : 0.65;
+  const sEx = !tel.exhaleS ? 0.2 : tel.shortExhale ? 0.4 : 1;
+  const sCurve = tau < 0.3 ? 0.05 : clamp01(0.35 + 0.6 * ramp(tel.r2 ?? 0.8, 0.55, 0.92));
   return [
     feature('Condens la semnal (claritate)', `−${tel.dropPct}% claritate`, sDrop,
       tel.anomaly ? 'Scădere atipică detectată pe telefon.' : 'Claritatea a scăzut după semnal, tipic condensului.'),
     feature('Stabilitatea luminozității', `${tel.brightPct}% din B₀`, sBright,
       tel.brightPct < 42 ? 'Luminozitatea s-a prăbușit — posibil lentila acoperită.' : 'Imagine luminoasă/lăptoasă în timpul aburirii.'),
-    feature('Curba de evaporare', `${fmt(tel.evapS, 1)} s`, sEvap,
-      tel.evapS < 0.35 ? 'Revenire bruscă (< 0,35 s), nu evaporare.' : 'Evaporare continuă și treptată.'),
+    feature('Durata expirației', tel.exhaleS ? `${fmt(tel.exhaleS, 1)} s` : 'nedetectată', sEx,
+      !tel.exhaleS ? 'Nu s-a detectat o expirație continuă.' : tel.shortExhale ? 'Expirație sub minimul cerut.' : 'Expirație continuă, peste minimul cerut (măsurată automat pe telefon).'),
+    feature('Curba de revenire', `τ = ${fmt(tau, 1)} s · R² ${fmt(tel.r2 ?? 0, 2)}`, sCurve,
+      tau < 0.3 ? 'Revenire bruscă — obiect îndepărtat, nu evaporare.' : (tel.r2 ?? 0) < 0.55 ? 'Revenirea nu urmează o evaporare exponențială.' : 'Evaporare exponențială continuă.'),
     feature('Sincronizare audio → optic', tel.audioSync ? 'confirmată' : 'neconfirmată / fără mic', tel.audioSync ? 1 : 0.5,
       tel.audioSync ? 'Turbulența aerului a precedat aburirea pe cameră.' : 'Validat optic pe telefon.'),
   ];
@@ -1029,7 +1113,7 @@ function startBreathStep() {
     ? 'Testul aburirii camerei'
     : 'Test suplimentar de confirmare';
   $('#b-sub').textContent = round === 1
-    ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
+    ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`
     : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
   $('#b-ready').hidden = false;
   $('#b-live').hidden = true;
@@ -1039,9 +1123,11 @@ function startBreathStep() {
   // Pregătim QR nou (nonce proaspăt la fiecare rundă)
   const secret = profile.phone ? profile.phone.secret : CC.randomToken(16);
   breathQrCtx = { secret, nonce: CC.randomToken(8), pairing: !profile.phone };
-  const url = breathQrCtx.pairing
+  const baseUrl = breathQrCtx.pairing
     ? phoneUrl('pair', profile.id, breathQrCtx.secret, breathQrCtx.nonce)
     : phoneUrl('c', profile.id, breathQrCtx.nonce);
+  // Testul e adaptat contului: minimul de expirație vine din istoricul lui pe telefon.
+  const url = baseUrl ? `${baseUrl}&m=${personalMinExhale('phone')}` : '';
   renderQR($('#b-qr'), url);
   $('#b-code').value = '';
   setMsg($('#b-qr-msg'), '');
@@ -1097,6 +1183,8 @@ async function launchDesktopBreath() {
     videoEl: $('#b-vid'),
     chartCanvas: $('#b-chart'),
     nonce: CC.randomToken(6),
+    minExhaleMs: personalMinExhale('laptop'),
+    laptop: true,
     onStatus: (st) => {
       if (st.stage === 'cal') {
         banner.className = 'breath-banner';
@@ -1107,9 +1195,12 @@ async function launchDesktopBreath() {
         banner.textContent = 'Pregătește-te… așteaptă semnalul';
         hint.textContent = 'Nu sufla încă.';
       } else if (st.stage === 'blow') {
+        const ex = (st.exhaleMs || 0) / 1000, mn = (st.minMs || 2000) / 1000;
         banner.className = 'breath-banner warn';
-        banner.textContent = 'HAAA pe cameră — ACUM!';
-        hint.textContent = 'Suflă aer CALD cu gura deschisă (ca pe ochelari) la ~5 cm de webcam!';
+        banner.textContent = ex >= mn
+          ? `Bine! ${fmt(ex, 1)} s · poți continua sau te poți opri`
+          : `HAAA pe cameră · expiră continuu: ${fmt(ex, 1)} / ${fmt(mn, 1)} s`;
+        hint.textContent = 'Aer CALD cu gura deschisă (ca pe ochelari), la ~5 cm de webcam, fără pauze.';
       } else if (st.stage === 'evap') {
         banner.className = 'breath-banner';
         banner.textContent = 'Retrage-te · Analizăm evaporarea…';
@@ -1173,16 +1264,27 @@ function runSimBreath(kind) {
 }
 
 function onAttemptDone(attempt) {
+  // Comparăm rezultatul cu testele anterioare ale contului (același test, aceeași sursă).
+  const cmp = comparePersonal(attempt);
+  attempt.personal = cmp;
+  if (cmp) {
+    const pf = personalFeature(cmp);
+    attempt.features = [...attempt.features, pf];
+    if (cmp.ready) attempt.score = clamp01((1 - PERSONAL.weight) * attempt.score + PERSONAL.weight * pf.score);
+  }
   state.attempts.push(attempt);
   profile.testCursor = (profile.testCursor || 0) + 1;
   saveProfile();
   const thr = convictionThreshold(profile);
+  const suspicious = !!(cmp && cmp.suspicious);
 
-  // Dacă sistemul nu e convins după primul test, cere încă un test din ciclu!
-  if (attempt.score < thr && state.attempts.length < 2) {
+  // Nu suntem convinși (scor mic SAU rezultat foarte diferit de istoricul contului) → încă un test.
+  if ((attempt.score < thr || suspicious) && state.attempts.length < 2) {
     state.escalated = true;
-    state.activeTest = CC.pickNextTest(profile.testCursor);
-    setNotice(`Scor la primul test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, 'warn');
+    state.activeTest = pickTestForAccount(attempt.testId);
+    setNotice(suspicious
+      ? `Rezultatul diferă mult de testele tale anterioare. Mai fă un test de confirmare.`
+      : `Scor la primul test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, 'warn');
     startBreathStep();
     return;
   }
@@ -1243,6 +1345,7 @@ function finalizeVerification() {
     layers: result.layers,
   };
   state.lastReport = report;
+  if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
   profile.lastReport = { ...report, chartBreath: null }; // păstrăm telemetria compactă în localStorage
   profile.history.push({
     t: clock(), score: Math.round(finalScore * 100), tone, gain: profile.rep - before,
@@ -1996,12 +2099,12 @@ $('#phone-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') ver
 $('#phone-sim').addEventListener('click', () => simulatePhone('human', $('#phone-code'), $('#phone-msg')));
 $('#phone-sim-emu').addEventListener('click', () => simulatePhone('emulator', $('#phone-code'), $('#phone-msg')));
 $('#phone-skip').addEventListener('click', skipPhone);
-// Câmpurile de cod: majuscule și cratimă automată după fiecare 4 caractere (XXXX-XXXX-XXXX).
+// Câmpurile de cod: majuscule și cratimă automată după fiecare 4 caractere (XXXX-XXXX-XXXX-XXXX).
 function formatCodeInput(input) {
   input.addEventListener('input', () => {
     const pos = input.selectionStart ?? input.value.length;
     const before = input.value.slice(0, pos).replace(/[^0-9a-z]/gi, '').length; // caractere utile înaintea cursorului
-    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
+    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16);
     const formatted = raw.replace(/(.{4})(?=.)/g, '$1-');
     if (formatted === input.value) return;
     input.value = formatted;

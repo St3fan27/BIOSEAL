@@ -40,6 +40,8 @@
   // ---------- Citim legătura din URL ----------
   const params = new URLSearchParams(location.hash.slice(1));
   const accUser = params.get('acc') ? Auth.importCreds(params.get('acc')) : null;
+  // Minimul de expirație personalizat pe cont (trimis de laptop în QR); altfel cel implicit.
+  const minExhaleParam = Math.max(0, Number(params.get('m')) || 0);
   let ctx = null;
   if (params.get('pair')) {
     const [acct, secret, nonce] = params.get('pair').split('.');
@@ -117,6 +119,7 @@
       videoEl: $('#p-breath-vid'),
       chartCanvas: $('#p-breath-chart'),
       nonce: ctx.nonce || CC.randomToken(6),
+      minExhaleMs: minExhaleParam || undefined,
       onStatus: (st) => {
         if (st.stage === 'cal') {
           setPhaseBar(0);
@@ -130,9 +133,13 @@
           hint.textContent = 'Nu sufla încă. Așteaptă comanda aleatorie.';
         } else if (st.stage === 'blow') {
           setPhaseBar(1);
+          const ex = (st.exhaleMs || 0) / 1000, mn = (st.minMs || 2000) / 1000;
+          const f1 = (v) => v.toFixed(1).replace('.', ',');
           banner.className = 'breath-banner warn';
-          banner.textContent = 'HAAA pe cameră — ACUM!';
-          hint.textContent = 'Suflă aer CALD cu gura deschisă (ca pe ochelari) la ~5 cm de camera frontală!';
+          banner.textContent = ex >= mn
+            ? `Bine! ${f1(ex)} s · poți continua sau te poți opri`
+            : `HAAA pe cameră · expiră continuu: ${f1(ex)} / ${f1(mn)} s`;
+          hint.textContent = 'Aer CALD cu gura deschisă (ca pe ochelari), la ~5 cm de camera frontală, fără pauze.';
         } else if (st.stage === 'evap') {
           setPhaseBar(2);
           banner.className = 'breath-banner';

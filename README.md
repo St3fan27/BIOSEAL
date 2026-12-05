@@ -104,6 +104,16 @@ Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclina
   - **Încetinirea în colțuri:** conform legii puterii 2/3 a mișcării umane, mâna încetinește în colțurile cu curbură mare; un bot cu viteză constantă și zgomot random pică acest raport.
 
 ### Testul aburirii („Breath Condensation CAPTCHA”)
+
+**Calibrare (actualizare):**
+- **Durata expirației se măsoară automat:** din microfon (turbulența aerului) sau, fără microfon, din cameră (condensul se menține cât timp sufli). Faza de suflare durează cât expiri; minimul implicit e **2 s** (`BREATH.minExhaleMs` în `shared.js`), maximul 9 s. Sub minim, scorul e plafonat la „incert” și se cere un test de confirmare.
+- **Curba de revenire:** după sfârșitul expirației se ajustează o curbă exponențială de evaporare `s(t) = S₀ − (S₀ − s_min)·e^(−t/τ)`. Se notează constanta de timp **τ** și calitatea potrivirii **R²**; revenirea bruscă (τ < 0,28 s) indică un obiect îndepărtat, iar o formă neexponențială (R² mic) e suspectă. τ trebuie să fie și consecventă cu durata expirației (mai mult abur ⇒ evaporare mai lentă). Evaporarea e urmărită până la revenirea de 90% (max. 9 s).
+
+**Teste specifice fiecărui cont:**
+- După 3 teste reușite, fiecare rezultat e **comparat cu istoricul contului** (separat pe telefon și pe laptop): durata expirației, τ, scăderea clarității, luminozitatea. Un rezultat foarte diferit de obiceiul contului cere automat un test de confirmare și nu intră în profil.
+- **Parametrii se adaptează contului:** minimul de expirație cerut devine ~70% din durata obișnuită a contului (între 2 și 4 s), trimis și telefonului prin QR. Când vor fi mai multe teste active, contul primește întâi testele pe care nu are încă profil, apoi teste variate.
+- Codul de pe telefon are acum **16 caractere** (`XXXX-XXXX-XXXX-XXXX`): include durata expirației, τ și R², iar semnătura are 30 de biți.
+
 - **Principiul fizic:** aerul cald și umed din plămâni (~36–37 °C, ~100% umiditate) condensează instant în micro-picături pe sticla mai rece a lentilei frontale, apoi se evaporă treptat în 1–6 secunde.
 - **Ce măsurăm în Vanilla JS (160×120 px, ~30 FPS, praguri relative la baseline):**
   - **Claritatea ($S / S_0$):** media diferențelor absolute dintre pixeli vecini grayscale. La aburire scade cu 45–80% după un trigger aleatoriu derivat din `nonce` (după calibrarea de 1,5 s).

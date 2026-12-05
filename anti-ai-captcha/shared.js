@@ -67,7 +67,7 @@
   // ---------- Registru modular de teste (1 pe verificare, ciclare automată) ----------
   // Momentan doar testul cu aburul (`breath`) este activ; celelalte module rămân separate pentru extindere.
   const TESTS = [
-    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~8 s', active: true },
+    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true },
     { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false },
     { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false },
     { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false },
@@ -78,9 +78,10 @@
     return list[Math.abs(Math.floor(cursor || 0)) % list.length] || TESTS[0];
   };
 
-  // ---------- Cod de 12 caractere: scor + senzori + dispozitiv + telemetrie, semnat ----------
-  // 60 de biți = scor (7) | senzori funcționali (6) | amprentă dispozitiv (12: hw6+id6) | telemetrie abur (15) | HMAC (20)
-  const CODE = { score: 7n, caps: 6n, dev: 12n, tel: 15n, mac: 20n, chars: 12 };
+  // ---------- Cod de 16 caractere: scor + senzori + dispozitiv + telemetrie, semnat ----------
+  // 80 de biți = scor (7) | senzori (6) | amprentă dispozitiv (12: hw6+id6) | telemetrie abur (15)
+  //            | telemetrie extinsă (10: durata expirației, calitatea curbei) | HMAC (30)
+  const CODE = { score: 7n, caps: 6n, dev: 12n, tel: 15n, ext: 10n, mac: 30n, chars: 16 };
   const CAPS = [
     { bit: 1, key: 'accel', name: 'accelerometru', required: false },
     { bit: 2, key: 'gyro', name: 'giroscop', required: false },
@@ -93,7 +94,8 @@
     if (!tel) return 0;
     const drop4 = Math.max(0, Math.min(15, Math.round((tel.dropPct || 0) / 100 * 15)));
     const bright4 = Math.max(0, Math.min(15, Math.round(Math.min(1.2, (tel.brightPct || 0) / 100) / 1.2 * 15)));
-    const evap4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.evapS || 0) / 6 * 15)));
+    // evap4 = constanta de timp τ a evaporării (0–6 s), din curba exponențială ajustată
+    const evap4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.tauS ?? tel.evapS ?? 0) / 6 * 15)));
     const flags3 = 1 | (tel.audioSync ? 2 : 0) | (tel.anomaly ? 4 : 0);
     return (drop4 << 11) | (bright4 << 7) | (evap4 << 3) | flags3;
   }
@@ -102,13 +104,29 @@
     return {
       dropPct: Math.round(((bits >> 11) & 15) / 15 * 100),
       brightPct: Math.round(((bits >> 7) & 15) / 15 * 120),
-      evapS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)),
+      tauS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)),
+      evapS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)), // compatibilitate: același câmp
       audioSync: !!(bits & 2),
       anomaly: !!(bits & 4),
     };
   }
-  async function macBits(secret, nonce, s, caps, dev, tel) {
-    const m = await hmac(secret, `cc3|${nonce}|${s}|${caps}|${dev}|${tel}`);
+  // Telemetrie extinsă (10 biți): durata expirației (5 biți, pași de 0,3 s, max 9,3 s),
+  // calitatea potrivirii curbei R² (3 biți), expirație sub minim (1 bit), 1 bit rezervă.
+  function packExt(tel) {
+    if (!tel) return 0;
+    const ex5 = Math.max(0, Math.min(31, Math.round(Math.min(9.3, tel.exhaleS || 0) / 0.3)));
+    const r3 = Math.max(0, Math.min(7, Math.round(clamp01(tel.r2 ?? 0) * 7)));
+    return (ex5 << 5) | (r3 << 2) | (tel.shortExhale ? 2 : 0);
+  }
+  function unpackExt(bits, tel) {
+    if (!tel) return tel;
+    tel.exhaleS = +(((bits >> 5) & 31) * 0.3).toFixed(1);
+    tel.r2 = +(((bits >> 2) & 7) / 7).toFixed(2);
+    tel.shortExhale = !!(bits & 2);
+    return tel;
+  }
+  async function macBits(secret, nonce, s, caps, dev, tel, ext) {
+    const m = await hmac(secret, `cc4|${nonce}|${s}|${caps}|${dev}|${tel}|${ext}`);
     const raw = (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
     return (raw >> (32n - CODE.mac)) & ((1n << CODE.mac) - 1n);
   }
@@ -118,11 +136,13 @@
     const caps = (info.caps ?? 0) & 63;
     const dev = (((info.dev && info.dev.hw) ?? 0) & 63) << 6 | (((info.dev && info.dev.id) ?? 0) & 63);
     const tel = packBreathTel(info.tel) & 0x7fff;
+    const ext = packExt(info.tel) & 0x3ff;
     let v = BigInt(s);
     v = (v << CODE.caps) | BigInt(caps);
     v = (v << CODE.dev) | BigInt(dev);
     v = (v << CODE.tel) | BigInt(tel);
-    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel));
+    v = (v << CODE.ext) | BigInt(ext);
+    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel, ext));
     let out = '';
     for (let i = CODE.chars - 1; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
     return out.match(/.{4}/g).join('-');
@@ -142,18 +162,20 @@
     const v = parseCode(code);
     if (v == null) return { ok: false, reason: 'format' };
     const mac = v & ((1n << CODE.mac) - 1n);
-    const telBits = Number((v >> CODE.mac) & 0x7fffn);
-    const dev = Number((v >> (CODE.mac + CODE.tel)) & 0xfffn);
-    const caps = Number((v >> (CODE.mac + CODE.tel + CODE.dev)) & 63n);
-    const s = Number(v >> (CODE.mac + CODE.tel + CODE.dev + CODE.caps));
+    let off = CODE.mac;
+    const ext = Number((v >> off) & 0x3ffn); off += CODE.ext;
+    const telBits = Number((v >> off) & 0x7fffn); off += CODE.tel;
+    const dev = Number((v >> off) & 0xfffn); off += CODE.dev;
+    const caps = Number((v >> off) & 63n); off += CODE.caps;
+    const s = Number(v >> off);
     if (s > 100) return { ok: false, reason: 'mac' };
-    if ((await macBits(secret, nonce, s, caps, dev, telBits)) !== mac) return { ok: false, reason: 'mac' };
+    if ((await macBits(secret, nonce, s, caps, dev, telBits, ext)) !== mac) return { ok: false, reason: 'mac' };
     return {
       ok: true,
       score: s / 100,
       caps,
       dev: { hw: dev >> 6, id: dev & 63 },
-      tel: unpackBreathTel(telBits),
+      tel: unpackExt(ext, unpackBreathTel(telBits)),
     };
   }
   const capsList = (caps) => CAPS.map((c) => ({ ...c, ok: !!(caps & c.bit) }));
@@ -628,6 +650,78 @@
   }
 
   // ---------- Testul aburirii (Condens termodinamic + Acustică) ----------
+  // Expirația se măsoară automat (cât timp suflă omul), dar trebuie să dureze cel puțin minExhaleMs.
+  const BREATH = {
+    minExhaleMs: 2000,     // minimul cerut (poate fi personalizat pe cont, vezi app.js)
+    maxExhaleMs: 9000,     // oprim faza de suflare după atât, oricum
+    endQuietMs: 350,       // liniște în microfon (sau revenire optică) după care expirația s-a terminat
+    opticRise: 0.06,       // fără microfon: +6% claritate susținută = s-a oprit suflul
+    noExhaleMs: 6000,      // dacă nu începe nimic în 6 s după semnal, mergem mai departe
+    maxEvapMs: 9000,       // cât urmărim evaporarea, cel mult
+  };
+  const audioThreshold = (floor) => Math.max(2.5 * floor, floor + 0.003);
+
+  // Detectează expirația din date (offline): microfon dacă există, altfel optic.
+  function detectExhale(breath, sSm, S0) {
+    const frames = breath.frames || [];
+    const promptAt = breath.promptAt ?? 2500;
+    const au = breath.audio || [];
+    if (au.length >= 10) {
+      const pre = au.filter((b) => b.t < promptAt).map((b) => b.rms);
+      const floor = Math.max(1e-5, pre.length ? median(pre) : 1e-5);
+      const thr = audioThreshold(floor);
+      const active = au.filter((b) => b.t >= promptAt - 300 && b.rms > thr && (b.hf ?? 0.3) < 0.65);
+      if (active.length >= 3) {
+        // prima rulare continuă de suflu (golurile sub endQuietMs se unesc)
+        let start = active[0].t, end = active[0].t;
+        for (let i = 1; i < active.length; i++) {
+          if (active[i].t - end > BREATH.endQuietMs) break;
+          end = active[i].t;
+        }
+        return { startT: start, endT: end, durMs: end - start, source: 'microfon' };
+      }
+    }
+    // Optic: începe când claritatea scade sub 92%, se termină când revenirea devine susținută.
+    let start = null, sMinSoFar = Infinity, riseFrom = null;
+    for (let i = 0; i < frames.length; i++) {
+      const t = frames[i].t;
+      if (t < promptAt) continue;
+      if (start == null) { if (sSm[i] < 0.92 * S0) start = t; else continue; }
+      if (sSm[i] < sMinSoFar) { sMinSoFar = sSm[i]; riseFrom = null; continue; }
+      if (sSm[i] > sMinSoFar * (1 + BREATH.opticRise)) {
+        if (riseFrom == null) riseFrom = t;
+        if (t - riseFrom >= 300) return { startT: start, endT: riseFrom, durMs: riseFrom - start, source: 'cameră' };
+      } else riseFrom = null;
+    }
+    return start != null ? { startT: start, endT: frames[frames.length - 1].t, durMs: frames[frames.length - 1].t - start, source: 'cameră' } : null;
+  }
+
+  // Ajustează curba de evaporare s(t) = S0 − (S0 − sMin)·e^(−(t−t₀)/τ) prin regresie pe ln(deficit).
+  function fitRecovery(frames, sSm, tStart, S0) {
+    let i0 = frames.findIndex((fr) => fr.t >= tStart);
+    if (i0 < 0) return null;
+    const sStart = Math.min(...sSm.slice(i0, i0 + 4));
+    const deficit0 = S0 - sStart;
+    if (deficit0 <= 0.05 * S0) return null;
+    const xs = [], ys = [];
+    for (let i = i0; i < frames.length; i++) {
+      const y = (S0 - sSm[i]) / deficit0;
+      if (y <= 0.06) break;      // aproape revenit: zgomotul domină
+      if (y > 1.05) continue;
+      xs.push((frames[i].t - frames[i0].t) / 1000);
+      ys.push(Math.log(Math.min(1, y)));
+    }
+    if (xs.length < 6) return { tau: xs.length ? Math.max(0.05, xs[xs.length - 1] / 3) : 0.05, r2: 0, n: xs.length };
+    const n = xs.length, mx = avg(xs), my = avg(ys);
+    let sxy = 0, sxx = 0, syy = 0;
+    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
+    const slope = sxx > 0 ? sxy / sxx : 0;
+    const r2 = sxx > 0 && syy > 0 ? (sxy * sxy) / (sxx * syy) : 0;
+    const tau = slope < 0 ? -1 / slope : 99;
+    return { tau, r2, n };
+  }
+  // Fizic: mai mult abur depus (expirație mai lungă) ⇒ evaporare puțin mai lentă.
+  const expectedTau = (exhaleS, laptopLike) => (laptopLike ? 0.55 : 0.9) + 0.22 * Math.min(8, exhaleS || 0);
   function nonceDelayMs(nonce) {
     const s = String(nonce || '');
     if (!s) return Math.round(rnd(600, 1900));
@@ -736,49 +830,72 @@
       f.push(feature('Stabilitatea luminozității', `${Math.round(bFogRatio * 100)}% din B₀`, bScore, bNote, 0.05));
     }
 
-    // 3. Curba de evaporare (panta de revenire + margini vs. centru)
+    // 3. Durata expirației (măsurată automat, cu minim)
+    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const ex = detectExhale(breath, sSm, S0);
+    if (!ex || rS > 0.75) {
+      f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
+    } else {
+      const exS = ex.durMs / 1000;
+      let exScore, exNote;
+      if (ex.durMs >= minEx) {
+        exScore = exS > 8.5 ? 0.8 : 1;
+        exNote = `Expirație continuă de ${fmt(exS, 1)} s (minim ${fmt(minEx / 1000, 1)} s), măsurată din ${ex.source}.`;
+      } else {
+        exScore = 0.25 + 0.6 * ramp(ex.durMs, 0.4 * minEx, minEx);
+        exNote = `Expirație prea scurtă: ${fmt(exS, 1)} s din minimul de ${fmt(minEx / 1000, 1)} s.`;
+      }
+      f.push(feature('Durata expirației', `${fmt(exS, 1)} s`, exScore, exNote, 0.05));
+    }
+
+    // 4. Curba de revenire (evaporare exponențială ajustată, după ce se termină expirația)
     const drop = S0 - sMin;
     if (drop < 0.20 * S0 || minIdx < 0) {
-      f.push(feature('Curba de evaporare', 'fără condens', 0.15, 'Nu există o scădere suficientă pentru a analiza evaporarea.', 0.06));
+      f.push(feature('Curba de revenire', 'fără condens', 0.15, 'Nu există o scădere suficientă pentru a analiza evaporarea.', 0.07));
     } else {
-      let maxPostS = sMin, t15 = null, t75 = null, maxJump = 0;
+      const tStart = Math.max(tMin, ex ? ex.endT : tMin);
+      const fit = fitRecovery(frames, sSm, tStart, S0);
+      let maxJump = 0;
       const radialDiffs = [];
-      for (let i = minIdx; i < frames.length; i++) {
+      const i0 = frames.findIndex((fr) => fr.t >= tStart);
+      for (let i = Math.max(0, i0); i < frames.length; i++) {
         const si = sSm[i];
-        if (si > maxPostS) maxPostS = si;
-        if (t15 == null && si >= sMin + 0.15 * drop) t15 = frames[i].t;
-        if (t15 != null && t75 == null && si >= sMin + 0.75 * drop) t75 = frames[i].t;
-        if (si >= sMin + 0.25 * drop && si <= sMin + 0.75 * drop) {
-          radialDiffs.push((seSm[i] / Se0) - (scSm[i] / Sc0));
-        }
+        if (si >= sMin + 0.25 * drop && si <= sMin + 0.75 * drop) radialDiffs.push((seSm[i] / Se0) - (scSm[i] / Sc0));
         for (let j = i + 1; j < frames.length; j++) {
-          const dt = frames[j].t - frames[i].t;
-          if (dt > 130) break;
-          const jmp = (sSm[j] - si) / drop;
-          if (jmp > maxJump) maxJump = jmp;
+          if (frames[j].t - frames[i].t > 130) break;
+          maxJump = Math.max(maxJump, (sSm[j] - si) / drop);
         }
       }
-      const maxRec = (maxPostS - sMin) / drop;
-      const evapMs = t75 != null ? (t75 - tMin) : (frames[frames.length - 1].t - tMin);
+      const lastRec = (sSm[sSm.length - 1] - sMin) / drop;
+      const laptopLike = !!breath.laptop;
       let evScore, evVal, evNote;
-      if (maxRec < 0.40) {
-        evScore = 0.25;
-        evVal = `revenire ${Math.round(maxRec * 100)}%`;
-        evNote = 'Imaginea nu s-a limpezit în timp util.';
-      } else if (evapMs < 350 || (t75 != null && t15 != null && t75 - t15 < 240) || maxJump > 0.72) {
+      if (!fit || fit.n < 6) {
+        evScore = lastRec < 0.4 ? 0.25 : 0.35;
+        evVal = lastRec < 0.4 ? `revenire ${Math.round(lastRec * 100)}%` : 'prea puține puncte';
+        evNote = lastRec < 0.4 ? 'Imaginea nu s-a limpezit în timp util.' : 'Revenirea a fost prea scurtă pentru a ajusta curba.';
+      } else if (fit.tau < 0.28 || maxJump > 0.72) {
         evScore = 0.05;
-        evVal = `${fmt(evapMs / 1000, 2)} s (brusc)`;
-        evNote = 'Revenire bruscă (< 0,35 s) — obiect îndepărtat din fața lentilei, nu evaporare termodinamică.';
+        evVal = `τ = ${fmt(fit.tau, 2)} s (brusc)`;
+        evNote = 'Revenire bruscă: un obiect a fost îndepărtat din fața lentilei, nu s-a evaporat condens.';
       } else {
-        const base = evapMs < 900 ? 0.3 + 0.7 * ramp(evapMs, 350, 900) : evapMs <= 6500 ? 0.92 : 0.65;
+        // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
+        const shape = ramp(fit.r2, 0.55, 0.92);
+        const tauOk = fit.tau <= 7 ? 1 : 0.6;
+        const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike);
+        const ratio = fit.tau / expT;
+        const consist = ratio >= 0.3 && ratio <= 3.3 ? 1 : 0.7;
         const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
-        evScore = clamp01(base + (radial ? 0.08 : 0));
-        evVal = `${fmt(evapMs / 1000, 1)} s`;
-        evNote = radial
-          ? 'Condensul s-a evaporat continuu și exponențial (marginile s-au curățat înaintea centrului).'
-          : 'Condensul s-a evaporat lent și continuu pe sticla lentilei.';
+        evScore = clamp01((0.35 + 0.6 * shape) * tauOk * consist + (radial ? 0.05 : 0));
+        evVal = `τ = ${fmt(fit.tau, 1)} s · R² ${fmt(fit.r2, 2)}`;
+        evNote = fit.r2 < 0.55
+          ? 'Revenirea nu urmează o evaporare exponențială (formă neregulată).'
+          : consist < 1
+            ? `Evaporare exponențială, dar τ nu se potrivește cu durata expirației (așteptat ~${fmt(expT, 1)} s).`
+            : radial
+              ? 'Evaporare exponențială continuă; marginile s-au limpezit înaintea centrului.'
+              : 'Evaporare exponențială continuă, consecventă cu durata expirației.';
       }
-      f.push(feature('Curba de evaporare', evVal, evScore, evNote, 0.06));
+      f.push(feature('Curba de revenire', evVal, evScore, evNote, 0.07));
     }
 
     // 4. Sincronizare audio → optic (turbulența aerului în microfon)
@@ -847,15 +964,24 @@
     }
     const audioFt = features.find((x) => x.name.includes('audio'));
     const brightFt = features.find((x) => x.name.includes('luminozității'));
-    const evapFt = features.find((x) => x.name.includes('evaporare'));
+    const evapFt = features.find((x) => x.name.includes('revenire'));
+    const ex = detectExhale(breath, sSm, S0);
+    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const fit = minIdx >= 0 && drop >= 0.2 * S0 ? fitRecovery(frames, sSm, Math.max(frames[minIdx].t, ex ? ex.endT : 0), S0) : null;
     const tel = {
       dropPct,
       brightPct,
       evapS,
+      tauS: fit && fit.n >= 6 ? +Math.min(6, fit.tau).toFixed(1) : 0,
+      r2: fit ? +fit.r2.toFixed(2) : 0,
+      exhaleS: ex ? +(ex.durMs / 1000).toFixed(1) : 0,
+      shortExhale: !ex || ex.durMs < minEx,
       audioSync: !!(audioFt && audioFt.score >= 0.9),
       anomaly: !!((brightFt && brightFt.score <= 0.15) || (evapFt && evapFt.score <= 0.15)),
     };
-    return { features, score, tel, S0, B0 };
+    // Minimul de expirație e obligatoriu: sub el rezultatul rămâne cel mult „incert” (cere confirmare).
+    const capped = ex && tel.shortExhale ? Math.min(score, 0.6) : score;
+    return { features, score: capped, tel, S0, B0 };
   }
 
   function framesFromTel(tel) {
@@ -971,6 +1097,7 @@
 
   function runBreathCapture(opts = {}) {
     const { videoEl, chartCanvas, onStatus, nonce } = opts;
+    const minExhaleMs = Math.max(1000, opts.minExhaleMs || BREATH.minExhaleMs);
     let cancelled = false, stream = null, audioCtx = null, procNode = null, rafId = 0;
 
     const cleanup = () => {
@@ -1052,6 +1179,16 @@
       const frames = [];
       let stage = 'cal';
       let S0 = 0, B0 = 0, sMin = Infinity, evapStart = 0, recoveredAt = 0;
+      // Expirația live: start, ultima activitate (suflu în microfon sau condens încă în creștere)
+      let exStart = 0, exLastActive = 0, audioFloor = null, audioIdx = 0;
+      const audioActiveSince = (since) => {
+        if (audioFloor == null) return false;
+        const thr = audioThreshold(audioFloor);
+        for (let k = audioBuf.length - 1; k >= 0 && audioBuf[k].t >= since; k--) {
+          if (audioBuf[k].rms > thr && (audioBuf[k].hf ?? 0.3) < 0.65) return true;
+        }
+        return false;
+      };
       let lastSample = 0;
 
       // Așteptăm primul cadru video valid
@@ -1122,6 +1259,8 @@
           } else if (stage === 'wait') {
             if (last && onStatus) onStatus({ stage: 'wait', sRatio: last.s / S0, bRatio: last.b / B0 });
             if (t >= promptAt) {
+              const pre = audioBuf.filter((x) => x.t < promptAt).map((x) => x.rms);
+              audioFloor = pre.length >= 5 ? Math.max(1e-5, median(pre)) : null;
               stage = 'blow';
               if (navigator.vibrate) navigator.vibrate(50);
               if (onStatus) onStatus({ stage: 'blow', sRatio: last ? last.s / S0 : 1, bRatio: last ? last.b / B0 : 1 });
@@ -1130,32 +1269,50 @@
             const sr = last ? last.s / S0 : 1;
             const br = last ? last.b / B0 : 1;
             if (last && last.s < sMin) sMin = last.s;
-            if (onStatus) onStatus({ stage: 'blow', sRatio: sr, bRatio: br });
-            const fogged = sMin < 0.62 * S0;
-            const rising = fogged && last && last.s > sMin * 1.12;
-            if (rising || (fogged && t >= promptAt + 1400) || t >= promptAt + 4200) {
+            const mic = audioFloor != null;
+            const micNow = mic && audioActiveSince(t - 250);
+            const condensing = last && last.s <= sMin * (1 + BREATH.opticRise);
+            if (!exStart && (micNow || (last && last.s < 0.92 * S0))) { exStart = t; exLastActive = t; }
+            let goEvap = false;
+            if (exStart) {
+              // Cu microfon: suflul se aude. Fără: condensul încă se depune (claritatea nu crește).
+              if (mic ? micNow : condensing) exLastActive = t;
+              const measured = exLastActive - exStart;
+              const quiet = t - exLastActive;
+              if (measured >= minExhaleMs && quiet >= BREATH.endQuietMs) goEvap = true;           // s-a oprit după minim
+              else if (t - exStart >= minExhaleMs && quiet >= 1500) goEvap = true;                  // s-a oprit prea devreme
+              else if (t - exStart >= BREATH.maxExhaleMs) goEvap = true;                            // limită de siguranță
+            } else if (t - promptAt >= BREATH.noExhaleMs) goEvap = true;
+            if (onStatus) onStatus({
+              stage: 'blow', sRatio: sr, bRatio: br,
+              exhaleMs: exStart ? exLastActive - exStart : 0, minMs: minExhaleMs, active: !!exStart && t - exLastActive < 300,
+            });
+            if (goEvap) {
               stage = 'evap';
               evapStart = t;
-              if (onStatus) onStatus({ stage: 'evap', sRatio: sr, bRatio: br });
+              if (onStatus) onStatus({ stage: 'evap', sRatio: sr, bRatio: br, exhaleMs: exStart ? exLastActive - exStart : 0, minMs: minExhaleMs });
             }
           } else if (stage === 'evap') {
             const sr = last ? last.s / S0 : 1;
             const br = last ? last.b / B0 : 1;
             if (onStatus) onStatus({ stage: 'evap', sRatio: sr, bRatio: br });
             const elEvap = t - evapStart;
-            if (sr >= 0.86) {
+            if (sr >= 0.90) {
               if (!recoveredAt) recoveredAt = t;
             } else {
               recoveredAt = 0;
             }
-            const doneFast = elEvap >= 2200 && recoveredAt && (t - recoveredAt >= 450);
-            const doneNoFog = sMin >= 0.72 * S0 && elEvap >= 1200;
-            if (doneFast || doneNoFog || elEvap >= 5800) {
+            // Urmărim evaporarea până la revenire susținută (≥ 90%), ca să avem toată curba.
+            const doneRecovered = elEvap >= 1200 && recoveredAt && (t - recoveredAt >= 500);
+            const doneNoFog = sMin >= 0.72 * S0 && elEvap >= 1500;
+            if (doneRecovered || doneNoFog || elEvap >= BREATH.maxEvapMs) {
               const breath = {
                 frames,
                 audio: audioBuf.length ? audioBuf : null,
                 calEnd: calDur,
                 promptAt,
+                minExhaleMs,
+                laptop: !!opts.laptop,
               };
               cleanup();
               return resolve({ breath });
@@ -1344,31 +1501,33 @@
     const promptAt = calEnd + Math.round(rnd(700, 1600));
     const lat = rnd(450, 950);
     const tOnset = promptAt + lat;
-    const tMin = tOnset + rnd(350, 600);
-    const tau = laptop ? rnd(900, 1300) : rnd(1500, 2600);
+    const exhaleMs = opts.exhaleMs ?? rnd(2300, 4800);        // cât suflă omul (diferă de la om la om)
+    const tFog = tOnset + rnd(350, 600);                       // condensul atinge maximul
+    const tEndEx = tOnset + exhaleMs;                          // sfârșitul expirației
+    const tau = (expectedTau(exhaleMs / 1000, laptop) * rnd(0.8, 1.25)) * 1000;
     const S0 = rnd(14, 24), B0 = rnd(110, 165), red0 = 0.52;
     const dropFrac = laptop ? rnd(0.48, 0.65) : rnd(0.58, 0.78);
     const sMin = S0 * (1 - dropFrac);
     const frames = [];
-    const tEnd = tMin + tau * 2.2 + 500;
+    const tEnd = tEndEx + tau * 3 + 600;
     for (let t = 0; t <= tEnd; t += 33) {
       let s = S0 + gauss() * 0.25;
       let sc = s, se = s;
       let b = B0 + gauss() * 1.2;
       let red = red0 + gauss() * 0.015;
-      if (t >= tOnset && t <= tMin) {
-        const u = (t - tOnset) / (tMin - tOnset);
-        s = S0 - (S0 - sMin) * u + gauss() * 0.2;
+      if (t >= tOnset && t <= tEndEx) {
+        const u = Math.min(1, (t - tOnset) / (tFog - tOnset));
+        s = S0 - (S0 - sMin) * u + gauss() * 0.2;           // în timpul expirației condensul se menține
         sc = s; se = s;
-        b = B0 * (1 - 0.14 * Math.sin(u * Math.PI)) + gauss() * 1.2;
-      } else if (t > tMin) {
-        const dt = t - tMin;
+        b = B0 * (1 - 0.12 * u) + gauss() * 1.2;
+      } else if (t > tEndEx) {
+        const dt = t - tEndEx;
         const recC = 1 - Math.exp(-dt / (tau * 1.15));
         const recE = 1 - Math.exp(-dt / (tau * 0.85));
         sc = sMin + (S0 - sMin) * recC + gauss() * 0.2;
         se = sMin + (S0 - sMin) * recE + gauss() * 0.2;
         s = 0.25 * sc + 0.75 * se;
-        b = B0 * (0.90 + 0.10 * recE) + gauss() * 1.2;
+        b = B0 * (0.88 + 0.12 * recE) + gauss() * 1.2;
       }
       frames.push({ t, s: Math.max(0.5, s), b: Math.max(5, b), sc: Math.max(0.5, sc), se: Math.max(0.5, se), red });
     }
@@ -1378,13 +1537,13 @@
     for (let t = 0; t <= tEnd; t += 20) {
       let r = Math.max(1e-4, floor * (1 + 0.2 * gauss()));
       let hf = 0.30;
-      if (t >= blowStart && t <= tMin) {
+      if (t >= blowStart && t <= tEndEx) {
         r = floor * rnd(4, 10);
         hf = rnd(0.20, 0.45);
       }
       audio.push({ t, rms: r, hf });
     }
-    return { frames, audio, calEnd, promptAt };
+    return { frames, audio, calEnd, promptAt, minExhaleMs: opts.minExhaleMs ?? BREATH.minExhaleMs, laptop };
   }
 
   function synthBreathOccluded() {
@@ -1444,7 +1603,7 @@
   }
 
   root.CC = {
-    cryptoReady, randomToken, makeCode, verifyCode, parseCode,
+    cryptoReady, randomToken, makeCode, verifyCode, parseCode, BREATH, CODE,
     TESTS, activeTests, pickNextTest,
     CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,
