@@ -224,16 +224,9 @@
           const btn = el('button', { class: 'primary', type: 'button' }, 'Conectează-te');
           const go = async () => {
             btn.disabled = true;
-            btn.textContent = 'Se verifică…';
             const r = await verify(a.user, pw.value);
             btn.disabled = false;
-            btn.textContent = 'Conectează-te';
-            if (!r.ok) {
-              setMsg(r.msg);
-              card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
-              pw.select();
-              return;
-            }
+            if (!r.ok) { setMsg(r.msg); pw.select(); return; }
             login(a.user);
             o.onLogin(a.user);
           };

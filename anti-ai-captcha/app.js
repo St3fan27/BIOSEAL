@@ -404,12 +404,8 @@ resetState();
 const STEP_KEYS = ['prep', 'test', 'confirm', 'result'];
 const STEP_OF = { type: 1, quick: 1, integrity: 2, dilemma: 1, ball: 1, phone: 1, breath: 1, result: 3 };
 const STEP_ALIASES = { prep: [], test: ['breath', 'ball', 'phone', 'type', 'dilemma'], confirm: ['confirm'], result: [] };
-const SCAN_SCREENS = new Set(['breath', 'result', 'phone', 'type', 'dilemma', 'ball', 'quick', 'farm']);
-// Schimbarea de ecran rămâne sincronă (codul de după show() măsoară canvas-uri și pornește camera);
-// tranziția e doar CSS, pe .screen.active.
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
-  document.body.classList.toggle('scan', SCAN_SCREENS.has(name));
   document.body.classList.toggle('home-full', name === 'intro' && !$('#home-ready').hidden);
   const screen = name === 'breath' && state.attempts && state.attempts.length > 0 ? 'confirm' : name;
   const inTest = screen in STEP_OF || screen === 'confirm';
@@ -1043,7 +1039,6 @@ let breathQrCtx = null;
 
 function stopDesktopBreath() {
   if (desktopBreathRunner) { desktopBreathRunner.cancel(); desktopBreathRunner = null; }
-  if (window.UI2080) UI2080.setMeasuring(false);
 }
 
 // ============================================================
@@ -1194,11 +1189,6 @@ function applyTestUi(round, thrPct) {
   const rhythm = isRhythmTest();
   const testId = (state.activeTest && state.activeTest.id) || 'breath';
   if (CC.renderTestGuide) CC.renderTestGuide($('#b-guide'), testId, { device: rhythm ? 'phone' : 'laptop' });
-  if (window.UI2080) {
-    const strip = $('#sensor-ready');
-    if (strip) strip.hidden = rhythm;
-    UI2080.refreshSensorPills(strip, { noMic: testId === 'iris' });
-  }
   $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : rhythm ? 'Testul cu ritm' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
   $('#b-tip').innerHTML = iris
     ? '<b>Instrucțiune (~12 s):</b> apropie <b>un ochi</b> de cameră (~15–20 cm), în centrul imaginii, și privește drept în lentilă. La un moment aleatoriu ecranul se face <b>alb</b>, apoi <b>negru</b>: nu clipi și nu te mișca. Pupila unui ochi viu se strânge la lumină și se lărgește la întuneric. Testul măsoară cât de luminoasă e încăperea și își adaptează pragurile; într-o cameră foarte luminoasă îți va cere să micșorezi lumina.'
@@ -1333,9 +1323,6 @@ async function launchDesktopPupil() {
   banner.textContent = 'Pornim camera…';
   hint.textContent = 'Apropie un ochi de cameră, în centrul imaginii.';
   chips.replaceChildren();
-  const scanUi = window.UI2080 ? UI2080.scanTracker($('#b-frame'), banner) : () => {};
-  scanUi({ stage: 'cal', leftMs: 0 });
-  if (window.UI2080) UI2080.setMeasuring(true);
   desktopBreathRunner = CC.runPupilCapture({
     videoEl: $('#b-vid'),
     chartCanvas: $('#b-chart'),
@@ -1355,12 +1342,10 @@ async function launchDesktopPupil() {
         banner.className = 'breath-banner warn';
         banner.textContent = st.stage === 'flash' ? 'Lumină — privește camera' : 'Întuneric — privește camera';
       }
-      scanUi(st);
     },
   });
   const out = await desktopBreathRunner.promise;
   desktopBreathRunner = null;
-  if (window.UI2080) UI2080.setMeasuring(false);
   if (out.error === 'cancelled') return;
   if (out.error) {
     $('#b-live').hidden = true;
@@ -1403,9 +1388,6 @@ async function launchDesktopBreath() {
   banner.textContent = 'Pornim camera…';
   hint.textContent = 'Stai normal în fața camerei, cu lentila liberă.';
   chips.replaceChildren();
-  const scanUi = window.UI2080 ? UI2080.scanTracker($('#b-frame'), banner) : () => {};
-  scanUi({ stage: 'cal', leftMs: 0 });
-  if (window.UI2080) UI2080.setMeasuring(true);
 
   desktopBreathRunner = CC.runBreathCapture({
     videoEl: $('#b-vid'),
@@ -1439,13 +1421,11 @@ async function launchDesktopBreath() {
         chips.innerHTML = `<span class="chip-badge"><span class="d"></span>Claritate ${Math.round(st.sRatio * 100)}%</span>`
           + `<span class="chip-badge ${st.bRatio < 0.45 ? 'warn' : ''}"><span class="d"></span>Luminozitate ${Math.round(st.bRatio * 100)}%</span>`;
       }
-      scanUi(st);
     },
   });
 
   const out = await desktopBreathRunner.promise;
   desktopBreathRunner = null;
-  if (window.UI2080) UI2080.setMeasuring(false);
   if (out.error === 'cancelled') return;
   if (out.error) {
     $('#b-live').hidden = true;
@@ -1701,70 +1681,6 @@ function downloadReport() {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-// ---------- Verdict 2080: inel de scor, bifă desenată, certificat ----------
-function paintVerdict(tone, score01) {
-  const v = $('#verdict');
-  const ring = $('#v-ring');
-  if (!ring) return;
-  ring.className = 'score ' + tone;
-  ring.style.setProperty('--score', String(Math.round((score01 || 0) * 100)));
-  v.classList.remove('reveal', 'human', 'unsure', 'bot');
-  void v.offsetWidth;
-  v.classList.add('reveal', tone);
-  requestAnimationFrame(() => requestAnimationFrame(() => ring.classList.add('go')));
-}
-function featIcon(tone) {
-  const d = tone === 'human' ? 'M5 12.5l4.5 4.5L19 7' : tone === 'unsure' ? 'M12 5v9M12 18.5v.5' : 'M6 6l12 12M18 6L6 18';
-  const span = document.createElement('span');
-  span.innerHTML = `<svg class="v-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" pathLength="1"/></svg>`;
-  return span.firstChild;
-}
-// Comparația „Bot vs. Deepfake vs. Tu” și „Humanity Pass 2080”, din datele reale ale raportului.
-async function renderHumanityPass(rpt) {
-  const box = $('#humanity-pass');
-  if (!box || !rpt) return;
-  const tone = rpt.tone;
-  const dt = new Date(rpt.at || Date.now());
-  $('#pass-date').textContent = dt.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-  const stamp = $('#pass-stamp');
-  stamp.className = 'pass-stamp ' + tone;
-  stamp.textContent = { human: '[ VERIFICAT · OM ]', unsure: '[ INCERT · RELUARE ]', bot: '[ RESPINS · NON-UMAN ]' }[tone];
-  // Irisul: din testul de acum sau ultimul test „Ochi viu” al contului.
-  const lastA = state.attempts[state.attempts.length - 1] || {};
-  const eye = (lastA.eye && lastA.eye.name ? lastA.eye : null) || (profile && profile.eyeColor) || null;
-  const dot = $('#pass-iris-dot');
-  if (eye && window.UI2080) {
-    dot.classList.remove('none');
-    dot.style.setProperty('--iris', UI2080.irisCss(eye));
-    $('#pass-iris-name').textContent = String(eye.name || 'măsurat').replace(/^./, (c) => c.toUpperCase());
-  } else {
-    dot.classList.add('none');
-    dot.style.removeProperty('--iris');
-    $('#pass-iris-name').textContent = 'Fă testul „Ochi viu”';
-  }
-  // Cele mai importante 2 semnale ale sesiunii, cu valorile lor reale.
-  const feats = (rpt.layers || []).flatMap((l) => l.features || []);
-  const youTxt = feats.slice(0, 2).map((f) => String(f.value)).join(' · ') || `${Math.round(rpt.score * 100)}/100`;
-  const rows = rpt.testId === 'rhythm'
-    ? [['Bot perfect', 4, 'zero erori umane'], ['Atingeri injectate', 14, 'fără șoc fizic']]
-    : rpt.testId === 'iris' || rpt.chartPupil
-      ? [['Poză / ecran', 4, 'pupilă fixă'], ['Deepfake video', 18, 'fără latență fiziologică']]
-      : [['Bot / script', 4, '0% condens'], ['Deepfake video', 18, 'R² invalid']];
-  const vs = $('#vs-ai');
-  vs.replaceChildren();
-  const mk = (label, pct, txt, cls) => {
-    const bar = h('i', {});
-    const row = h('div', { class: 'vs-row ' + (cls || '') }, h('span', {}, label), h('div', { class: 'vs-bar' }, bar), h('b', {}, txt));
-    requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = pct + '%'; }));
-    return row;
-  };
-  rows.forEach(([l, p, t]) => vs.append(mk(l, p, t)));
-  vs.append(mk('Sesiunea ta', Math.max(3, Math.round(rpt.score * 100)), youTxt, 'you ' + tone));
-  box.hidden = false;
-  const hash = window.UI2080 ? await UI2080.shortHash(`${rpt.id}|${rpt.user}|${rpt.at}|${rpt.score}`) : rpt.id;
-  $('#pass-hash').textContent = `SESIUNE ${rpt.id} · #${hash}`;
-}
-
 function renderReport(rpt, repObj) {
   const dt = new Date(rpt.at);
   const dtStr = `${dt.toLocaleDateString('ro-RO')} ${dt.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`;
@@ -1799,10 +1715,6 @@ function renderReport(rpt, repObj) {
   bar.className = 'bar-fill ' + tone;
   bar.style.width = '0';
   requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = Math.round(rpt.score * 100) + '%'; }));
-  paintVerdict(tone, rpt.score);
-  renderHumanityPass(rpt);
-  // Semnătura sonoră: doar la un verdict proaspăt (camera și microfonul sunt deja oprite).
-  if (window.UI2080 && Math.abs(clock() - (rpt.at || 0)) < 20000) UI2080.playVerdictChime(tone);
 
   // Grafic termodinamic pe raportul de pe laptop
   const chartCard = $('#r-chart-card');
@@ -1878,7 +1790,6 @@ function renderReport(rpt, repObj) {
   // Parametri fizici
   const box = $('#layers');
   box.replaceChildren();
-  let featIdx = 0;
   for (const l of rpt.layers) {
     const t = toneOf(l.score);
     const card = h('div', { class: 'layer' },
@@ -1888,8 +1799,8 @@ function renderReport(rpt, repObj) {
       h('div', { class: 'bar ' + t }, h('div', { class: 'bar-fill', style: `width:${Math.round(l.score * 100)}%` })),
     );
     for (const ft of l.features) {
-      card.append(h('div', { class: 'feat', style: `--i:${featIdx++}` },
-        h('span', { class: 'feat-name ' + toneOf(ft.score) }, featIcon(toneOf(ft.score)), h('span', { class: 'feat-txt' }, ft.name)),
+      card.append(h('div', { class: 'feat' },
+        h('span', { class: 'feat-name' }, h('span', { class: 'dot ' + toneOf(ft.score) }), ft.name),
         h('span', { class: 'feat-val' }, ft.value),
         h('span', { class: 'feat-note' }, ft.note)));
     }
@@ -2370,8 +2281,6 @@ function renderResult({ layers, total }, rep, integrity) {
   $('#v-label').textContent = label;
   $('#v-score').textContent = Math.round(total * 100);
   $('#v-sub').textContent = sub;
-  paintVerdict(tone, total);
-  $('#humanity-pass').hidden = true;
   const bar = $('#v-bar');
   bar.className = 'bar-fill ' + toneOf(total);
   bar.style.width = '0';
@@ -2382,7 +2291,6 @@ function renderResult({ layers, total }, rep, integrity) {
 
   const box = $('#layers');
   box.replaceChildren();
-  let featIdx = 0;
   for (const l of layers) {
     const t = toneOf(l.score);
     const card = h('div', { class: 'layer' },
@@ -2392,8 +2300,8 @@ function renderResult({ layers, total }, rep, integrity) {
       h('div', { class: 'bar ' + t }, h('div', { class: 'bar-fill', style: `width:${Math.round(l.score * 100)}%` })),
     );
     for (const ft of l.features) {
-      card.append(h('div', { class: 'feat', style: `--i:${featIdx++}` },
-        h('span', { class: 'feat-name ' + toneOf(ft.score) }, featIcon(toneOf(ft.score)), h('span', { class: 'feat-txt' }, ft.name)),
+      card.append(h('div', { class: 'feat' },
+        h('span', { class: 'feat-name' }, h('span', { class: 'dot ' + toneOf(ft.score) }), ft.name),
         h('span', { class: 'feat-val' }, ft.value),
         h('span', { class: 'feat-note' }, ft.note)));
     }

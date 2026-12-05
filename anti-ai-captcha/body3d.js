@@ -650,10 +650,6 @@ function mount(host, data, opts = {}) {
     if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
   });
   host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
-  // la încărcare: o linie de scanare urcă de la picioare la cap
-  const scanUp = el('div', 'b3-scanup');
-  host.append(scanUp);
-  setTimeout(() => scanUp.remove(), 2000);
 
   let renderer;
   try {
@@ -701,18 +697,6 @@ function mount(host, data, opts = {}) {
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.002;
   floor.add(shadow);
-  // radar biometric 2080: inele concentrice care se pierd în ceață + o rază care mătură podeaua
-  scene.fog = new THREE.FogExp2('#0b1119', 0.085);
-  for (const [r, o] of [[1.7, 0.22], [2.2, 0.14], [2.8, 0.08]]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.004, r, 128), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.001;
-    floor.add(ring);
-  }
-  const sweep = new THREE.Mesh(new THREE.CircleGeometry(1.7, 48, 0, 0.55), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  sweep.rotation.x = -Math.PI / 2;
-  sweep.position.y = 0.0015;
-  floor.add(sweep);
   const scanRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.0025, 6, 96), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   scanRing.rotation.x = Math.PI / 2;
   scene.add(scanRing);
@@ -1528,10 +1512,8 @@ function mount(host, data, opts = {}) {
     M.lips.scale.set(1 - 0.15 * S.mouthOpen, 0.42 + 0.55 * S.mouthOpen, 0.55);
     // contururi zone
     const pulse = 0.5 + 0.5 * Math.sin(tAll * 2.4);
-    sweep.rotation.z = -tAll * 0.9;
     for (const [zid, g] of Object.entries(glow)) {
-      // contur holografic fin permanent pe zonele testate; complet la hover / focus
-      const want = S.focus ? g.target : (S.hover === zid ? 1 : 0.12);
+      const want = S.focus ? g.target : (S.hover === zid ? 1 : 0);
       g.level += (want - g.level) * Math.min(1, dt * 8);
       const o = g.level * (S.hover === zid && !S.focus ? 0.75 + 0.25 * pulse : 1);
       M.setGlow(zid, o);
