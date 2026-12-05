@@ -59,24 +59,31 @@ const THRESHOLDS = { human: 0.65, unsure: 0.40 };
 // ---------- Configurare reputație ----------
 const HOUR = 3600e3, DAY = 24 * HOUR;
 const TIERS = [
-  { min: 0,  name: 'Nou',          tone: 'muted',  steps: FULL_STEPS, dilemmas: ALL_DILEMMAS, spot: 0,
-    plan: 'Test complet: tastare, 4 dileme și labirint.' },
-  { min: 30, name: 'Cunoscut',     tone: 'unsure', steps: ['type', 'dilemma'], dilemmas: ['d1', 'd2', 'd4'], spot: 0.1,
-    plan: 'Test scurt: tastare și 3 dileme. Labirintul apare doar dacă rezultatul e la limită.' },
-  { min: 60, name: 'De încredere', tone: 'accent', steps: ['type'], dilemmas: [], spot: 0.1,
-    plan: 'Doar tastarea frazei. Restul apare doar dacă e nevoie.' },
-  { min: 85, name: 'Verificat',    tone: 'human',  steps: ['quick'], dilemmas: [], spot: 0.2,
-    plan: 'Un singur click. Din când în când (20%) primești testul complet, ca verificare.' },
+  { min: 0,  name: 'Nou',          tone: 'muted',  steps: ['breath'], dilemmas: [], spot: 0,
+    plan: '1 test activ pe verificare (Testul aburirii · ~8 s). Prag de convingere: 65/100.' },
+  { min: 30, name: 'Cunoscut',     tone: 'unsure', steps: ['breath'], dilemmas: [], spot: 0,
+    plan: '1 test activ pe verificare (Testul aburirii · ~8 s). Prag de convingere: 62/100.' },
+  { min: 60, name: 'De încredere', tone: 'accent', steps: ['breath'], dilemmas: [], spot: 0,
+    plan: '1 test activ pe verificare (Testul aburirii · ~8 s). Prag de convingere: 58/100.' },
+  { min: 85, name: 'Verificat',    tone: 'human',  steps: ['breath'], dilemmas: [], spot: 0,
+    plan: '1 test activ pe verificare (Testul aburirii · ~8 s). Prag de convingere: 58/100.' },
 ];
 const REP = {
   baseGain: 12,          // câștig maxim la scor 100
   botPenalty: -25,
-  unsurePenalty: -3,
+  unsurePenalty: -5,
   integrityPenalty: -10,
   dailyCap: 15,
   decayPerWeek: 3,
-  watchSessions: 3,      // după o integritate picată: atâtea teste complete obligatorii
+  watchSessions: 2,      // după un verdict bot/suspect: atâtea sesiuni cu prag ridicat
 };
+function convictionThreshold(p) {
+  if (p && p.watch > 0) return 0.72;
+  const rep = (p && p.rep) || 0;
+  if (rep >= 60) return 0.58;
+  if (rep >= 30) return 0.62;
+  return 0.65;
+}
 
 // ---------- Configurare integritate ----------
 // Amprenta comportamentală a unei sesiuni. `rel`/`abs` = abaterea minimă considerată normală
@@ -157,7 +164,7 @@ function s(tag, attrs = {}, text) {
 // ============================================================
 function newProfile(id) {
   id = id || 'anonim-' + Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
-  return { v: 1, id, created: Date.now(), rep: 0, history: [], lastActivity: 0, decayWeeks: 0, timeOffset: 0, watch: 0, phone: null };
+  return { v: 1, id, created: Date.now(), rep: 0, history: [], lastActivity: 0, decayWeeks: 0, timeOffset: 0, watch: 0, phone: null, testCursor: 0, lastReport: null };
 }
 let currentUser = null;       // contul conectat; null = ecranul de conectare
 let profile = newProfile();   // înlocuit la conectare cu profilul contului
@@ -296,7 +303,11 @@ function computeGain(p, total, tone, integrity, at) {
 
   if (state.phoneProof && state.phoneProof.ok && state.phoneProof.score >= THRESHOLDS.human) {
     gain *= PHONE.bonus;
-    reasons.push({ kind: 'ok', text: `Corp verificat cu telefonul legat: ×${PHONE.bonus}.` });
+    reasons.push({ kind: 'ok', text: `Verificat cu telefonul legat: ×${PHONE.bonus}.` });
+  }
+  if (state.attempts && state.attempts.length > 1) {
+    gain *= 0.6;
+    reasons.push({ kind: 'warn', text: 'Confirmat abia la al doilea test (re-verificare): câștig ajustat ×0,6.' });
   }
 
   if (integrity && integrity.phoneOverride) {
@@ -341,7 +352,7 @@ function applyResult(p, result, at, integrity) {
   p.rep = clamp(p.rep + gain, 0, 100);
 
   const failed = tone === 'human' && integrity && integrity.ready && integrity.suspicious;
-  if (failed) p.watch = REP.watchSessions;
+  if (failed || tone === 'bot') p.watch = REP.watchSessions;
   else if (tone === 'human' && p.watch > 0) p.watch--;
 
   const fp = {};
@@ -370,6 +381,9 @@ function resetState() {
     answers: {}, dilemmaIds: [],
     ball: { path: [], start: 0, end: 0, mode: 'drag' },
     breathData: null,
+    attempts: [],
+    activeTest: null,
+    lastReport: null,
     queue: [], planned: new Set(), done: {}, current: null,
     escalated: false, spotCheck: false, watched: false, simulated: false,
     integrityRun: false, integrityFirst: null, integrity: null,
@@ -378,22 +392,22 @@ function resetState() {
 }
 resetState();
 
-const STEP_KEYS = ['type', 'dilemma', 'body', 'result'];
-const STEP_OF = { type: 0, quick: 0, integrity: 0, dilemma: 1, ball: 2, phone: 2, breath: 2, result: 3 };
-const STEP_ALIASES = { type: ['type', 'quick', 'integrity'], dilemma: ['dilemma'], body: ['ball', 'phone', 'breath'], result: [] };
+const STEP_KEYS = ['prep', 'test', 'confirm', 'result'];
+const STEP_OF = { type: 1, quick: 1, integrity: 2, dilemma: 1, ball: 1, phone: 1, breath: 1, result: 3 };
+const STEP_ALIASES = { prep: [], test: ['breath', 'ball', 'phone', 'type', 'dilemma'], confirm: ['confirm'], result: [] };
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
-  const screen = name === 'type' && state.current === 'integrity' ? 'integrity' : name;
-  const inTest = screen in STEP_OF;
+  const screen = name === 'breath' && state.attempts && state.attempts.length > 0 ? 'confirm' : name;
+  const inTest = screen in STEP_OF || screen === 'confirm';
   $('#steps').classList.toggle('off', !inTest || screen === 'result' && state.simulated);
+  const curIdx = screen === 'confirm' ? 2 : STEP_OF[screen];
   document.querySelectorAll('#steps li').forEach((li, i) => {
-    const k = STEP_KEYS[i];
-    const done = inTest && (k === 'type' ? state.done.type || state.done.quick : state.done[k]);
-    const cur = inTest && STEP_OF[screen] === i;
-    const planned = k === 'result' || STEP_ALIASES[k].some((a) => state.planned.has(a));
+    const done = inTest && i < curIdx;
+    const cur = inTest && i === curIdx;
+    const skipped = inTest && i === 2 && screen === 'result' && (!state.attempts || state.attempts.length < 2);
     li.classList.toggle('current', cur);
-    li.classList.toggle('done', !!done && !cur);
-    li.classList.toggle('skipped', inTest && !planned && !done && !cur);
+    li.classList.toggle('done', !!done && !cur && !skipped);
+    li.classList.toggle('skipped', skipped);
   });
   window.scrollTo({ top: 0 });
 }
@@ -404,12 +418,11 @@ function setNotice(text, kind = 'warn') {
   n.className = 'notice ' + kind;
 }
 
-// ---------- Flux adaptiv ----------
+// ---------- Flux modular: 1 singur test din ciclul activ (momentan doar Testul aburirii) ----------
 function startTest() {
-  // Testul cere un telefon legat; doar adminii pot testa fără el.
   if (!profile.phone && !isAdmin()) {
     toProfile();
-    setNotice('Leagă-ți întâi telefonul: testul nu poate fi făcut fără el.', 'bad');
+    setNotice('Leagă-ți întâi telefonul: verificarea nu poate fi făcută fără el.', 'bad');
     return;
   }
   if (phoneCheckDue() && !isAdmin()) {
@@ -418,27 +431,18 @@ function startTest() {
     return;
   }
   cancelAnimationFrame(raf);
+  stopDesktopBreath();
   resetState();
   applyDecay(profile, clock());
   saveProfile();
 
-  const tier = tierOf(profile.rep);
-  let steps = resolveSteps(tier.steps);
-  state.dilemmaIds = [...tier.dilemmas];
-  setNotice(null);
-  if (profile.watch > 0) {
-    steps = resolveSteps(FULL_STEPS);
-    state.dilemmaIds = [...ALL_DILEMMAS];
-    state.watched = true;
-    setNotice(`Cont în observație după o schimbare suspectă: test complet (încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}).`, 'bad');
-  } else if (Math.random() < tier.spot) {
-    steps = resolveSteps(FULL_STEPS);
-    state.dilemmaIds = [...ALL_DILEMMAS];
-    state.spotCheck = true;
-    setNotice('Verificare aleatorie: din când în când, și conturile de încredere primesc testul complet.');
-  }
-  state.queue = steps;
-  state.planned = new Set(steps);
+  const chosen = CC.pickNextTest(profile.testCursor || 0);
+  state.activeTest = chosen;
+  setNotice(profile.watch > 0
+    ? `Cont în observație: pragul de convingere este ridicat la ${Math.round(convictionThreshold(profile) * 100)}/100.`
+    : null, profile.watch > 0 ? 'bad' : 'info');
+  state.queue = [chosen.id];
+  state.planned = new Set([chosen.id]);
   next();
 }
 
@@ -792,14 +796,14 @@ function setMsg(el, text, kind = 'info') {
   el.className = 'small msg ' + kind;
 }
 
-const randomDev = () => ({ hw: Math.floor(Math.random() * 256), id: Math.floor(Math.random() * 256) });
+const randomDev = () => ({ hw: Math.floor(Math.random() * 64), id: Math.floor(Math.random() * 64) });
 // kind: 'human' | 'emulator' | 'other' (alt telefon decât cel cunoscut)
 async function simulatePhone(kind, input, msgEl, ctx = phoneCtx) {
-  const data = kind === 'emulator' ? CC.synthPhoneEmulator() : CC.synthPhoneHuman();
-  const res = CC.analyzeBody(data);
+  const breath = kind === 'emulator' ? CC.synthBreathOccluded() : CC.synthBreathHuman();
+  const sum = CC.summarizeBreath(breath);
   const dev = kind === 'other' || !profile.lastDevice ? randomDev() : { hw: profile.lastDevice.hw, id: profile.lastDevice.id };
-  input.value = await CC.makeCode(ctx.secret, ctx.nonce, res.score, { caps: kind === 'emulator' ? 5 : 63, dev });
-  setMsg(msgEl, `${kind === 'emulator' ? 'Emulator simulat' : kind === 'other' ? 'Alt telefon simulat' : 'Telefon simulat'}: scor senzori ${Math.round(res.score * 100)}/100. `
+  input.value = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps: kind === 'emulator' ? 32 : 40, dev, tel: sum.tel });
+  setMsg(msgEl, `${kind === 'emulator' ? 'Deget / emulator simulat' : kind === 'other' ? 'Alt telefon simulat' : 'Telefon simulat (aburire)'}: scor ${Math.round(sum.score * 100)}/100. `
     + 'Codul a fost completat, apasă butonul de lângă el.');
 }
 
@@ -986,17 +990,96 @@ function skipPhone() {
 }
 
 let desktopBreathRunner = null;
+let breathQrCtx = null;
+
 function stopDesktopBreath() {
   if (desktopBreathRunner) { desktopBreathRunner.cancel(); desktopBreathRunner = null; }
 }
+
+function featuresFromTel(tel, score) {
+  if (!tel) {
+    return [feature('Testul aburirii (telefon)', `${Math.round(score * 100)}/100`, score, 'Rezultat semnat HMAC primit de pe telefon.')];
+  }
+  const sDrop = tel.anomaly ? 0.10 : clamp01(tel.dropPct >= 45 ? 1 : tel.dropPct / 45);
+  const sBright = tel.brightPct < 42 ? 0.05 : clamp01(0.3 + 0.7 * ramp(tel.brightPct, 42, 65));
+  const sEvap = tel.evapS < 0.35 ? 0.05 : tel.evapS <= 6 ? 0.95 : 0.65;
+  return [
+    feature('Condens la semnal (claritate)', `−${tel.dropPct}% claritate`, sDrop,
+      tel.anomaly ? 'Scădere atipică detectată pe telefon.' : 'Claritatea a scăzut după semnal, tipic condensului.'),
+    feature('Stabilitatea luminozității', `${tel.brightPct}% din B₀`, sBright,
+      tel.brightPct < 42 ? 'Luminozitatea s-a prăbușit — posibil lentila acoperită.' : 'Imagine luminoasă/lăptoasă în timpul aburirii.'),
+    feature('Curba de evaporare', `${fmt(tel.evapS, 1)} s`, sEvap,
+      tel.evapS < 0.35 ? 'Revenire bruscă (< 0,35 s), nu evaporare.' : 'Evaporare continuă și treptată.'),
+    feature('Sincronizare audio → optic', tel.audioSync ? 'confirmată' : 'neconfirmată / fără mic', tel.audioSync ? 1 : 0.5,
+      tel.audioSync ? 'Turbulența aerului a precedat aburirea pe cameră.' : 'Validat optic pe telefon.'),
+  ];
+}
+
 function startBreathStep() {
   cancelAnimationFrame(raf);
   stopDesktopBreath();
+  const round = state.attempts.length + 1;
+  const activeCount = CC.activeTests().length;
+  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  const thrPct = Math.round(convictionThreshold(profile) * 100);
+  $('#b-eyebrow').textContent = round === 1
+    ? `Verificare · Test activ (1/${activeCount} în ciclu) · ${testMeta.short}`
+    : `Confirmare · Testul 2 din 2 · ${testMeta.short}`;
+  $('#b-title').textContent = round === 1
+    ? 'Testul aburirii camerei'
+    : 'Test suplimentar de confirmare';
+  $('#b-sub').textContent = round === 1
+    ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
+    : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
   $('#b-ready').hidden = false;
   $('#b-live').hidden = true;
   $('#b-err').hidden = true;
+  $('#b-admin').hidden = !isAdmin();
+
+  // Pregătim QR nou (nonce proaspăt la fiecare rundă)
+  const secret = profile.phone ? profile.phone.secret : CC.randomToken(16);
+  breathQrCtx = { secret, nonce: CC.randomToken(8), pairing: !profile.phone };
+  const url = breathQrCtx.pairing
+    ? phoneUrl('pair', profile.id, breathQrCtx.secret, breathQrCtx.nonce)
+    : phoneUrl('c', profile.id, breathQrCtx.nonce);
+  renderQR($('#b-qr'), url);
+  $('#b-code').value = '';
+  setMsg($('#b-qr-msg'), '');
   show('breath');
 }
+
+async function verifyBreathCode() {
+  if (!breathQrCtx) return;
+  const r = await CC.verifyCode(breathQrCtx.secret, breathQrCtx.nonce, $('#b-code').value);
+  if (!r.ok) {
+    setMsg($('#b-qr-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod invalid. Scanează din nou codul QR.', 'bad');
+    return;
+  }
+  const cp = capsProblem(r.caps);
+  if (cp) { setMsg($('#b-qr-msg'), cp, 'bad'); return; }
+  const d = recordDevice(r, breathQrCtx.pairing ? 'link' : 'test');
+  if (breathQrCtx.pairing && r.score >= PHONE.pairMinScore) {
+    profile.phone = { secret: breathQrCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
+  } else if (profile.phone && r.score >= PHONE.checkMinScore) {
+    Object.assign(profile.phone, { lastCheck: clock(), dev: r.dev, caps: r.caps });
+  }
+  saveProfile();
+  if (d.msg) setNotice(d.msg, 'bad');
+  state.phoneProof = { ok: true, score: r.score };
+  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  onAttemptDone({
+    round: state.attempts.length + 1,
+    testId: testMeta.id,
+    testName: testMeta.name,
+    source: 'Telefon legat (cod HMAC)',
+    score: r.score,
+    features: featuresFromTel(r.tel, r.score),
+    tel: r.tel,
+    breath: null,
+    at: clock(),
+  });
+}
+
 async function launchDesktopBreath() {
   stopDesktopBreath();
   $('#b-ready').hidden = true;
@@ -1048,10 +1131,269 @@ async function launchDesktopBreath() {
     $('#b-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
     return;
   }
-  state.breathData = out.breath;
-  state.done.breath = true;
-  state.done.body = true;
-  next();
+  const sum = CC.summarizeBreath(out.breath);
+  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  onAttemptDone({
+    round: state.attempts.length + 1,
+    testId: testMeta.id,
+    testName: testMeta.name,
+    source: 'Camera laptopului (live)',
+    score: sum.score,
+    features: sum.features,
+    tel: sum.tel,
+    breath: out.breath,
+    at: clock(),
+  });
+}
+
+function runSimBreath(kind) {
+  let breath;
+  if (kind === 'human') breath = CC.synthBreathHuman({ laptop: true });
+  else if (kind === 'finger') breath = CC.synthBreathOccluded();
+  else {
+    // Incert (~52/100): abur slab pe webcam cald ca să declanșeze al doilea test
+    breath = CC.synthBreathHuman({ laptop: true });
+    const base = breath.frames[0].s;
+    for (const fr of breath.frames) if (fr.t > breath.promptAt) fr.s = base * 0.65 + (fr.s - base) * 0.2;
+  }
+  const sum = CC.summarizeBreath(breath);
+  const score = kind === 'unsure' ? 0.52 : sum.score;
+  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  onAttemptDone({
+    round: state.attempts.length + 1,
+    testId: testMeta.id,
+    testName: testMeta.name,
+    source: `Simulare Admin (${kind})`,
+    score,
+    features: sum.features,
+    tel: sum.tel,
+    breath,
+    at: clock(),
+  });
+}
+
+function onAttemptDone(attempt) {
+  state.attempts.push(attempt);
+  profile.testCursor = (profile.testCursor || 0) + 1;
+  saveProfile();
+  const thr = convictionThreshold(profile);
+
+  // Dacă sistemul nu e convins după primul test, cere încă un test din ciclu!
+  if (attempt.score < thr && state.attempts.length < 2) {
+    state.escalated = true;
+    state.activeTest = CC.pickNextTest(profile.testCursor);
+    setNotice(`Scor la primul test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, 'warn');
+    startBreathStep();
+    return;
+  }
+  finalizeVerification();
+}
+
+function finalizeVerification() {
+  const thr = convictionThreshold(profile);
+  const a1 = state.attempts[0];
+  const a2 = state.attempts[1] || null;
+  let finalScore = a1.score;
+  if (a2) {
+    finalScore = a2.score >= thr
+      ? Math.max(thr, 0.35 * a1.score + 0.65 * a2.score)
+      : 0.5 * a1.score + 0.5 * a2.score;
+  }
+  const lastAttempt = a2 || a1;
+  const tone = finalScore >= thr ? 'human' : finalScore >= THRESHOLDS.unsure ? 'unsure' : 'bot';
+  const layerTitle = `Test activ · ${lastAttempt.testName}`;
+  const result = {
+    layers: [{ key: 'body', title: layerTitle, features: lastAttempt.features, score: finalScore, weight: 1 }],
+    total: finalScore,
+    metrics: {},
+  };
+
+  // Adaptăm reputația contului folosind pragul de convingere curent
+  const before = profile.rep;
+  applyDecay(profile, clock());
+  const { gain, reasons } = computeGain(profile, finalScore, tone, null, clock());
+  profile.rep = clamp(profile.rep + gain, 0, 100);
+  if (tone === 'bot') profile.watch = REP.watchSessions;
+  else if (tone === 'human' && profile.watch > 0) profile.watch--;
+
+  const reportId = 'RPT-' + Math.floor(1000 + Math.random() * 9000).toString(16).toUpperCase();
+  const repSummary = {
+    before, after: profile.rep, delta: profile.rep - before, reasons,
+    tierBefore: tierOf(before), tierAfter: tierOf(profile.rep),
+  };
+  const report = {
+    id: reportId,
+    at: clock(),
+    user: currentUser,
+    admin: isAdmin(),
+    threshold: thr,
+    tone,
+    score: finalScore,
+    source: lastAttempt.source,
+    testName: lastAttempt.testName,
+    rounds: state.attempts.map((a) => ({
+      round: a.round, testName: a.testName, source: a.source, score: a.score, tel: a.tel, features: a.features,
+    })),
+    chartBreath: lastAttempt.breath || null,
+    chartTel: lastAttempt.tel || null,
+    rep: {
+      before: repSummary.before, after: repSummary.after, delta: repSummary.delta,
+      tierBefore: repSummary.tierBefore.name, tierAfter: repSummary.tierAfter.name, reasons: repSummary.reasons,
+    },
+    layers: result.layers,
+  };
+  state.lastReport = report;
+  profile.lastReport = { ...report, chartBreath: null }; // păstrăm telemetria compactă în localStorage
+  profile.history.push({
+    t: clock(), score: Math.round(finalScore * 100), tone, gain: profile.rep - before,
+    fp: {}, integrity: 'n/a', phone: state.phoneProof ? Math.round(state.phoneProof.score * 100) : null,
+    escalated: state.escalated, spot: false, integrityRun: false, test: lastAttempt.testId,
+  });
+  if (profile.history.length > 60) profile.history.shift();
+  profile.lastActivity = clock();
+  profile.decayWeeks = 0;
+  saveProfile();
+
+  setNotice(null);
+  renderReport(report, repSummary);
+  renderChrome();
+  show('result');
+}
+
+function buildReportMarkdown(rpt) {
+  const dt = new Date(rpt.at).toLocaleString('ro-RO');
+  const verdictTxt = { human: 'OM CONFIRMAT', unsure: 'INCERT', bot: 'BOT / RESPINS' }[rpt.tone];
+  const lines = [
+    `# Raport de Verificare Consciousness CAPTCHA (${rpt.id})`,
+    '',
+    `- **Data și ora:** ${dt}`,
+    `- **Cont:** ${rpt.user}${rpt.admin ? ' (Admin)' : ''}`,
+    `- **Test executat (1/${CC.activeTests().length} activ în ciclu):** ${rpt.testName}`,
+    `- **Sursă verificare:** ${rpt.source}`,
+    `- **Număr de runde:** ${rpt.rounds.length}`,
+    `- **Verdict final:** **${verdictTxt}** — Scor **${Math.round(rpt.score * 100)}/100** (prag de convingere: ${Math.round(rpt.threshold * 100)}/100)`,
+    '',
+    '## Jurnalul rundelor',
+    ...rpt.rounds.map((r) => `- **Runda ${r.round}** (${r.source}): scor **${Math.round(r.score * 100)}/100**${r.tel ? ` · claritate −${r.tel.dropPct}% · luminozitate ${r.tel.brightPct}% · evaporare ${r.tel.evapS} s` : ''}`),
+    '',
+    '## Adaptarea reputației contului',
+    `- **Reputație:** ${fmt(rpt.rep.before)} → **${fmt(rpt.rep.after)}** (${signed(rpt.rep.delta)})`,
+    `- **Nivel:** ${rpt.rep.tierBefore} → **${rpt.rep.tierAfter}**`,
+    ...rpt.rep.reasons.map((x) => `- ${x.text}`),
+    '',
+    '## Parametrii fizici măsurați',
+  ];
+  for (const l of rpt.layers) {
+    for (const ft of l.features) {
+      lines.push(`- **${ft.name}:** \`${ft.value}\` (scor ${Math.round(ft.score * 100)}/100) — ${ft.note}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+function downloadReport() {
+  const rpt = state.lastReport || profile.lastReport;
+  if (!rpt) return;
+  const blob = new Blob([buildReportMarkdown(rpt)], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `raport-captcha-${rpt.user}-${rpt.id.toLowerCase()}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function renderReport(rpt, repObj) {
+  const dt = new Date(rpt.at);
+  const dtStr = `${dt.toLocaleDateString('ro-RO')} ${dt.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' })}`;
+  const meta = $('#r-meta');
+  meta.replaceChildren(
+    h('div', { class: 'rm-item' }, h('small', {}, 'ID Raport'), h('b', {}, rpt.id)),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Cont'), h('b', {}, rpt.user + (rpt.admin ? ' · Admin' : ''))),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Dată & Oră'), h('b', {}, dtStr)),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Sursă'), h('b', {}, rpt.source)),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Runde'), h('b', {}, rpt.rounds.length === 1 ? '1 (din prima)' : '2 (re-verificare)')),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Prag convingere'), h('b', {}, `${Math.round(rpt.threshold * 100)}/100`)),
+  );
+
+  const tone = rpt.tone;
+  const label = { human: 'Om confirmat', unsure: 'Incert', bot: 'Bot / Respins' }[tone];
+  const sub = {
+    human: rpt.rounds.length > 1
+      ? 'Primul test a fost la limită, dar al doilea test a confirmat prezența fizică umană. Reputația a fost ajustată.'
+      : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.',
+    unsure: 'Nici după al doilea test semnalul nu a atins pragul de convingere. Reputația a scăzut ușor.',
+    bot: 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
+  }[tone];
+
+  $('#r-eyebrow').textContent = `Raport de verificare pe laptop · ${rpt.id}`;
+  $('#v-label').className = 'v-label ' + tone;
+  $('#v-label').textContent = label;
+  $('#v-score').textContent = Math.round(rpt.score * 100);
+  $('#v-sub').textContent = sub;
+  const bar = $('#v-bar');
+  bar.className = 'bar-fill ' + tone;
+  bar.style.width = '0';
+  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = Math.round(rpt.score * 100) + '%'; }));
+
+  // Grafic termodinamic pe raportul de pe laptop
+  const chartCard = $('#r-chart-card');
+  const chartCanvas = $('#r-breath-chart');
+  let plot = null;
+  if (rpt.chartBreath && rpt.chartBreath.frames && rpt.chartBreath.frames.length >= 10) {
+    const sum = CC.summarizeBreath(rpt.chartBreath);
+    plot = { frames: rpt.chartBreath.frames, calEnd: rpt.chartBreath.calEnd, promptAt: rpt.chartBreath.promptAt, S0: sum.S0, B0: sum.B0, src: 'Date live capturate pe laptop' };
+  } else if (rpt.chartTel) {
+    const f = CC.framesFromTel(rpt.chartTel);
+    if (f) plot = { ...f, src: 'Curbă reconstruită din telemetria semnată de telefon' };
+  }
+  if (plot) {
+    chartCard.hidden = false;
+    $('#r-chart-src').textContent = plot.src;
+    requestAnimationFrame(() => CC.drawBreathChart(chartCanvas, plot.frames, plot.calEnd, plot.promptAt, plot.S0, plot.B0));
+  } else {
+    chartCard.hidden = true;
+  }
+
+  // Jurnal runde
+  const rBox = $('#r-rounds');
+  rBox.hidden = false;
+  rBox.replaceChildren(h('div', { class: 'rc-title', style: 'margin-bottom:6px' }, 'Jurnalul verificării (1 test activ din ciclu)'));
+  for (const r of rpt.rounds) {
+    const rt = r.score >= rpt.threshold ? 'human' : r.score >= 0.4 ? 'unsure' : 'bot';
+    rBox.append(h('div', { class: 'round-row' },
+      h('span', { class: 'pill', style: `color:var(--${rt})` }, `Runda ${r.round}`),
+      h('span', {}, h('b', {}, r.testName), h('span', { class: 'muted small' }, ` · ${r.source}`)),
+      h('b', { class: rt }, `${Math.round(r.score * 100)}/100`)));
+  }
+
+  // Reputație
+  const repRender = repObj || {
+    before: rpt.rep.before, after: rpt.rep.after, delta: rpt.rep.delta, reasons: rpt.rep.reasons,
+    tierBefore: { name: rpt.rep.tierBefore, min: 0, plan: '' },
+    tierAfter: { name: rpt.rep.tierAfter, min: 0, plan: '' },
+  };
+  renderRepChange(repRender);
+  $('#integrity').hidden = true;
+
+  // Parametri fizici
+  const box = $('#layers');
+  box.replaceChildren();
+  for (const l of rpt.layers) {
+    const t = toneOf(l.score);
+    const card = h('div', { class: 'layer' },
+      h('div', { class: 'layer-head' },
+        h('span', { class: 'layer-title' }, l.title),
+        h('span', { class: 'layer-score ' + t }, String(Math.round(l.score * 100)))),
+      h('div', { class: 'bar ' + t }, h('div', { class: 'bar-fill', style: `width:${Math.round(l.score * 100)}%` })),
+    );
+    for (const ft of l.features) {
+      card.append(h('div', { class: 'feat' },
+        h('span', { class: 'feat-name' }, h('span', { class: 'dot ' + toneOf(ft.score) }), ft.name),
+        h('span', { class: 'feat-val' }, ft.value),
+        h('span', { class: 'feat-note' }, ft.note)));
+    }
+    box.append(card);
+  }
 }
 
 // ============================================================
@@ -1302,6 +1644,8 @@ function renderChrome() {
     }));
   }
 
+  const nextTest = CC.pickNextTest(profile.testCursor || 0);
+  const activeCount = CC.activeTests().length;
   card.append(
     h('div', { class: 'p-head' },
       h('div', {},
@@ -1313,11 +1657,17 @@ function renderChrome() {
       h('div', { class: 'bar-fill', style: `width:${profile.rep}%` }),
       ...TIERS.slice(1).map((t) => h('div', { class: 'bar-mark', style: `left:${t.min}%` }))),
     scale,
-    h('p', { class: 'p-plan' }, h('b', {}, 'Următorul test: '),
-      profile.watch > 0 ? `complet (cont în observație încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}).` : tier.plan),
+    h('p', { class: 'p-plan' }, h('b', {}, `Următorul test (1/${activeCount} activ în ciclu): `),
+      `${nextTest.name} · ${nextTest.duration}. `,
+      profile.watch > 0
+        ? `Cont în observație (prag ${Math.round(convictionThreshold(profile) * 100)}/100, încă ${profile.watch} ${profile.watch === 1 ? 'sesiune' : 'sesiuni'}).`
+        : `Prag de convingere: ${Math.round(convictionThreshold(profile) * 100)}/100.`),
     recent.length ? hist : null,
     phoneRow(),
   );
+
+  const openLast = $('#open-last-report');
+  if (openLast) openLast.hidden = !profile.lastReport;
 }
 
 function phoneRow() {
@@ -1659,7 +2009,7 @@ function formatCodeInput(input) {
     input.setSelectionRange(caret, caret);
   });
 }
-['#pair-code', '#check-code', '#phone-code'].forEach((sel) => formatCodeInput($(sel)));
+['#pair-code', '#check-code', '#phone-code', '#b-code'].forEach((sel) => { const el = $(sel); if (el) formatCodeInput(el); });
 $('#check-verify').addEventListener('click', verifyCheck);
 $('#check-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCheck(); });
 $('#check-sim').addEventListener('click', () => simulatePhone('human', $('#check-code'), $('#check-msg'), checkCtx));
@@ -1669,8 +2019,20 @@ $('#phone-sim-other').addEventListener('click', () => simulatePhone('other', $('
 $('#ball-breath').addEventListener('click', () => { state.planned.add('breath'); startBreathStep(); });
 $('#b-go').addEventListener('click', launchDesktopBreath);
 $('#b-retry').addEventListener('click', launchDesktopBreath);
-$('#b-to-ball').addEventListener('click', () => { stopDesktopBreath(); startBall(); });
-$('#b-err-ball').addEventListener('click', () => { stopDesktopBreath(); startBall(); });
+$('#b-back-ready').addEventListener('click', () => { stopDesktopBreath(); $('#b-ready').hidden = false; $('#b-live').hidden = true; $('#b-err').hidden = true; });
+$('#b-verify').addEventListener('click', verifyBreathCode);
+$('#b-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyBreathCode(); });
+$('#b-sim-human').addEventListener('click', () => runSimBreath('human'));
+$('#b-sim-unsure').addEventListener('click', () => runSimBreath('unsure'));
+$('#b-sim-finger').addEventListener('click', () => runSimBreath('finger'));
+$('#r-download').addEventListener('click', downloadReport);
+$('#r-print').addEventListener('click', () => window.print());
+$('#open-last-report').addEventListener('click', () => {
+  if (!profile.lastReport) return;
+  state.lastReport = profile.lastReport;
+  renderReport(profile.lastReport, null);
+  show('result');
+});
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 
 $('#logout-btn').addEventListener('click', () => { Auth.logout(); showLogin(); });

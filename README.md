@@ -64,6 +64,21 @@ Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-t
 - **cel mai mare câștig** vine din a lega telefonul de **calculatorul sesiunii**: comenzile afișate pe laptop, ritmul de atingeri sincronizat, consecvența fizică;
 - urmează **înlocuirea secretului din QR cu un passkey**, pentru că azi scorul poate fi falsificat de cine are secretul.
 
+## Fluxul modular (1 test pe verificare, ciclare + raport pe laptop)
+
+1. **Cont & Admini:** primul ecran, pe laptop și pe telefon. Te conectezi cu utilizator și parolă (hash PBKDF2 local). **`stefan`** și **`rares`** sunt admini permanenți (`ROOT_ADMINS` în `auth.js`), au acces direct la `admin.html` și pot testa și fără telefon legat.
+2. **Teste separate, 1 singur test pe verificare (`CC.TESTS`):**
+   - Toate modulele (`breath`, `newton`, `draw`, `tremor`) sunt separate independent în registrul `CC.TESTS` (`shared.js`).
+   - **Momentan este activ exclusiv `breath` (Testul aburirii · ~8 s).** Pe măsură ce se activează noi teste (`active: true`), sistemul ciclează automat între ele (`profile.testCursor`), rulând **1 singur test per verificare**.
+   - Verificarea poate fi făcută direct pe **camera laptopului** sau pe **telefon** (prin cod QR → cod semnat de 12 caractere `XXXX-XXXX-XXXX` care include scorul, senzorii, amprenta dispozitivului și telemetria aburirii).
+3. **Re-verificare automată când nu e convins & adaptarea reputației:**
+   - Pragul de convingere se adaptează la reputația contului: `65/100` (`Nou`), `62/100` (`Cunoscut`), `58/100` (`De încredere` / `Verificat`), respectiv `72/100` dacă contul e `în observație`.
+   - Dacă primul test obține sub pragul de convingere, aplicația cere automat **un al doilea test de confirmare** (cu `nonce` proaspăt).
+   - **Reputația contului** crește pe baza scorului (câștig redus `×0,6` dacă a fost necesar al doilea test, bonus `×1,2` pentru verificare pe telefonul legat), scade ușor (`−5`) pe verdict `Incert` și scade sever (`−25` + `în observație`) pe verdict `Bot / Respins`.
+4. **Raport de verificare pe laptop:**
+   - După fiecare test (1 sau 2 runde), laptopul generează un **Raport complet**: ID raport, metadate sesiune, graficul curbei termodinamice ($S/S_0$ și $B/B_0$, live de pe webcam sau reconstruit din telemetria semnată de telefon), jurnalul rundelor, impactul asupra reputației și parametrii fizici măsurați.
+   - Raportul poate fi descărcat cu un click în format **Markdown (`.md`)** sau tipărit / salvat **PDF**.
+
 ## Testele de pe telefon
 
 Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclinare cu trei probe de fizică, memorie musculară și termodinamică (plus modul solo rapid „Doar testul aburirii” în ~8 s):

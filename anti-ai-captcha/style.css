@@ -565,3 +565,51 @@ body.phone.dark-draw .draw-canvas { border-color: #161616; }
 }
 .fix-card ol { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
 .fix-card li { margin: 4px 0; }
+
+.phases-3 { grid-template-columns: repeat(3, 1fr); }
+
+/* ---------- Raport pe laptop & verificare modulară ---------- */
+.breath-split { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+@media (max-width: 660px) { .breath-split { grid-template-columns: 1fr; } }
+.breath-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.breath-card h3 { margin: 0; font-size: 18px; }
+.breath-card .qr-box { width: 170px; margin: 4px auto; }
+
+.report-meta {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;
+  margin-top: 12px;
+}
+.rm-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px;
+}
+.rm-item small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.rm-item b { font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.rounds-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px 16px; margin-top: 12px;
+}
+.round-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+  padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px;
+}
+.round-row:first-of-type { border-top: 0; }
+
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
+.mod-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+.mod-card.on { border-color: var(--human); }
+.mod-badge {
+  display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase;
+  padding: 2px 8px; border-radius: 999px; background: var(--track); color: var(--muted); margin-bottom: 6px;
+}
+.mod-card.on .mod-badge { background: color-mix(in srgb, var(--human) 16%, transparent); color: var(--human); }
+
+@media print {
+  .top, .actions, .notice, .admin-box { display: none !important; }
+  body { background: #fff; color: #000; }
+  .wrap { max-width: 100%; padding: 0; }
+  .verdict, .layer, .rep-change, .rounds-box, .rm-item { break-inside: avoid; border-color: #ccc; }
+}

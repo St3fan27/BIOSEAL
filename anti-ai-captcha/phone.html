@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <title>Verificare corporală</title>
+  <title>Verificare corporală · Testul aburirii</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="phone">
@@ -13,105 +13,46 @@
       <div class="brand"><span class="logo">◐</span> Consciousness CAPTCHA</div>
     </header>
 
-    <div class="phases" id="p-phases" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="phases phases-3" id="p-phases" hidden><i></i><i></i><i></i></div>
 
     <!-- CONECTARE -->
     <section id="p-login" class="screen">
       <div class="login-wrap" id="p-login-root"></div>
     </section>
 
-    <!-- INTRO -->
+    <!-- INTRO (1 test din ciclu — momentan doar Aburirea camerei) -->
     <section id="p-intro" class="screen">
       <div class="acct-line" id="p-account" hidden></div>
       <div class="eyebrow" id="p-mode"></div>
-      <h1 id="p-title">Verificare corporală</h1>
+      <h1 id="p-title">Testul aburirii</h1>
       <p class="lead" id="p-lead"></p>
+      <div class="chips" style="justify-content:flex-start;margin:10px 0 4px">
+        <span class="chip-badge" id="p-test-badge"><span class="d"></span>Test activ (1/1 în ciclu): Aburirea camerei · ~8 s</span>
+      </div>
       <ol class="timeline">
-        <li><span class="n">1</span><span>Ține telefonul nemișcat în mână (tremur)</span><span class="s">4 s</span></li>
-        <li><span class="n">2</span><span>Execută 3 comenzi aleatorii de înclinare</span><span class="s">~6 s</span></li>
-        <li><span class="n">3</span><span>Atinge 5 puncte în palmă (Newton + microfon)</span><span class="s">~5 s</span></li>
-        <li><span class="n">4</span><span>Memorează o formă 2 s și deseneaz-o pe întuneric</span><span class="s">~7 s</span></li>
-        <li><span class="n">5</span><span>Aburește camera frontală cu aer cald („haaa”)</span><span class="s">~8 s</span></li>
+        <li><span class="n">1</span><span>Ține telefonul normal în față (calibrare cameră)</span><span class="s">1,5 s</span></li>
+        <li><span class="n">2</span><span>La semnal, suflă aer <b>cald</b> cu gura deschisă („haaa”) la ~5 cm</span><span class="s">~2 s</span></li>
+        <li><span class="n">3</span><span>Îndepărtează telefonul și lasă aburul să se evapore singur</span><span class="s">~4 s</span></li>
       </ol>
       <div class="actions">
-        <button id="p-start" class="primary">Începe testul complet</button>
-        <button id="p-start-breath" class="ghost" hidden>Doar testul aburirii (~8 s)</button>
+        <button id="p-start" class="primary">Începe testul (~8 s)</button>
       </div>
-      <p class="fine" id="p-note">Senzorii, microfonul și camera sunt analizate local pe telefon; nimic nu e înregistrat sau trimis.</p>
+      <p class="fine" id="p-note">Camera și microfonul sunt analizate local pe telefon; nimic nu e înregistrat sau trimis.</p>
     </section>
 
-    <!-- 1. STILL -->
-    <section id="p-still" class="screen">
-      <div class="eyebrow">1 · Tremur</div>
-      <h2 class="center">Ține telefonul nemișcat</h2>
-      <p class="muted center" id="p-still-sub">Ca și cum ai citi un mesaj. Nu îl pune pe masă.</p>
-      <div class="ring" id="p-ring">
-        <span id="p-count">4</span>
-        <svg class="ring-wave" viewBox="0 0 120 24" preserveAspectRatio="none"><path id="p-still-wave" d="M0 12 H120" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>
-      </div>
-      <div class="metric-row">
-        <div class="metric"><small>Tremur</small><b id="p-still-rms">0,000 m/s²</b></div>
-        <div class="metric"><small>Mediu</small><b id="p-still-env">Stabil</b></div>
-      </div>
-      <div class="chips" id="p-still-chips"></div>
-    </section>
-
-    <!-- 2. PROMPTS -->
-    <section id="p-prompt" class="screen">
-      <div class="eyebrow" id="p-prompt-n"></div>
-      <div class="arrow-badge" id="p-arrow"></div>
-      <h2 class="center" id="p-prompt-text"></h2>
-      <div class="tilt-meter"><div class="tilt-fill" id="p-tilt"></div></div>
-      <div class="dots" id="p-prompt-dots"><i></i><i></i><i></i></div>
-    </section>
-
-    <!-- 3. NEWTON TAPS -->
-    <section id="p-taps" class="screen">
-      <div class="eyebrow">3 · Newton</div>
-      <h2>Atinge punctele (<span id="p-tap-count">0</span>/5)</h2>
-      <p class="muted">Ține telefonul în palmă (nu pe masă) și atinge fiecare punct cu degetul.</p>
-      <div id="p-tap-area" class="tap-area">
-        <svg class="recoil-svg" viewBox="0 0 240 34" preserveAspectRatio="none"><path id="p-recoil-wave" d="M0 17 H240" fill="none" stroke="var(--accent)" stroke-width="1.6"/></svg>
-      </div>
-      <div class="chips" id="p-tap-chips"></div>
-    </section>
-
-    <!-- 4. PROPRIOCEPTIE -->
-    <section id="p-draw" class="screen">
-      <div class="eyebrow">4 · Propriocepție</div>
-      <h2 id="p-draw-title">Memorează forma (2 s)</h2>
-      <p class="muted" id="p-draw-note">Privește forma și punctul verde de pornire.</p>
-      <canvas id="p-draw-canvas" class="draw-canvas"></canvas>
-      <div id="p-draw-bar-wrap">
-        <div class="countbar"><i id="p-draw-bar"></i></div>
-        <p class="muted small center" id="p-draw-sec" style="margin:6px 0 0">2,0 s</p>
-      </div>
-    </section>
-
-    <!-- 5. ABURIRE (BREATH CONDENSATION) -->
+    <!-- MODUL ACTIV: ABURIRE (BREATH CONDENSATION) -->
     <section id="p-breath" class="screen">
-      <div class="eyebrow">5 · Termodinamică · Aburire</div>
+      <div class="eyebrow" id="p-breath-eyebrow">Test activ · Termodinamică · Aburire</div>
       <h2 id="p-breath-title">Testul aburirii camerei</h2>
-      <p class="muted" id="p-breath-sub">Aerul cald și umed din plămâni condensează instant pe lentila rece și apoi se evaporă treptat.</p>
+      <p class="muted" id="p-breath-sub">Suflă aer CALD cu gura deschisă („haaa”, ca atunci când aburești ochelarii) — nu cu buzele țuguiate.</p>
 
-      <div id="p-breath-ready">
-        <div class="breath-tip">
-          <b>Cum funcționează (~8 s):</b><br>
-          1. Ține telefonul normal în față (1,5 s calibrare).<br>
-          2. Când apare semnalul, adu lentila frontală la ~5 cm de gură și <b>suflă aer CALD cu gura deschisă („haaa”, ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate.<br>
-          3. Îndepărtează telefonul și lasă aburul să se evapore singur (nu șterge lentila).
-        </div>
-        <div class="actions">
-          <button id="p-breath-go" class="primary">Pornește camera (~8 s)</button>
-          <button id="p-breath-skip" class="ghost">Nu pot folosi camera → continuă</button>
-        </div>
-      </div>
+      <div id="p-breath-notice" class="notice" style="margin:12px 0" hidden></div>
 
-      <div id="p-breath-live" class="breath-box" hidden>
+      <div id="p-breath-live" class="breath-box">
         <div class="breath-top">
           <video id="p-breath-vid" class="breath-vid" autoplay playsinline muted></video>
           <div style="flex:1;min-width:0">
-            <div class="breath-banner" id="p-breath-banner">Calibrare cameră (1,5 s)…</div>
+            <div class="breath-banner" id="p-breath-banner">Pornim camera frontală…</div>
             <p class="muted small" id="p-breath-hint" style="margin:6px 0 0">Ține telefonul normal în față, cu lentila liberă.</p>
           </div>
         </div>
@@ -123,21 +64,27 @@
         <p class="small msg bad" id="p-breath-err-msg"></p>
         <div class="actions">
           <button id="p-breath-retry" class="primary">Reîncearcă camera</button>
-          <button id="p-breath-skip2" class="ghost">Continuă fără cameră</button>
         </div>
       </div>
     </section>
 
+    <!-- MODULE SEPARATE (păstrate pentru ciclare viitoare când active: true) -->
+    <section id="p-still" class="screen"><div class="eyebrow">Tremur</div><div class="ring" id="p-ring"><span id="p-count">4</span></div></section>
+    <section id="p-prompt" class="screen"><div class="eyebrow" id="p-prompt-n"></div><div class="arrow-badge" id="p-arrow"></div><h2 class="center" id="p-prompt-text"></h2><div class="tilt-meter"><div class="tilt-fill" id="p-tilt"></div></div></section>
+    <section id="p-taps" class="screen"><div class="eyebrow">Newton</div><h2>Atinge punctele (<span id="p-tap-count">0</span>/5)</h2><div id="p-tap-area" class="tap-area"></div></section>
+    <section id="p-draw" class="screen"><div class="eyebrow">Propriocepție</div><h2 id="p-draw-title"></h2><p class="muted" id="p-draw-note"></p><canvas id="p-draw-canvas" class="draw-canvas"></canvas></section>
+
     <!-- DONE -->
     <section id="p-done" class="screen">
       <div class="eyebrow">Gata</div>
-      <h2 id="p-done-title">Introdu codul pe calculator</h2>
+      <h2 id="p-done-title">Introdu codul pe laptop</h2>
       <div id="p-verdict-solo" hidden>
         <div class="halo" id="p-halo"><div><div class="halo-num" id="p-halo-num">0</div><div class="halo-sub">din 100</div></div></div>
         <div class="verdict-big center" id="p-verdict-label"></div>
+        <p class="muted small center" id="p-verdict-sub"></p>
       </div>
       <div class="code-show" id="p-code"></div>
-      <p class="muted small" id="p-code-note">Codul e valabil doar pentru sesiunea curentă și doar pentru contul legat.</p>
+      <p class="muted small" id="p-code-note">Codul conține semnate scorul, telemetria aburirii și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.</p>
       <div class="layer" id="p-features"></div>
       <div class="actions">
         <button id="p-retry" class="ghost">Reia testul</button>
@@ -154,7 +101,7 @@
         <ol>
           <li>Deschide pagina prin <b>https://</b></li>
           <li>Ieși din modul privat / incognito</li>
-          <li>Pe iPhone: Setări → Safari → Mișcare și orientare / Cameră</li>
+          <li>Permite accesul la <b>Cameră</b> (și opțional Microfon) în setările browserului</li>
         </ol>
       </div>
       <div class="actions">

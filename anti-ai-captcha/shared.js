@@ -64,31 +64,65 @@
     const key = await crypto.subtle.importKey('raw', fromB64url(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
   }
-  // ---------- Cod de 12 caractere: scor + senzori + dispozitiv, semnat ----------
-  // 60 de biți = scor (7) | senzori funcționali (6) | amprentă dispozitiv (16) | HMAC trunchiat (31)
-  const CODE = { score: 7n, caps: 6n, dev: 16n, mac: 31n, chars: 12 };
+  // ---------- Registru modular de teste (1 pe verificare, ciclare automată) ----------
+  // Momentan doar testul cu aburul (`breath`) este activ; celelalte module rămân separate pentru extindere.
+  const TESTS = [
+    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~8 s', active: true },
+    { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false },
+    { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false },
+    { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false },
+  ];
+  const activeTests = () => TESTS.filter((t) => t.active);
+  const pickNextTest = (cursor = 0) => {
+    const list = activeTests();
+    return list[Math.abs(Math.floor(cursor || 0)) % list.length] || TESTS[0];
+  };
+
+  // ---------- Cod de 12 caractere: scor + senzori + dispozitiv + telemetrie, semnat ----------
+  // 60 de biți = scor (7) | senzori funcționali (6) | amprentă dispozitiv (12: hw6+id6) | telemetrie abur (15) | HMAC (20)
+  const CODE = { score: 7n, caps: 6n, dev: 12n, tel: 15n, mac: 20n, chars: 12 };
   const CAPS = [
-    { bit: 1, key: 'accel', name: 'accelerometru', required: true },
+    { bit: 1, key: 'accel', name: 'accelerometru', required: false },
     { bit: 2, key: 'gyro', name: 'giroscop', required: false },
-    { bit: 4, key: 'orient', name: 'orientare', required: true },
+    { bit: 4, key: 'orient', name: 'orientare', required: false },
     { bit: 8, key: 'mic', name: 'microfon', required: false },
     { bit: 16, key: 'touch', name: 'zona de atingere', required: false },
-    { bit: 32, key: 'cam', name: 'cameră (aburire)', required: false },
+    { bit: 32, key: 'cam', name: 'cameră (aburire)', required: true },
   ];
-  async function macBits(secret, nonce, s, caps, dev) {
-    const m = await hmac(secret, `cc2|${nonce}|${s}|${caps}|${dev}`);
-    const raw = (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
-    return raw >> (32n - CODE.mac);
+  function packBreathTel(tel) {
+    if (!tel) return 0;
+    const drop4 = Math.max(0, Math.min(15, Math.round((tel.dropPct || 0) / 100 * 15)));
+    const bright4 = Math.max(0, Math.min(15, Math.round(Math.min(1.2, (tel.brightPct || 0) / 100) / 1.2 * 15)));
+    const evap4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.evapS || 0) / 6 * 15)));
+    const flags3 = 1 | (tel.audioSync ? 2 : 0) | (tel.anomaly ? 4 : 0);
+    return (drop4 << 11) | (bright4 << 7) | (evap4 << 3) | flags3;
   }
-  // info = { caps: număr 0–63, dev: { hw: 0–255, id: 0–255 } }
+  function unpackBreathTel(bits) {
+    if (!(bits & 1)) return null;
+    return {
+      dropPct: Math.round(((bits >> 11) & 15) / 15 * 100),
+      brightPct: Math.round(((bits >> 7) & 15) / 15 * 120),
+      evapS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)),
+      audioSync: !!(bits & 2),
+      anomaly: !!(bits & 4),
+    };
+  }
+  async function macBits(secret, nonce, s, caps, dev, tel) {
+    const m = await hmac(secret, `cc3|${nonce}|${s}|${caps}|${dev}|${tel}`);
+    const raw = (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
+    return (raw >> (32n - CODE.mac)) & ((1n << CODE.mac) - 1n);
+  }
+  // info = { caps: 0–63, dev: { hw: 0–63, id: 0–63 }, tel?: { dropPct, brightPct, evapS, audioSync, anomaly } }
   async function makeCode(secret, nonce, score, info = {}) {
     const s = Math.max(0, Math.min(100, Math.round(score * 100)));
     const caps = (info.caps ?? 0) & 63;
-    const dev = (((info.dev && info.dev.hw) ?? 0) & 255) << 8 | (((info.dev && info.dev.id) ?? 0) & 255);
+    const dev = (((info.dev && info.dev.hw) ?? 0) & 63) << 6 | (((info.dev && info.dev.id) ?? 0) & 63);
+    const tel = packBreathTel(info.tel) & 0x7fff;
     let v = BigInt(s);
     v = (v << CODE.caps) | BigInt(caps);
     v = (v << CODE.dev) | BigInt(dev);
-    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev));
+    v = (v << CODE.tel) | BigInt(tel);
+    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel));
     let out = '';
     for (let i = CODE.chars - 1; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
     return out.match(/.{4}/g).join('-');
@@ -108,12 +142,19 @@
     const v = parseCode(code);
     if (v == null) return { ok: false, reason: 'format' };
     const mac = v & ((1n << CODE.mac) - 1n);
-    const dev = Number((v >> CODE.mac) & 0xffffn);
-    const caps = Number((v >> (CODE.mac + CODE.dev)) & 63n);
-    const s = Number(v >> (CODE.mac + CODE.dev + CODE.caps));
+    const telBits = Number((v >> CODE.mac) & 0x7fffn);
+    const dev = Number((v >> (CODE.mac + CODE.tel)) & 0xfffn);
+    const caps = Number((v >> (CODE.mac + CODE.tel + CODE.dev)) & 63n);
+    const s = Number(v >> (CODE.mac + CODE.tel + CODE.dev + CODE.caps));
     if (s > 100) return { ok: false, reason: 'mac' };
-    if ((await macBits(secret, nonce, s, caps, dev)) !== mac) return { ok: false, reason: 'mac' };
-    return { ok: true, score: s / 100, caps, dev: { hw: dev >> 8, id: dev & 255 } };
+    if ((await macBits(secret, nonce, s, caps, dev, telBits)) !== mac) return { ok: false, reason: 'mac' };
+    return {
+      ok: true,
+      score: s / 100,
+      caps,
+      dev: { hw: dev >> 6, id: dev & 63 },
+      tel: unpackBreathTel(telBits),
+    };
   }
   const capsList = (caps) => CAPS.map((c) => ({ ...c, ok: !!(caps & c.bit) }));
   const missingRequired = (caps) => CAPS.filter((c) => c.required && !(caps & c.bit));
@@ -137,7 +178,7 @@
     const model = (ua.match(/\(([^)]+)\)/) || [])[1] || ua; // ex. „Linux; Android 14; SM-S911B”
     const scr = [screen.width, screen.height].sort((a, b) => a - b).join('x');
     const hw = [model.replace(/[\d_.]+(?=[;)]|$)/g, ''), scr, window.devicePixelRatio, navigator.hardwareConcurrency, navigator.maxTouchPoints].join('|');
-    return { hw: fnv8(hw), id: fnv8(id) };
+    return { hw: fnv8(hw) & 63, id: fnv8(id) & 63 };
   }
 
   // ---------- Comenzi aleatorii pentru telefon ----------
@@ -768,6 +809,81 @@
     return f;
   }
 
+  function summarizeBreath(breath) {
+    const features = analyzeBreath(breath);
+    let wsum = 0, ssum = 0;
+    for (const ft of features) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
+    const score = wsum > 0 ? ssum / wsum : 0;
+    const frames = (breath && breath.frames) || [];
+    const calEnd = (breath && breath.calEnd) ?? 1500;
+    const promptAt = (breath && breath.promptAt) ?? (calEnd + 1000);
+    if (frames.length < 10) return { features, score, tel: null, S0: 0, B0: 0 };
+
+    const sSm = movingAvg(frames.map((fr) => fr.s), 3);
+    const bSm = movingAvg(frames.map((fr) => fr.b), 3);
+    const calIdx = [];
+    for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
+    if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
+    const S0 = Math.max(0.1, median(calIdx.map((i) => sSm[i])));
+    const B0 = Math.max(1, median(calIdx.map((i) => bSm[i])));
+
+    let minIdx = -1, sMin = S0;
+    for (let i = 0; i < frames.length; i++) {
+      if (frames[i].t >= promptAt && frames[i].t <= promptAt + 4800 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
+    }
+    const dropPct = Math.max(0, Math.min(100, Math.round((1 - sMin / S0) * 100)));
+    const fogThr = Math.max(0.70 * S0, sMin + 0.35 * (S0 - sMin));
+    const fogB = [];
+    for (let i = 0; i < frames.length; i++) if (frames[i].t >= promptAt && sSm[i] <= fogThr) fogB.push(bSm[i]);
+    const brightPct = Math.round((fogB.length ? median(fogB) : B0) / B0 * 100);
+    const drop = S0 - sMin;
+    let evapS = 0;
+    if (minIdx >= 0 && drop >= 0.2 * S0) {
+      let t75 = null;
+      for (let i = minIdx; i < frames.length; i++) {
+        if (sSm[i] >= sMin + 0.75 * drop) { t75 = frames[i].t; break; }
+      }
+      evapS = +((((t75 != null ? t75 : frames[frames.length - 1].t) - frames[minIdx].t) / 1000).toFixed(1));
+    }
+    const audioFt = features.find((x) => x.name.includes('audio'));
+    const brightFt = features.find((x) => x.name.includes('luminozității'));
+    const evapFt = features.find((x) => x.name.includes('evaporare'));
+    const tel = {
+      dropPct,
+      brightPct,
+      evapS,
+      audioSync: !!(audioFt && audioFt.score >= 0.9),
+      anomaly: !!((brightFt && brightFt.score <= 0.15) || (evapFt && evapFt.score <= 0.15)),
+    };
+    return { features, score, tel, S0, B0 };
+  }
+
+  function framesFromTel(tel) {
+    if (!tel) return null;
+    const S0 = 18, B0 = 135, calEnd = 1500, promptAt = 2400;
+    const tOnset = promptAt + 600, tMin = tOnset + 450;
+    const sMin = S0 * (1 - Math.min(0.92, (tel.dropPct || 0) / 100));
+    const bFog = B0 * Math.max(0.12, Math.min(1.15, (tel.brightPct || 100) / 100));
+    const tau = Math.max(0.15, (tel.evapS || 0.2) / 1.4) * 1000;
+    const tEnd = Math.max(6800, tMin + tau * 2.4 + 400);
+    const frames = [];
+    for (let t = 0; t <= tEnd; t += 40) {
+      let s = S0, b = B0;
+      if (t >= tOnset && t <= tMin) {
+        const u = (t - tOnset) / (tMin - tOnset);
+        s = S0 - (S0 - sMin) * u;
+        b = B0 - (B0 - bFog) * u;
+      } else if (t > tMin) {
+        const dt = t - tMin;
+        const rec = tel.anomaly && tel.evapS < 0.4 ? (dt > 120 ? 1 : 0) : (1 - Math.exp(-dt / tau));
+        s = sMin + (S0 - sMin) * rec;
+        b = bFog + (B0 - bFog) * rec;
+      }
+      frames.push({ t, s, b });
+    }
+    return { frames, calEnd, promptAt, S0, B0 };
+  }
+
   function drawBreathChart(canvas, frames, calEnd, promptAt, S0, B0) {
     if (!canvas) return;
     const dpr = window.devicePixelRatio || 1;
@@ -1329,9 +1445,10 @@
 
   root.CC = {
     cryptoReady, randomToken, makeCode, verifyCode, parseCode,
+    TESTS, activeTests, pickNextTest,
     CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,
-    analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, analyzeBody,
+    analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,
     runBreathCapture,
     synthPhoneHuman: (o) => synthPhone(true, o),
     synthPhoneEmulator: (o) => synthPhone(false, o),

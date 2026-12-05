@@ -2,7 +2,7 @@
 
 /* ============================================================
    Panou admin: acces doar pentru conturile cu rol de admin
-   („stefan” e admin permanent; el poate face și alți admini).
+   („stefan” și „rares” sunt admini permanenți; pot face și alți admini).
    Lucrează direct pe conturile din auth.js (profil, telefon, rol).
    ============================================================ */
 (function () {
@@ -58,12 +58,25 @@
     show('a-login');
   }
 
+  function renderModules() {
+    const box = $('#modules');
+    if (!box || !window.CC || !CC.TESTS) return;
+    box.replaceChildren();
+    for (const t of CC.TESTS) {
+      box.append(h('div', { class: 'mod-card' + (t.active ? ' on' : '') },
+        h('div', { class: 'mod-badge' }, t.active ? 'Activ în ciclu' : 'Pregătit (inactiv)'),
+        h('div', { style: 'font-weight:700' }, t.short),
+        h('div', { class: 'muted small' }, `${t.name} · ${t.duration}`)));
+    }
+  }
+
   function enter(u) {
     me = u;
     notice(null);
     $('#who').textContent = u;
     $('#who').hidden = false;
     $('#logout').hidden = false;
+    renderModules();
     renderUsers();
     show('a-panel');
   }
@@ -143,7 +156,7 @@
         : h('button', { class: 'ghost sm', onclick: () => {
           setProfile(a.user, (q) => {
             const t = Date.now() + (q.timeOffset || 0);
-            const dev = q.lastDevice ? { hw: q.lastDevice.hw, id: q.lastDevice.id } : { hw: Math.floor(Math.random() * 256), id: Math.floor(Math.random() * 256) };
+            const dev = q.lastDevice ? { hw: q.lastDevice.hw, id: q.lastDevice.id } : { hw: Math.floor(Math.random() * 64), id: Math.floor(Math.random() * 64) };
             q.phone = { secret: randomSecret(), linkedAt: t, lastCheck: t, firstScore: 0.95, simulated: true, dev, caps: 63 };
             q.lastDevice = { ...dev, caps: 63, t };
           });
