@@ -598,7 +598,7 @@ function mount(host, data, opts = {}) {
   const back = el('button', 'b3-back', '← Înapoi la corp');
   back.type = 'button';
   back.hidden = true;
-  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe o zonă');
+  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe ochi, gură sau palmă pentru testul acelei zone');
   const ctaWrap = el('div', 'b3-cta');
   ctaWrap.hidden = true;
   const panel = el('aside', 'b3-panel');
@@ -631,6 +631,13 @@ function mount(host, data, opts = {}) {
   go.type = 'button';
   go.hidden = !opts.primary;
   if (opts.primary) { go.textContent = opts.primary.label; go.addEventListener('click', () => opts.primary.onClick()); }
+  // buton rapid pentru test aleatoriu (când nu există panourile laterale sau pe mobil)
+  let randBtn = null;
+  if (opts.onRandomTest && !opts.docks) {
+    randBtn = el('button', 'b3-rand', '🎲 Test aleatoriu');
+    randBtn.type = 'button';
+    randBtn.addEventListener('click', () => opts.onRandomTest());
+  }
   // pe ecrane înguste panourile laterale se deschid peste scenă
   const dockBtn = el('button', 'b3-dockbtn', 'Profil');
   dockBtn.type = 'button';
@@ -642,7 +649,7 @@ function mount(host, data, opts = {}) {
     dockBtn.textContent = open ? '× Închide' : 'Profil';
     if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
   });
-  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, back, hint, ctaWrap, panel);
+  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
 
   let renderer;
   try {

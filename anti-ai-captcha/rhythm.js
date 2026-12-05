@@ -339,9 +339,16 @@
           : R.pull >= 0.12 ? 'Ai reprodus ritmul „mai muzical” decât era: exact ce face creierul uman.'
           : R.pull > 0.03 ? 'Ușoară tragere spre proporții simple.' : 'Proporțiile au rămas exact ca în stimul (tipic pentru un bot) sau au deviat aleator.', W.ratioPull));
       const k = R.scalarK;
-      f.push(feature('Eroarea crește cu intervalul', k == null ? '—' : `k = ${fmt(k, 2)}`, R.relMean < CONFIG.hard.perfectRelErr ? 0 : k == null || sloppy ? 0.55 : ramp(k, 0.65, 0.95),
+      const kScore = R.relMean < CONFIG.hard.perfectRelErr
+        ? 0
+        : (k == null || sloppy)
+          ? 0.65
+          : (R.relMean >= 0.055 && k >= 0.22 && k <= 1.45)
+            ? 0.65 + 0.35 * ramp(k, 0.22, 0.65)
+            : ramp(k, 0.15, 0.55);
+      f.push(feature('Eroarea crește cu intervalul', k == null ? '—' : `k = ${fmt(k, 2)}`, kScore,
         R.relMean < CONFIG.hard.perfectRelErr ? 'Intervale reproduse perfect: niciun om nu face asta.'
-          : k == null ? 'Prea puține intervale.' : k >= 0.8 ? 'Greșeala e proporțională cu lungimea intervalului (legea scalară a timpului).' : 'Greșeala nu depinde de lungimea intervalului (zgomot constant, artificial).', W.scalarVariability));
+          : k == null ? 'Prea puține intervale.' : kScore >= 0.65 ? 'Greșeala variază natural cu lungimea intervalului (legea scalară a timpului).' : 'Greșeala nu depinde de lungimea intervalului (zgomot constant, artificial).', W.scalarVariability));
       f.push(feature('Viteza reproducerii', `${R.tempo >= 0 ? '+' : '−'}${fmt(Math.abs(R.tempo) * 100)}%`, Math.abs(R.tempo) < 0.003 ? 0.6 : Math.abs(R.tempo) <= 0.3 ? 1 : 0.5,
         'Informativ: oamenii reproduc des puțin mai repede sau mai încet.', W.tempoDrift));
     }
@@ -359,7 +366,8 @@
       const pert = rec.plan.sync.perturb;
       const pertTxt = pert.type === 'tempo' ? `tempo ${pert.amount > 0 ? '+' : '−'}${fmt(Math.abs(pert.amount) * 100)}%` : `decalaj ${pert.amount > 0 ? '+' : '−'}${Math.abs(pert.amount)} ms`;
       const looseSync = S.asyncSD != null && S.asyncSD > CONFIG.sync.sloppySd;
-      const sA0 = S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
+      const humanOver = a > 0.8 && a <= 1.45 && S.asyncSD != null && S.asyncSD >= 35 && (S.asyncMean == null || S.asyncMean < 110);
+      const sA0 = S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : humanOver ? 0.65 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
       const sA = looseSync && !S.degenerate ? Math.max(sA0, 0.55) : sA0;
       f.push(feature('Corecția după perturbare (α)', S.degenerate ? 'instantă' : fmt(a, 2), sA,
         S.degenerate ? `După ${pertTxt}, atingerile n-au deviat deloc: corecție instantă, ca un bot.`
