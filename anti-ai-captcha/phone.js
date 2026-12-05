@@ -89,9 +89,11 @@
   $('#p-title').textContent = ctx.mode === 'pair'
     ? 'Leagă telefonul · Testul aburirii'
     : 'Testul aburirii camerei';
-  $('#p-lead').textContent = ctx.mode === 'pair'
-    ? 'Faci un singur test (~8 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
-    : 'Faci un singur test (~8 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
+  $('#p-lead').textContent = currentTest.id === 'iris'
+    ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
+    : ctx.mode === 'pair'
+      ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
+      : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
   if (!window.isSecureContext) {
     $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar browserul blochează camera și microfonul.';
   }
@@ -174,17 +176,78 @@
     onBreathComplete(out.breath);
   }
 
+  // ---------- Modul: Ochi viu (reflexul pupilar la lumină) ----------
+  async function runPupilTest(noticeText = null) {
+    if (breathRunner) { breathRunner.cancel(); breathRunner = null; }
+    show('p-breath');
+    setPhaseBar(0);
+    const nEl = $('#p-breath-notice');
+    nEl.hidden = !noticeText;
+    nEl.textContent = noticeText || '';
+    $('#p-breath-eyebrow').textContent = soloAttempts.length ? 'Confirmare (Testul 2) · Ochi viu' : 'Test activ · Ochi viu (reflex pupilar)';
+    $('#p-breath-live').hidden = false;
+    $('#p-breath-err').hidden = true;
+    const banner = $('#p-breath-banner'), hint = $('#p-breath-hint'), chips = $('#p-breath-chips');
+    banner.className = 'breath-banner';
+    banner.textContent = 'Pornim camera frontală…';
+    hint.textContent = 'Ține un ochi la ~15–20 cm de camera frontală, în centru.';
+    chips.replaceChildren();
+
+    breathRunner = CC.runPupilCapture({
+      videoEl: $('#p-breath-vid'),
+      chartCanvas: $('#p-breath-chart'),
+      flashEl: $('#p-flash'),
+      nonce: ctx.nonce || CC.randomToken(6),
+      onStatus: (st) => {
+        if (st.stage === 'cal') {
+          setPhaseBar(0);
+          banner.className = 'breath-banner';
+          banner.textContent = `Calibrare (${(st.leftMs / 1000).toFixed(1).replace('.', ',')} s)…`;
+          hint.textContent = 'Privește drept în camera frontală.';
+        } else if (st.stage === 'wait') {
+          setPhaseBar(0);
+          banner.className = 'breath-banner';
+          banner.textContent = 'Pregătește-te… ecranul se va face alb';
+          hint.textContent = 'Nu clipi și nu te mișca.';
+        } else if (st.stage === 'flash' || st.stage === 'dark') {
+          setPhaseBar(st.stage === 'flash' ? 1 : 2);
+        }
+      },
+    });
+    const out = await breathRunner.promise;
+    breathRunner = null;
+    if (out.error === 'cancelled') return;
+    if (out.error) {
+      $('#p-breath-live').hidden = true;
+      $('#p-breath-err').hidden = false;
+      $('#p-breath-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
+      return;
+    }
+    const sum = CC.summarizePupil(out.pupil);
+    finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest });
+  }
+
   // Hartă modulară de teste: când se activează teste noi în CC.TESTS, ele se leagă aici.
   const RUNNERS = {
     breath: runBreathTest,
+    iris: runPupilTest,
   };
 
   async function onBreathComplete(breath) {
     const sum = CC.summarizeBreath(breath);
+    finishTest(sum, {
+      hasCam: !!(breath && breath.frames && breath.frames.length >= 25),
+      hasMic: !!(breath && breath.audio && breath.audio.length >= 10),
+      tel: sum.tel, title: 'Testul aburirii', retry: runBreathTest,
+    });
+  }
+
+  // Finalul comun al oricărui test: confirmare în modul solo, verdict sau cod semnat pentru laptop.
+  async function finishTest(sum, o) {
     // În modul solo, dacă primul test nu e convingător (< 65/100), cerem automat al doilea test.
     if (ctx.mode === 'solo' && soloAttempts.length === 0 && sum.score < 0.65) {
       soloAttempts.push(sum);
-      return runBreathTest(`Scor la primul test: ${Math.round(sum.score * 100)}/100. Nu suntem încă convinși că ești om — mai fă un test de confirmare.`);
+      return o.retry(`Scor la primul test: ${Math.round(sum.score * 100)}/100. Nu suntem încă convinși că ești om — mai fă un test de confirmare.`);
     }
 
     soloAttempts.push(sum);
@@ -201,7 +264,7 @@
     if (ctx.mode === 'solo') {
       $('#p-code').hidden = true;
       $('#p-code-note').hidden = true;
-      $('#p-done-title').textContent = soloAttempts.length > 1 ? 'Rezultat (după 2 teste)' : 'Rezultat · Testul aburirii';
+      $('#p-done-title').textContent = soloAttempts.length > 1 ? 'Rezultat (după 2 teste)' : `Rezultat · ${o.title}`;
       $('#p-verdict-solo').hidden = false;
       const halo = $('#p-halo');
       halo.className = 'halo ' + tone;
@@ -221,10 +284,8 @@
     } else {
       let code;
       try {
-        const hasCam = !!(breath && breath.frames && breath.frames.length >= 25);
-        const hasMic = !!(breath && breath.audio && breath.audio.length >= 10);
-        const caps = (hasCam ? 32 : 0) | (hasMic ? 8 : 0);
-        code = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps, dev: CC.deviceTag(), tel: sum.tel });
+        const caps = (o.hasCam ? 32 : 0) | (o.hasMic ? 8 : 0);
+        code = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps, dev: CC.deviceTag(), tel: o.tel || undefined });
       } catch {
         return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
       }
@@ -241,7 +302,8 @@
     box.replaceChildren();
     const head = document.createElement('div');
     head.className = 'layer-head';
-    head.innerHTML = '<span class="layer-title">Testul aburirii · Semnale</span>';
+    head.innerHTML = '';
+    head.append(Object.assign(document.createElement('span'), { className: 'layer-title', textContent: `${o.title} · Semnale` }));
     const sc = document.createElement('span');
     sc.className = 'layer-score ' + tone;
     sc.textContent = String(pct);
@@ -319,7 +381,7 @@
   }
 
   $('#p-start').addEventListener('click', start);
-  $('#p-breath-retry').addEventListener('click', () => runBreathTest());
+  $('#p-breath-retry').addEventListener('click', () => (RUNNERS[activeTestId] || runBreathTest)());
   $('#p-retry').addEventListener('click', start);
   $('#p-err-retry').addEventListener('click', gate);
   gate();

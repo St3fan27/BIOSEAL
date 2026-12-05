@@ -201,6 +201,16 @@ node start.mjs --port 9443
 
 ### Admin
 
+### Testul „Ochi viu” (reflexul pupilar la lumină)
+
+- **Ce face utilizatorul:** ține un ochi la ~15–20 cm de cameră (webcam-ul laptopului sau camera frontală a telefonului). La un moment aleatoriu (din `nonce`) ecranul devine **alb**, apoi **negru**; ecranul însuși e sursa de lumină.
+- **Ce măsurăm:** într-o regiune centrală, fracția de pixeli întunecați (pupila) și luminozitatea imaginii, ~30 cadre/s.
+- **Cheia anti-fals:** o poză sau un ecran urmează doar luminozitatea globală. O pupilă vie **continuă să se contracte după ce lumina s-a stabilizat** (latență fiziologică ~0,4–0,9 s) și **se dilată după ce întunericul s-a stabilizat**. Măsurăm doar schimbarea de după platoul de lumină, iar deriva luminozității (auto-expunerea camerei) scade încrederea.
+- **Semnale:** contracția suplimentară a pupilei, latența (timpul până la 90% din contracție), dilatarea la întuneric. Comparația cu istoricul contului folosește aceleași trei măsurători.
+- **În simulare:** om 73–100 (median 90), reacție slabă ~55 (cere confirmare), poză/ecran 16 median, maxim 54 (nu trece niciodată).
+- **Disponibil:** laptop (webcam) și telefon (QR). Pe telefon, scorul ajunge pe laptop prin codul semnat de 12 caractere. Apare în panoul de admin ca test **gata**: „Rulează acum” sau „Adaugă în ciclu”.
+- **Limite:** depinde de lumina din cameră (merge cel mai bine fără lumină puternică) și de calitatea camerei; ochelarii cu reflexii adaugă zgomot. Nu facem recunoaștere de identitate și nu stocăm imaginea ochiului — doar seria temporală a mărimii pupilei.
+
 ### Alegerea testelor (admin)
 
 - În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).

@@ -444,6 +444,7 @@ function startTest() {
   saveProfile();
 
   const chosen = adminForcedTest || pickTestForAccount();
+  state.forcedTestId = adminForcedTest ? adminForcedTest.id : null; // testul ales de admin rămâne și la confirmare
   adminForcedTest = null;
   state.activeTest = chosen;
   setNotice(profile.watch > 0
@@ -479,7 +480,8 @@ function next() {
     show('dilemma');
   } else if (step === 'ball') {
     startBall();
-  } else if (step === 'breath') {
+  } else if (step === 'breath' || (CC.testById(step) && CC.testById(step).ready)) {
+    // Orice test din registrul CC.TESTS folosește ecranul de test cu cameră (aburire, ochi viu, …).
     startBreathStep();
   } else if (step === 'phone') {
     startPhoneStep();
@@ -1043,6 +1045,11 @@ const PERSONAL_METRICS = {
     { k: 'dropPct', label: 'Scăderea clarității', unit: '%', d: 0, abs: 12 },
     { k: 'brightPct', label: 'Luminozitatea în abur', unit: '%', d: 0, abs: 12 },
   ],
+  iris: [
+    { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0, rel: 0.35, abs: 6 },
+    { k: 'latencyMs', label: 'Latența reflexului', unit: ' ms', d: 0, rel: 0.25, abs: 120 },
+    { k: 'dilatePct', label: 'Dilatarea la întuneric', unit: '%', d: 0, rel: 0.4, abs: 6 },
+  ],
 };
 const sourceKind = (attempt) => (/telefon/i.test(attempt.source || '') ? 'phone' : 'laptop');
 const personalSamples = (testId, kind) => ((profile.testStats || {})[testId] || []).filter((x) => x.kind === kind).slice(-PERSONAL.window);
@@ -1113,8 +1120,10 @@ function rememberTestResult(attempt) {
 }
 
 function featuresFromTel(tel, score) {
-  if (!tel) {
-    return [feature('Testul aburirii (telefon)', `${Math.round(score * 100)}/100`, score, 'Rezultat semnat HMAC primit de pe telefon.')];
+  if (!tel || isIrisTest()) {
+    const name = (state.activeTest && state.activeTest.short) || 'Test';
+    return [feature(`${name} (telefon)`, `${Math.round(score * 100)}/100`, score,
+      'Analizat pe telefon; scorul a ajuns aici semnat HMAC, legat de această sesiune.')];
   }
   // Codul de 12 caractere aduce scorul calculat pe telefon + măsurătorile esențiale.
   const tau = tel.tauS ?? 0;
@@ -1126,6 +1135,32 @@ function featuresFromTel(tel, score) {
     feature('Curba de revenire', tau ? `τ ≈ ${fmt(tau, 1)} s` : 'lipsă', tau && tau >= 0.4 ? 1 : 0.1,
       tau && tau >= 0.4 ? 'Evaporare treptată a condensului.' : 'Fără evaporare treptată (revenire bruscă sau lipsă de condens).'),
   ];
+}
+
+// Textele ecranului de test, în funcție de testul activ (aburire / ochi viu / teste viitoare).
+const isIrisTest = () => !!(state.activeTest && state.activeTest.id === 'iris');
+function applyTestUi(round, thrPct) {
+  const iris = isIrisTest();
+  $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
+  $('#b-tip').innerHTML = iris
+    ? '<b>Instrucțiune (~12 s):</b> apropie <b>un ochi</b> de cameră (~15–20 cm), în centrul imaginii, și privește drept în lentilă. La un moment aleatoriu ecranul se face <b>alb</b>, apoi <b>negru</b>: nu clipi și nu te mișca. Pupila unui ochi viu se strânge la lumină și se lărgește la întuneric. Merge cel mai bine într-o cameră nu foarte luminoasă.'
+    : '<b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.';
+  $('#b-amb-row').hidden = iris;
+  $('#b-amb-fine').hidden = iris;
+  $('#b-optA-text').textContent = iris
+    ? 'Rulează testul direct aici pe webcam: ecranul laptopului face flash-ul, camera urmărește pupila.'
+    : 'Rulează testul direct aici pe webcam + microfon, cu grafic live al evaporării.';
+  $('#b-optB-text').textContent = iris
+    ? 'Scanează cu telefonul, fă testul cu camera frontală și scrie codul de 12 caractere.'
+    : 'Scanează cu telefonul, fă testul aburirii și scrie codul de 12 caractere.';
+  $('#b-go').textContent = iris ? 'Pornește camera laptopului (~12 s)' : 'Pornește camera laptopului (~15 s)';
+  $('#b-sim-human').textContent = iris ? 'Simulează Om (ochi viu)' : 'Simulează Om (abur real)';
+  $('#b-sim-finger').textContent = iris ? 'Simulează Poză / ecran (respins)' : 'Simulează Deget pe cameră (respins)';
+  $('#b-sub').textContent = round === 1
+    ? (iris
+      ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
+      : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`)
+    : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
 }
 
 function renderBreathQr() {
@@ -1149,12 +1184,7 @@ function startBreathStep() {
   $('#b-eyebrow').textContent = round === 1
     ? `Verificare · Test activ (1/${activeCount} în ciclu) · ${testMeta.short}`
     : `Confirmare · Testul 2 din 2 · ${testMeta.short}`;
-  $('#b-title').textContent = round === 1
-    ? 'Testul aburirii camerei'
-    : 'Test suplimentar de confirmare';
-  $('#b-sub').textContent = round === 1
-    ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`
-    : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
+  applyTestUi(round, thrPct);
   $('#b-ready').hidden = false;
   $('#b-live').hidden = true;
   $('#b-err').hidden = true;
@@ -1196,15 +1226,66 @@ async function verifyBreathCode() {
     source: 'Telefon legat (cod HMAC)',
     score: r.score,
     env: ambient,
-    features: [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
+    features: isIrisTest() ? featuresFromTel(null, r.score) : [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
       `Trimise telefonului prin QR; evaporare așteptată ×${fmt(CC.ambientFactors(ambient, false).tauMult, 1)}.`)],
-    tel: r.tel,
+    tel: isIrisTest() ? null : r.tel,
     breath: null,
     at: clock(),
   });
 }
 
+// Testul „Ochi viu” pe webcam: ecranul laptopului face flash-ul, camera urmărește pupila.
+async function launchDesktopPupil() {
+  stopDesktopBreath();
+  $('#b-ready').hidden = true;
+  $('#b-err').hidden = true;
+  $('#b-live').hidden = false;
+  const banner = $('#b-banner'), hint = $('#b-hint'), chips = $('#b-chips');
+  banner.className = 'breath-banner';
+  banner.textContent = 'Pornim camera…';
+  hint.textContent = 'Apropie un ochi de cameră, în centrul imaginii.';
+  chips.replaceChildren();
+  desktopBreathRunner = CC.runPupilCapture({
+    videoEl: $('#b-vid'),
+    chartCanvas: $('#b-chart'),
+    flashEl: $('#flash-overlay'),
+    nonce: CC.randomToken(6),
+    laptop: true,
+    onStatus: (st) => {
+      if (st.stage === 'cal') {
+        banner.className = 'breath-banner';
+        banner.textContent = `Calibrare (${(st.leftMs / 1000).toFixed(1).replace('.', ',')} s)…`;
+        hint.textContent = 'Privește drept în cameră, cu un ochi în centrul imaginii.';
+      } else if (st.stage === 'wait') {
+        banner.className = 'breath-banner';
+        banner.textContent = 'Pregătește-te… ecranul se va face alb';
+        hint.textContent = 'Nu clipi și nu te mișca.';
+      } else if (st.stage === 'flash' || st.stage === 'dark') {
+        banner.className = 'breath-banner warn';
+        banner.textContent = st.stage === 'flash' ? 'Lumină — privește camera' : 'Întuneric — privește camera';
+      }
+    },
+  });
+  const out = await desktopBreathRunner.promise;
+  desktopBreathRunner = null;
+  if (out.error === 'cancelled') return;
+  if (out.error) {
+    $('#b-live').hidden = true;
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
+    return;
+  }
+  const sum = CC.summarizePupil(out.pupil);
+  const testMeta = state.activeTest || CC.testById('iris');
+  onAttemptDone({
+    round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
+    source: 'Camera laptopului (live)', score: sum.score, features: sum.features, tel: sum.tel,
+    env: ambient, breath: null, pupil: out.pupil, at: clock(),
+  });
+}
+
 async function launchDesktopBreath() {
+  if (isIrisTest()) return launchDesktopPupil();
   stopDesktopBreath();
   $('#b-ready').hidden = true;
   $('#b-err').hidden = true;
@@ -1278,6 +1359,17 @@ async function launchDesktopBreath() {
 }
 
 function runSimBreath(kind) {
+  if (isIrisTest()) {
+    const pupil = kind === 'human' ? CC.synthPupilHuman() : kind === 'finger' ? CC.synthPupilStatic() : CC.synthPupilUnsure();
+    const sum = CC.summarizePupil(pupil);
+    const testMeta = state.activeTest;
+    onAttemptDone({
+      round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
+      source: `Simulare Admin (${kind === 'finger' ? 'poză / ecran' : kind})`, score: sum.score,
+      env: ambient, features: sum.features, tel: sum.tel, breath: null, pupil, at: clock(),
+    });
+    return;
+  }
   let breath;
   if (kind === 'human') breath = CC.synthBreathHuman({ laptop: true, env: ambient });
   else if (kind === 'finger') breath = CC.synthBreathOccluded();
@@ -1322,7 +1414,7 @@ function onAttemptDone(attempt) {
   // Nu suntem convinși (scor mic SAU rezultat foarte diferit de istoricul contului) → încă un test.
   if ((attempt.score < thr || suspicious) && state.attempts.length < 2) {
     state.escalated = true;
-    state.activeTest = pickTestForAccount(attempt.testId);
+    state.activeTest = state.forcedTestId ? CC.testById(state.forcedTestId) : pickTestForAccount(attempt.testId);
     setNotice(suspicious
       ? `Rezultatul diferă mult de testele tale anterioare. Mai fă un test de confirmare.`
       : `Scor la primul test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, 'warn');
@@ -1378,7 +1470,8 @@ function finalizeVerification() {
       round: a.round, testName: a.testName, source: a.source, score: a.score, tel: a.tel, features: a.features,
     })),
     chartBreath: lastAttempt.breath || null,
-    chartTel: lastAttempt.tel || null,
+    chartPupil: lastAttempt.pupil || null,
+    chartTel: lastAttempt.pupil ? null : (lastAttempt.tel || null),
     rep: {
       before: repSummary.before, after: repSummary.after, delta: repSummary.delta,
       tierBefore: repSummary.tierBefore.name, tierAfter: repSummary.tierAfter.name, reasons: repSummary.reasons,
@@ -1387,7 +1480,7 @@ function finalizeVerification() {
   };
   state.lastReport = report;
   if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
-  profile.lastReport = { ...report, chartBreath: null }; // păstrăm telemetria compactă în localStorage
+  profile.lastReport = { ...report, chartBreath: null, chartPupil: null }; // păstrăm telemetria compactă în localStorage
   profile.history.push({
     t: clock(), score: Math.round(finalScore * 100), tone, gain: profile.rep - before,
     fp: {}, integrity: 'n/a', phone: state.phoneProof ? Math.round(state.phoneProof.score * 100) : null,
@@ -1464,9 +1557,9 @@ function renderReport(rpt, repObj) {
   const sub = {
     human: rpt.rounds.length > 1
       ? 'Primul test a fost la limită, dar al doilea test a confirmat prezența fizică umană. Reputația a fost ajustată.'
-      : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.',
+      : (rpt.chartPupil ? 'Reacția pupilei la lumină a confirmat un ochi viu din prima încercare. Acces permis.' : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.'),
     unsure: 'Nici după al doilea test semnalul nu a atins pragul de convingere. Reputația a scăzut ușor.',
-    bot: 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
+    bot: rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
   }[tone];
 
   $('#r-eyebrow').textContent = `Raport de verificare pe laptop · ${rpt.id}`;
@@ -1483,7 +1576,18 @@ function renderReport(rpt, repObj) {
   const chartCard = $('#r-chart-card');
   const chartCanvas = $('#r-breath-chart');
   let plot = null;
-  if (rpt.chartBreath && rpt.chartBreath.frames && rpt.chartBreath.frames.length >= 10) {
+  let pupilPlot = null;
+  if (rpt.chartPupil && rpt.chartPupil.frames && rpt.chartPupil.frames.length >= 10) {
+    const ps = CC.summarizePupil(rpt.chartPupil);
+    pupilPlot = { ...rpt.chartPupil, p0: ps.p0 };
+  }
+  $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
+  $('#r-foot').textContent = `Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
+  if (pupilPlot) {
+    chartCard.hidden = false;
+    $('#r-chart-src').textContent = 'Primul marcaj = ecranul devine alb, al doilea = negru. O pupilă vie se micșorează după flash și crește la întuneric.';
+    requestAnimationFrame(() => CC.drawPupilChart(chartCanvas, pupilPlot.frames, pupilPlot.flashAt, pupilPlot.darkAt, pupilPlot.p0));
+  } else if (rpt.chartBreath && rpt.chartBreath.frames && rpt.chartBreath.frames.length >= 10) {
     const sum = CC.summarizeBreath(rpt.chartBreath);
     plot = { frames: rpt.chartBreath.frames, calEnd: rpt.chartBreath.calEnd, promptAt: rpt.chartBreath.promptAt, S0: sum.S0, B0: sum.B0, src: 'Date live capturate pe laptop' };
   } else if (rpt.chartTel) {
@@ -1494,7 +1598,7 @@ function renderReport(rpt, repObj) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = plot.src;
     requestAnimationFrame(() => CC.drawBreathChart(chartCanvas, plot.frames, plot.calEnd, plot.promptAt, plot.S0, plot.B0));
-  } else {
+  } else if (!pupilPlot) {
     chartCard.hidden = true;
   }
 

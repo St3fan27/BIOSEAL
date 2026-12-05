@@ -158,10 +158,10 @@
       <p class="muted" id="b-sub">Aerul cald și umed din plămâni condensează pe lentila rece și se evaporă treptat în 1–5 secunde. După test primești raportul complet aici pe laptop.</p>
 
       <div id="b-ready">
-        <div class="breath-tip">
+        <div class="breath-tip" id="b-tip">
           <b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.
         </div>
-        <div class="amb-row">
+        <div class="amb-row" id="b-amb-row">
           <span class="amb-label">Unde faci testul?</span>
           <div class="seg" role="group" aria-label="Locul testului">
             <button id="amb-in" class="seg-btn on" type="button">🏠 În interior</button>
@@ -169,17 +169,17 @@
           </div>
           <span class="amb-text" id="amb-text">Condiții: se determină…</span>
         </div>
-        <p class="fine amb-fine">Temperatura și umiditatea schimbă cât de repede se evaporă aburul. Pentru vreme folosim locația aproximativă (~10 km), trimisă doar către Open-Meteo; fără permisiune folosim valori obișnuite de interior.</p>
+        <p class="fine amb-fine" id="b-amb-fine">Temperatura și umiditatea schimbă cât de repede se evaporă aburul. Pentru vreme folosim locația aproximativă (~10 km), trimisă doar către Open-Meteo; fără permisiune folosim valori obișnuite de interior.</p>
         <div class="breath-split">
           <div class="breath-card">
             <h3>Opțiunea A · Camera laptopului</h3>
-            <p class="muted small" style="margin:0">Rulează testul direct aici pe webcam + microfon, cu grafic live al evaporării.</p>
+            <p class="muted small" style="margin:0" id="b-optA-text">Rulează testul direct aici pe webcam + microfon, cu grafic live al evaporării.</p>
             <div style="flex:1"></div>
             <button id="b-go" class="primary">Pornește camera laptopului (~15 s)</button>
           </div>
           <div class="breath-card">
             <h3>Opțiunea B · Pe telefon (QR)</h3>
-            <p class="muted small" style="margin:0">Scanează cu telefonul, fă testul aburirii și scrie codul de 12 caractere pentru raportul pe laptop.</p>
+            <p class="muted small" style="margin:0" id="b-optB-text">Scanează cu telefonul, fă testul aburirii și scrie codul de 12 caractere pentru raportul pe laptop.</p>
             <div class="qr-box" id="b-qr"></div>
             <div class="code-row" style="margin-top:4px">
               <input id="b-code" class="text-input code-input" placeholder="XXXX-XXXX-XXXX" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Codul de pe telefon">
@@ -260,7 +260,7 @@
       </div>
       <div class="layer" id="r-chart-card" style="margin-top:12px" hidden>
         <div class="layer-head">
-          <span class="layer-title">Curba termodinamică de aburire și evaporare</span>
+          <span class="layer-title" id="r-chart-title">Curba termodinamică de aburire și evaporare</span>
           <span class="muted small" id="r-chart-src"></span>
         </div>
         <canvas id="r-breath-chart" class="breath-chart" style="margin-top:10px"></canvas>
@@ -275,7 +275,7 @@
         <button id="again" class="ghost">Verificare nouă</button>
         <button id="to-profile" class="ghost">Înapoi la profil</button>
       </div>
-      <p class="fine">Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (momentan: Testul aburirii) și adaptează reputația contului după rezultate.</p>
+      <p class="fine" id="r-foot">Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ și adaptează reputația contului după rezultate.</p>
     </section>
 
     <!-- FARM SIMULATION -->
@@ -303,6 +303,8 @@
       </div>
     </section>
   </main>
+  <!-- Flash pentru testul „Ochi viu”: ecranul devine sursa de lumină pentru pupilă -->
+  <div id="flash-overlay" class="flash-overlay" hidden><span>Privește camera · nu clipi</span></div>
   <script src="vendor/qrcode.min.js"></script>
   <script src="shared.js"></script>
   <script src="auth.js"></script>
