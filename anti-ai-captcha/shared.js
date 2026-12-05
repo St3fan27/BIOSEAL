@@ -722,6 +722,66 @@
   }
   // Fizic: mai mult abur depus (expirație mai lungă) ⇒ evaporare puțin mai lentă.
   const expectedTau = (exhaleS, laptopLike) => (laptopLike ? 0.55 : 0.9) + 0.22 * Math.min(8, exhaleS || 0);
+
+  // ---------- Condiții ambientale (temperatură + umiditate) ----------
+  // Browserul nu are senzor de temperatură, așa că folosim vremea de afară (Open-Meteo, după locația
+  // aproximativă) și dacă testul se face în interior sau afară. Iarna, aerul din interior e încălzit,
+  // deci mai uscat: umiditatea din cameră se calculează din vaporii de apă din aerul de afară.
+  const pSat = (T) => 0.6108 * Math.exp((17.27 * T) / (T + 237.3)); // kPa (formula Magnus)
+  const AMBIENT = { indoorT: 21, defaultRH: 0.45, cacheMs: 30 * 60e3, key: 'cc_weather' };
+  const DEFAULT_ENV = { place: 'in', tAir: AMBIENT.indoorT, rh: AMBIENT.defaultRH, source: 'implicit' };
+
+  // Factorii fizici: temperatura lentilei, viteza relativă de evaporare (τ ×), ușurința condensului.
+  function ambientFactors(env, laptopLike) {
+    const e = env || DEFAULT_ENV;
+    const k = laptopLike ? 0.25 : 0.35;                   // telefonul ținut în mână se încălzește mai mult
+    const tLens = e.tAir + k * (31 - e.tAir);
+    const drive = Math.max(0.05, pSat(tLens) - e.rh * pSat(e.tAir));
+    const refLens = AMBIENT.indoorT + k * (31 - AMBIENT.indoorT);
+    const refDrive = pSat(refLens) - AMBIENT.defaultRH * pSat(AMBIENT.indoorT);
+    const tauMult = Math.max(0.6, Math.min(3, refDrive / drive));  // >1 = evaporare mai lentă (frig/umed)
+    const plume = e.place === 'out' && e.tAir < 8;          // respirația face nor vizibil în aer
+    const fogLimit = tLens > 30 ? 0.85 : 0.75;              // la căldură se aburește mai puțin
+    return { tLens, tauMult, plume, fogLimit };
+  }
+
+  async function fetchWeather() {
+    try {
+      const c = JSON.parse(localStorage.getItem(AMBIENT.key) || 'null');
+      if (c && Date.now() - c.at < AMBIENT.cacheMs) return c;
+    } catch { /* fără cache */ }
+    if (!navigator.geolocation) return null;
+    const pos = await new Promise((res) => navigator.geolocation.getCurrentPosition(res, () => res(null),
+      { timeout: 7000, maximumAge: AMBIENT.cacheMs, enableHighAccuracy: false }));
+    if (!pos) return null;
+    // Coordonate rotunjite la ~10 km: suficient pentru vreme, fără a trimite locația exactă.
+    const lat = pos.coords.latitude.toFixed(1), lon = pos.coords.longitude.toFixed(1);
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m`,
+        { signal: AbortSignal.timeout(6000) });
+      const j = await r.json();
+      const w = { at: Date.now(), tOut: j.current.temperature_2m, rhOut: j.current.relative_humidity_2m / 100 };
+      try { localStorage.setItem(AMBIENT.key, JSON.stringify(w)); } catch { /* ignorat */ }
+      return w;
+    } catch { return null; }
+  }
+  // place: 'in' | 'out'. Întoarce { place, tAir, rh, tOut?, rhOut?, source }.
+  function envFrom(place, w) {
+    if (!w) return { ...DEFAULT_ENV, place, tAir: place === 'out' ? 10 : AMBIENT.indoorT };
+    if (place === 'out') return { place, tAir: w.tOut, rh: w.rhOut, tOut: w.tOut, rhOut: w.rhOut, source: 'meteo' };
+    const vapor = w.rhOut * pSat(w.tOut);                    // vaporii din aerul de afară ajung și înăuntru
+    const rhIn = Math.max(0.2, Math.min(0.7, vapor / pSat(AMBIENT.indoorT)));
+    return { place, tAir: AMBIENT.indoorT, rh: rhIn, tOut: w.tOut, rhOut: w.rhOut, source: 'meteo' };
+  }
+  async function getAmbient(place = 'in') { return envFrom(place, await fetchWeather()); }
+  function describeEnv(env, laptopLike) {
+    const e = env || DEFAULT_ENV, a = ambientFactors(e, laptopLike);
+    const where = e.place === 'out' ? 'afară' : 'în interior';
+    const src = e.source === 'meteo'
+      ? (e.place === 'out' ? 'vremea locală' : `estimat din vremea de afară (${fmt(e.tOut, 0)} °C, ${Math.round(e.rhOut * 100)}%)`)
+      : e.source === 'laptop' ? 'primite de la laptop' : 'valori implicite';
+    return { text: `${fmt(e.tAir, 0)} °C · ${Math.round(e.rh * 100)}% umiditate (${where}, ${src})`, factors: a };
+  }
   function nonceDelayMs(nonce) {
     const s = String(nonce || '');
     if (!s) return Math.round(rnd(600, 1900));
@@ -777,9 +837,11 @@
     for (let i = 0; i < frames.length; i++) {
       if (frames[i].t < promptAt) continue;
       if (onsetIdx < 0 && sSm[i] < 0.78 * S0) onsetIdx = i;
-      if (frames[i].t <= promptAt + 4800 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
+      if (frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
     }
     const rS = sMin / S0;
+    const amb = ambientFactors(breath.env, !!breath.laptop);
+    const fogLimit = amb.fogLimit;
     const tOnset = onsetIdx >= 0 ? frames[onsetIdx].t : null;
     const tMin = minIdx >= 0 ? frames[minIdx].t : promptAt + 1000;
     let dropScore, dropNote;
@@ -789,11 +851,11 @@
     } else if (tOnset != null && tOnset - promptAt < 120) {
       dropScore = 0.05;
       dropNote = 'Reacție prea rapidă (< 120 ms) după semnal.';
-    } else if (rS > 0.75) {
+    } else if (rS > fogLimit) {
       dropScore = 0.10;
       dropNote = 'Lentila nu s-a aburit suficient. Suflă aer cald cu gura deschisă („haaa”) aproape de cameră.';
     } else {
-      dropScore = 1 - ramp(rS, 0.52, 0.75) * 0.85;
+      dropScore = 1 - ramp(rS, fogLimit - 0.23, fogLimit) * 0.85;
       dropNote = 'Claritatea a scăzut brusc după semnal, tipic condensului de micro-picături.';
     }
     f.push(feature('Condens la semnal (claritate)', `−${Math.round((1 - rS) * 100)}% claritate`, dropScore, dropNote, 0.08));
@@ -808,7 +870,7 @@
         if (sSm[i] < 0.68 * S0 && bSm[i] > 0.52 * B0) milkyCount++;
       }
     }
-    if (!fogIdx.length || rS > 0.75) {
+    if (!fogIdx.length || rS > fogLimit) {
       f.push(feature('Stabilitatea luminozității', 'fără abur', 0.25, 'Nu s-a detectat o fază clară de neclaritate.', 0.05));
     } else {
       const bFogRatio = median(fogIdx.map((i) => bSm[i])) / B0;
@@ -833,7 +895,7 @@
     // 3. Durata expirației (măsurată automat, cu minim)
     const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
     const ex = detectExhale(breath, sSm, S0);
-    if (!ex || rS > 0.75) {
+    if (!ex || rS > fogLimit) {
       f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
     } else {
       const exS = ex.durMs / 1000;
@@ -853,7 +915,8 @@
     if (drop < 0.20 * S0 || minIdx < 0) {
       f.push(feature('Curba de revenire', 'fără condens', 0.15, 'Nu există o scădere suficientă pentru a analiza evaporarea.', 0.07));
     } else {
-      const tStart = Math.max(tMin, ex ? ex.endT : tMin);
+      // Afară, la frig, norul de respirație din aer dispare în ~0,3 s: îl sărim, ca să rămână doar lentila.
+      const tStart = Math.max(tMin, ex ? ex.endT : tMin) + (amb.plume ? 350 : 0);
       const fit = fitRecovery(frames, sSm, tStart, S0);
       let maxJump = 0;
       const radialDiffs = [];
@@ -880,10 +943,12 @@
       } else {
         // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
         const shape = ramp(fit.r2, 0.55, 0.92);
-        const tauOk = fit.tau <= 7 ? 1 : 0.6;
-        const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike);
+        const tauOk = fit.tau <= 7 * Math.max(1, amb.tauMult) ? 1 : 0.6;
+        // τ așteptat ține cont de durata expirației ȘI de temperatura/umiditatea aerului
+        const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike) * amb.tauMult;
         const ratio = fit.tau / expT;
-        const consist = ratio >= 0.3 && ratio <= 3.3 ? 1 : 0.7;
+        // Banda e mai strânsă acum că τ așteptat include temperatura și umiditatea.
+        const consist = ratio >= 0.45 && ratio <= 2.2 ? 1 : ratio >= 0.3 && ratio <= 3.3 ? 0.8 : 0.6;
         const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
         evScore = clamp01((0.35 + 0.6 * shape) * tauOk * consist + (radial ? 0.05 : 0));
         evVal = `τ = ${fmt(fit.tau, 1)} s · R² ${fmt(fit.r2, 2)}`;
@@ -902,7 +967,7 @@
     const au = breath.audio;
     if (!au || au.length < 10) {
       f.push(feature('Sincronizare audio → optic', 'fără microfon', 0.5, 'Microfon indisponibil la aburire; validat optic.', 0));
-    } else if (tOnset == null || rS > 0.75) {
+    } else if (tOnset == null || rS > fogLimit) {
       f.push(feature('Sincronizare audio → optic', 'lipsă abur', 0.25, 'Nu s-a produs scăderea clarității.', 0.03));
     } else {
       const preAu = au.filter((b) => b.t < promptAt).map((b) => b.rms);
@@ -923,6 +988,10 @@
       }
     }
 
+    const envInfo = describeEnv(breath.env, !!breath.laptop);
+    f.push(feature('Condiții ambientale', envInfo.text, 1,
+      `Evaporare așteptată ×${fmt(amb.tauMult, 1)} față de o cameră obișnuită (lentilă ~${fmt(amb.tLens, 0)} °C)`
+      + (amb.plume ? '; afară la frig respirația face nor în aer, ignorat la analiza curbei.' : '.'), 0));
     return f;
   }
 
@@ -946,7 +1015,7 @@
 
     let minIdx = -1, sMin = S0;
     for (let i = 0; i < frames.length; i++) {
-      if (frames[i].t >= promptAt && frames[i].t <= promptAt + 4800 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
+      if (frames[i].t >= promptAt && frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
     }
     const dropPct = Math.max(0, Math.min(100, Math.round((1 - sMin / S0) * 100)));
     const fogThr = Math.max(0.70 * S0, sMin + 0.35 * (S0 - sMin));
@@ -1313,6 +1382,7 @@
                 promptAt,
                 minExhaleMs,
                 laptop: !!opts.laptop,
+                env: opts.env || null,
               };
               cleanup();
               return resolve({ breath });
@@ -1504,7 +1574,7 @@
     const exhaleMs = opts.exhaleMs ?? rnd(2300, 4800);        // cât suflă omul (diferă de la om la om)
     const tFog = tOnset + rnd(350, 600);                       // condensul atinge maximul
     const tEndEx = tOnset + exhaleMs;                          // sfârșitul expirației
-    const tau = (expectedTau(exhaleMs / 1000, laptop) * rnd(0.8, 1.25)) * 1000;
+    const tau = (expectedTau(exhaleMs / 1000, laptop) * ambientFactors(opts.env, laptop).tauMult * rnd(0.8, 1.25)) * 1000;
     const S0 = rnd(14, 24), B0 = rnd(110, 165), red0 = 0.52;
     const dropFrac = laptop ? rnd(0.48, 0.65) : rnd(0.58, 0.78);
     const sMin = S0 * (1 - dropFrac);
@@ -1543,7 +1613,7 @@
       }
       audio.push({ t, rms: r, hf });
     }
-    return { frames, audio, calEnd, promptAt, minExhaleMs: opts.minExhaleMs ?? BREATH.minExhaleMs, laptop };
+    return { frames, audio, calEnd, promptAt, minExhaleMs: opts.minExhaleMs ?? BREATH.minExhaleMs, laptop, env: opts.env || null };
   }
 
   function synthBreathOccluded() {
@@ -1604,6 +1674,7 @@
 
   root.CC = {
     cryptoReady, randomToken, makeCode, verifyCode, parseCode, BREATH, CODE,
+    getAmbient, envFrom, ambientFactors, describeEnv, DEFAULT_ENV,
     TESTS, activeTests, pickNextTest,
     CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,

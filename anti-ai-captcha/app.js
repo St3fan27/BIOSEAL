@@ -1000,11 +1000,38 @@ function stopDesktopBreath() {
 //  Teste specifice contului: fiecare rezultat e comparat cu testele anterioare ale aceluiași cont
 //  (separat pe telefon / laptop, pentru că lentilele au temperaturi diferite).
 // ============================================================
+// ---------- Condiții ambientale pentru testul aburirii ----------
+let ambient = CC.DEFAULT_ENV;   // { place, tAir, rh, source, … }
+function renderAmbient() {
+  const place = profile.place || 'in';
+  $('#amb-in').classList.toggle('on', place === 'in');
+  $('#amb-out').classList.toggle('on', place === 'out');
+  const d = CC.describeEnv(ambient, true);
+  $('#amb-text').textContent = `Condiții: ${d.text} · evaporare ×${fmt(d.factors.tauMult, 1)}`;
+}
+async function refreshAmbient() {
+  const place = profile.place || 'in';
+  ambient = CC.envFrom(place, null);       // imediat: valori implicite
+  renderAmbient();
+  const env = await CC.getAmbient(place);  // apoi vremea reală, dacă e permisă locația
+  if ((profile.place || 'in') !== place) return;
+  ambient = env;
+  renderAmbient();
+  if (breathQrCtx) renderBreathQr();       // QR-ul trimite condițiile și telefonului
+}
+// τ normalizat la o cameră obișnuită, ca testele făcute afară și înăuntru să fie comparabile.
+function normTel(attempt) {
+  const tel = attempt.tel;
+  if (!tel) return tel;
+  const mult = CC.ambientFactors(attempt.env || CC.DEFAULT_ENV, sourceKind(attempt) === 'laptop').tauMult;
+  return { ...tel, tauS: tel.tauS ? tel.tauS / mult : tel.tauS };
+}
+
 const PERSONAL = { minSamples: 3, window: 10, zStrong: 3, meanZ: 2.2, weight: 0.2 };
 const PERSONAL_METRICS = {
   breath: [
     { k: 'exhaleS', label: 'Durata expirației', unit: ' s', d: 1, rel: 0.3, abs: 0.6 },
-    { k: 'tauS', label: 'Constanta de evaporare τ', unit: ' s', d: 1, rel: 0.35, abs: 0.3 },
+    { k: 'tauS', label: 'Constanta de evaporare τ (normalizată la temperatură)', unit: ' s', d: 1, rel: 0.35, abs: 0.3 },
     { k: 'dropPct', label: 'Scăderea clarității', unit: '%', d: 0, abs: 12 },
     { k: 'brightPct', label: 'Luminozitatea în abur', unit: '%', d: 0, abs: 12 },
   ],
@@ -1014,7 +1041,7 @@ const personalSamples = (testId, kind) => ((profile.testStats || {})[testId] || 
 
 function comparePersonal(attempt) {
   const defs = PERSONAL_METRICS[attempt.testId];
-  const tel = attempt.tel;
+  const tel = normTel(attempt);
   if (!defs || !tel) return null;
   const kind = sourceKind(attempt);
   const hist = personalSamples(attempt.testId, kind);
@@ -1068,10 +1095,11 @@ function pickTestForAccount(excludeId) {
 }
 function rememberTestResult(attempt) {
   if (!attempt.tel || !PERSONAL_METRICS[attempt.testId]) return;
+  const tel = normTel(attempt);
   profile.testStats = profile.testStats || {};
   const list = profile.testStats[attempt.testId] || [];
   const snap = { t: clock(), kind: sourceKind(attempt) };
-  for (const d of PERSONAL_METRICS[attempt.testId]) snap[d.k] = attempt.tel[d.k] ?? null;
+  for (const d of PERSONAL_METRICS[attempt.testId]) snap[d.k] = tel[d.k] ?? null;
   list.push(snap);
   profile.testStats[attempt.testId] = list.slice(-20);
 }
@@ -1099,6 +1127,16 @@ function featuresFromTel(tel, score) {
   ];
 }
 
+function renderBreathQr() {
+  const baseUrl = breathQrCtx.pairing
+    ? phoneUrl('pair', profile.id, breathQrCtx.secret, breathQrCtx.nonce)
+    : phoneUrl('c', profile.id, breathQrCtx.nonce);
+  // Testul e adaptat contului (minimul de expirație) și condițiilor (temperatură, umiditate, loc).
+  const env = `&t=${fmt(ambient.tAir, 1)}&h=${Math.round(ambient.rh * 100)}&p=${ambient.place}`;
+  const url = baseUrl ? `${baseUrl}&m=${personalMinExhale('phone')}${env}` : '';
+  renderQR($('#b-qr'), url);
+}
+
 function startBreathStep() {
   cancelAnimationFrame(raf);
   stopDesktopBreath();
@@ -1123,12 +1161,8 @@ function startBreathStep() {
   // Pregătim QR nou (nonce proaspăt la fiecare rundă)
   const secret = profile.phone ? profile.phone.secret : CC.randomToken(16);
   breathQrCtx = { secret, nonce: CC.randomToken(8), pairing: !profile.phone };
-  const baseUrl = breathQrCtx.pairing
-    ? phoneUrl('pair', profile.id, breathQrCtx.secret, breathQrCtx.nonce)
-    : phoneUrl('c', profile.id, breathQrCtx.nonce);
-  // Testul e adaptat contului: minimul de expirație vine din istoricul lui pe telefon.
-  const url = baseUrl ? `${baseUrl}&m=${personalMinExhale('phone')}` : '';
-  renderQR($('#b-qr'), url);
+  renderBreathQr();
+  refreshAmbient();
   $('#b-code').value = '';
   setMsg($('#b-qr-msg'), '');
   show('breath');
@@ -1159,7 +1193,9 @@ async function verifyBreathCode() {
     testName: testMeta.name,
     source: 'Telefon legat (cod HMAC)',
     score: r.score,
-    features: featuresFromTel(r.tel, r.score),
+    env: ambient,
+    features: [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
+      `Trimise telefonului prin QR; evaporare așteptată ×${fmt(CC.ambientFactors(ambient, false).tauMult, 1)}.`)],
     tel: r.tel,
     breath: null,
     at: clock(),
@@ -1185,6 +1221,7 @@ async function launchDesktopBreath() {
     nonce: CC.randomToken(6),
     minExhaleMs: personalMinExhale('laptop'),
     laptop: true,
+    env: ambient,
     onStatus: (st) => {
       if (st.stage === 'cal') {
         banner.className = 'breath-banner';
@@ -1232,6 +1269,7 @@ async function launchDesktopBreath() {
     score: sum.score,
     features: sum.features,
     tel: sum.tel,
+    env: out.breath.env || ambient,
     breath: out.breath,
     at: clock(),
   });
@@ -1239,7 +1277,7 @@ async function launchDesktopBreath() {
 
 function runSimBreath(kind) {
   let breath;
-  if (kind === 'human') breath = CC.synthBreathHuman({ laptop: true });
+  if (kind === 'human') breath = CC.synthBreathHuman({ laptop: true, env: ambient });
   else if (kind === 'finger') breath = CC.synthBreathOccluded();
   else {
     // Incert (~52/100): abur slab pe webcam cald ca să declanșeze al doilea test
@@ -1256,6 +1294,7 @@ function runSimBreath(kind) {
     testName: testMeta.name,
     source: `Simulare Admin (${kind})`,
     score,
+    env: ambient,
     features: sum.features,
     tel: sum.tel,
     breath,
@@ -2125,6 +2164,9 @@ $('#b-retry').addEventListener('click', launchDesktopBreath);
 $('#b-back-ready').addEventListener('click', () => { stopDesktopBreath(); $('#b-ready').hidden = false; $('#b-live').hidden = true; $('#b-err').hidden = true; });
 $('#b-verify').addEventListener('click', verifyBreathCode);
 $('#b-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyBreathCode(); });
+for (const [id, place] of [['#amb-in', 'in'], ['#amb-out', 'out']]) {
+  $(id).addEventListener('click', () => { profile.place = place; saveProfile(); refreshAmbient(); });
+}
 $('#b-sim-human').addEventListener('click', () => runSimBreath('human'));
 $('#b-sim-unsure').addEventListener('click', () => runSimBreath('unsure'));
 $('#b-sim-finger').addEventListener('click', () => runSimBreath('finger'));

@@ -109,6 +109,13 @@ Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclina
 - **Durata expirației se măsoară automat:** din microfon (turbulența aerului) sau, fără microfon, din cameră (condensul se menține cât timp sufli). Faza de suflare durează cât expiri; minimul implicit e **2 s** (`BREATH.minExhaleMs` în `shared.js`), maximul 9 s. Sub minim, scorul e plafonat la „incert” și se cere un test de confirmare.
 - **Curba de revenire:** după sfârșitul expirației se ajustează o curbă exponențială de evaporare `s(t) = S₀ − (S₀ − s_min)·e^(−t/τ)`. Se notează constanta de timp **τ** și calitatea potrivirii **R²**; revenirea bruscă (τ < 0,28 s) indică un obiect îndepărtat, iar o formă neexponențială (R² mic) e suspectă. τ trebuie să fie și consecventă cu durata expirației (mai mult abur ⇒ evaporare mai lentă). Evaporarea e urmărită până la revenirea de 90% (max. 9 s).
 
+**Temperatura și umiditatea:**
+- Browserul nu are senzor de temperatură, așa că aplicația folosește **vremea de afară** (Open-Meteo, după locația aproximativă rotunjită la ~10 km, cu permisiunea utilizatorului) și alegerea **„În interior / Afară”** din ecranul testului.
+- **În interior:** temperatura ~21 °C, iar umiditatea din cameră se calculează din vaporii din aerul de afară. Iarna aerul încălzit e uscat, deci evaporarea e mai rapidă.
+- **Afară:** se folosesc direct temperatura și umiditatea locală. La frig și umezeală evaporarea e de 2–3 ori mai lentă; sub 8 °C respirația face nor vizibil în aer, iar primele ~0,35 s după expirație sunt ignorate la analiza curbei.
+- Din condiții rezultă temperatura estimată a lentilei și **τ așteptat** (formula Magnus pentru presiunea vaporilor). Laptopul trimite condițiile telefonului prin QR, iar comparația cu istoricul contului folosește τ normalizat la temperatură.
+- Fără permisiune de locație se folosesc valori obișnuite de interior (21 °C, 45%).
+
 **Teste specifice fiecărui cont:**
 - După 3 teste reușite, fiecare rezultat e **comparat cu istoricul contului** (separat pe telefon și pe laptop): durata expirației, τ, scăderea clarității, luminozitatea. Un rezultat foarte diferit de obiceiul contului cere automat un test de confirmare și nu intră în profil.
 - **Parametrii se adaptează contului:** minimul de expirație cerut devine ~70% din durata obișnuită a contului (între 2 și 4 s), trimis și telefonului prin QR. Când vor fi mai multe teste active, contul primește întâi testele pe care nu are încă profil, apoi teste variate.

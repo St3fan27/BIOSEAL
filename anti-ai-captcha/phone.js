@@ -42,6 +42,10 @@
   const accUser = params.get('acc') ? Auth.importCreds(params.get('acc')) : null;
   // Minimul de expirație personalizat pe cont (trimis de laptop în QR); altfel cel implicit.
   const minExhaleParam = Math.max(0, Number(params.get('m')) || 0);
+  // Condițiile ambientale vin de la laptop (temperatură, umiditate, interior/afară), fără a cere locația pe telefon.
+  const envParam = params.get('t') != null && params.get('h') != null
+    ? { place: params.get('p') === 'out' ? 'out' : 'in', tAir: Number(params.get('t')), rh: Math.min(1, Math.max(0.05, Number(params.get('h')) / 100)), source: 'laptop' }
+    : null;
   let ctx = null;
   if (params.get('pair')) {
     const [acct, secret, nonce] = params.get('pair').split('.');
@@ -120,6 +124,7 @@
       chartCanvas: $('#p-breath-chart'),
       nonce: ctx.nonce || CC.randomToken(6),
       minExhaleMs: minExhaleParam || undefined,
+      env: envParam,
       onStatus: (st) => {
         if (st.stage === 'cal') {
           setPhaseBar(0);
