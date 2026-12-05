@@ -34,7 +34,7 @@
       gapBetweenPlays: 700,
       answerTimeoutMs: 5000,             // cât așteptăm prima atingere
       answerTailMs: 1600,                // după ultima atingere
-      sloppyRelErr: 0.22,                // eroare relativă medie peste care tiparul nu se mai măsoară sigur
+      sloppyRelErr: 0.10,                // eroare relativă medie peste care tiparul nu se mai măsoară sigur (oameni reali 8–52%, boți ≤ 6,3%)
     },
     output: {
       vibPulseMs: 45,
@@ -238,9 +238,11 @@
     seg(CONFIG.sync.warmup, plan.perturbIdx - 1);
     seg(plan.perturbIdx, asyn.length - 1);
     const postSd = xs.length >= 2 ? Math.sqrt(sxx / Math.max(1, xs.length - 1)) : 0;
+    // Prea puține perechi potrivite (atingeri ratate): α nu se poate estima, dar nici nu e „corecție instantă”.
+    const fewPairs = xs.length < 4 && postSd >= 2.5;
     const degenerate = xs.length < 4 || postSd < 2.5;
     const alpha = degenerate ? 1 : 1 - sxy / sxx;
-    return {
+    return { fewPairs,
       asyn, matched, total: beats.length,
       asyncMean: pre.length ? mean(pre) : null,
       asyncSD: pre.length >= 3 ? sd(pre) : null,
@@ -367,10 +369,11 @@
       const pertTxt = pert.type === 'tempo' ? `tempo ${pert.amount > 0 ? '+' : '−'}${fmt(Math.abs(pert.amount) * 100)}%` : `decalaj ${pert.amount > 0 ? '+' : '−'}${Math.abs(pert.amount)} ms`;
       const looseSync = S.asyncSD != null && S.asyncSD > CONFIG.sync.sloppySd;
       const humanOver = a > 0.8 && a <= 1.45 && S.asyncSD != null && S.asyncSD >= 35 && (S.asyncMean == null || S.asyncMean < 110);
-      const sA0 = S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : humanOver ? 0.65 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
+      const sA0 = S.fewPairs ? 0.55 : S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : humanOver ? 0.65 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
       const sA = looseSync && !S.degenerate ? Math.max(sA0, 0.55) : sA0;
-      f.push(feature('Corecția după perturbare (α)', S.degenerate ? 'instantă' : fmt(a, 2), sA,
-        S.degenerate ? `După ${pertTxt}, atingerile n-au deviat deloc: corecție instantă, ca un bot.`
+      f.push(feature('Corecția după perturbare (α)', S.fewPairs ? 'nemăsurabilă' : S.degenerate ? 'instantă' : fmt(a, 2), sA,
+        S.fewPairs ? 'Prea puține atingeri potrivite după perturbare ca să estimăm corecția (nu penalizăm).'
+          : S.degenerate ? `După ${pertTxt}, atingerile n-au deviat deloc: corecție instantă, ca un bot.`
           : looseSync && sA0 < 0.55 ? 'Sincronizare foarte liberă: corecția nu se poate estima sigur (nu penalizăm).'
           : sA >= 0.65 ? `După ${pertTxt} ai corectat treptat, pe câteva bătăi.` : a > 0.8 ? 'Corecție prea rapidă sau fără legătură între bătăi.' : 'Aproape nicio corecție după perturbare.', W.phaseCorrection));
     }

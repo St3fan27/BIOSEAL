@@ -265,7 +265,20 @@ Scorurile au fost recalibrate pe cele 40 de teste salvate automat pe server (eti
 
 **Ritm (4 teste):** testele reale ale lui Ștefan au crescut de la 42 / 32 / 58 la **71 / 64 / 67**, boții simulați au rămas neschimbați. Oamenii reali bat mult mai liber decât în simulare (±90–130 ms), așa că atunci când zgomotul face măsurătorile fine imposibile (`sloppySd`, `sloppyRelErr`), α, simplificarea și eroarea scalară devin **neutre**, nu „ca un bot”; verificarea fizică (șocul atingerii) rămâne apărarea principală.
 
-**Ochi viu (25 de teste reale, toate în încăperi luminoase: ecranul aducea 2–26% din lumina de pe ochi):** înainte, 6 teste reale primeau verdict de robot (scor 18–30), pentru că saltul optic de la flash și pragurile fixe pentru lumină normală dominau măsurătoarea. Acum: 5 trec (67–88), 3 cer confirmare (43–47, toate cu reflexie pe cornee), 2 rămân sub 40, iar 15 cer reluare cu motivul corect (10 „încăpere prea luminoasă”, 3 „imagine instabilă”, 2 „pupila negăsită”, inclusiv proba cu poza). Testele folosite ca referință au fost șterse din `date-calibrare/vercel/` după calibrare.
+**Ochi viu (25 de teste reale, toate în încăperi luminoase: ecranul aducea 2–26% din lumina de pe ochi):** înainte, 6 teste reale primeau verdict de robot (scor 18–30), pentru că saltul optic de la flash și pragurile fixe pentru lumină normală dominau măsurătoarea. Acum: 5 trec (67–88), 3 cer confirmare (43–47, toate cu reflexie pe cornee), 2 rămân sub 40, iar 15 cer reluare cu motivul corect (10 „încăpere prea luminoasă”, 3 „imagine instabilă”, 2 „pupila negăsită”, inclusiv proba cu poza). Testele folosite ca referință au fost șterse după calibrare.
+
+### A doua rundă de tuning (83 de teste de pe server, 5 decembrie seara)
+
+**Aburire (43 de teste):** oamenii care trec (≥ 65) au crescut de la **34 din 41 la 38 din 41**; testul cu degetul rămâne respins (32), proba suspectă de pe laptop (lentilă acoperită) la 41, iar simulările (deget, imagine statică) nu se schimbă.
+- **Telefon adus la gură înainte de semnal** (cel mai des întâlnit): claritatea e deja jos când apare semnalul, deci momentul suflului nu se vede. Înainte asta dădea automat 45 la „Condens la semnal”. Acum, dacă lentila se limpezește apoi **lent și continuu** (abur care se evaporă, nu revenire bruscă ca la un deget sau o defocalizare), condensul primește 75.
+- În același caz, **durata expirației** și **sincronizarea audio** nu se pot măsura, deci sunt neutre, nu penalizate.
+- **Curba de revenire:** o revenire lentă (τ ≥ 1,5 s) în care mediile pe 300 ms urcă aproape mereu e recunoscută ca evaporare chiar dacă începutul e zgomotos (mâna se mișcă) și R² iese mic.
+
+**Ritm (14 teste):** toți cei 12 oameni reali trec acum (67–100); înainte 6 dintre ei rămâneau la 58 („incert”). Boții simulați au exact aceleași verdicte (perfect, reactive, injectedTaps: 200/200 BOT; noisy: 27 HUMAN / 165 incert / 8 BOT).
+- Oamenii reali repetă ritmul cu 8–52% eroare (boții ≤ 6,3%). Peste 10% eroare, tragerea spre proporții simple se pierde în zgomot, deci e neutră (`sloppyRelErr` 0,22 → 0,10).
+- Când lipsesc atingeri după perturbare (sub 4 perechi), corecția α e „nemăsurabilă” (neutră), nu „instantă ca un bot”.
+
+Testele folosite la calibrare au fost apoi șterse de pe server (Blob `cc-teste`) și din `date-calibrare/vercel/`, ca următoarea rundă să pornească doar cu teste noi.
 
 Analiza se poate repeta oricând: `node tools/descarca-teste.mjs` (cu `DATASET_KEY` în `.env.local`) aduce testele în `date-calibrare/vercel/`, iar `summarizeBreath` / `summarizePupil` (`shared.js`) și `Ritm.summarize` (`rhythm.js`) se pot rula în Node pe câmpul `brut` al fiecărui test.
 

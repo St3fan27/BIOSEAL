@@ -1194,6 +1194,9 @@
     const tMin = minIdx >= 0 ? frames[minIdx].t : promptAt + 1000;
     const strongPostDrop = sPre >= 0.32 * S0 && sMin <= 0.55 * sPre && rS <= fogLimit;
     let dropScore, dropNote;
+    // Telefon adus la gură înainte de semnal: claritatea era deja jos, deci momentul suflului nu se vede.
+    // Dovada fizică rămâne curba de revenire (abur care se evaporă lent), verificată mai jos.
+    const earlyBlind = preMin < 0.65 * S0 && !strongPostDrop;
     if (preMin < 0.65 * S0) {
       if (strongPostDrop) {
         dropScore = 0.85;
@@ -1261,7 +1264,10 @@
     } else {
       const exS = ex.durMs / 1000;
       let exScore, exNote;
-      if (ex.durMs >= minEx) {
+      if (earlyBlind && ex.durMs < minEx) {
+        exScore = 0.5;
+        exNote = `Telefonul era deja lângă gură la semnal, deci expirația nu se poate măsura optic (${fmt(exS, 1)} s văzute); nu contează împotrivă.`;
+      } else if (ex.durMs >= minEx) {
         exScore = exS > 8.5 ? 0.8 : 1;
         exNote = `Expirație continuă de ${fmt(exS, 1)} s (minim ${fmt(minEx / 1000, 1)} s), măsurată din ${ex.source}.`;
       } else {
@@ -1303,13 +1309,23 @@
         evNote = 'Revenire bruscă: un obiect a fost îndepărtat din fața lentilei, nu s-a evaporat condens.';
       } else {
         // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
-        const shape = ramp(fit.r2, 0.25, 0.75);   // curbele reale au zgomot: pe telefoane R² ~0,4–0,9
+        // Revenire lentă și continuă (medii pe 300 ms care urcă aproape mereu): forma evaporării, chiar dacă
+        // începutul e zgomotos (mâna se mișcă) și R² iese mic.
+        const bins = [];
+        for (let t = tStart; t < frames[frames.length - 1].t; t += 300) {
+          const w = []; for (let i = 0; i < frames.length; i++) if (frames[i].t >= t && frames[i].t < t + 300) w.push(sSm[i]);
+          if (w.length) bins.push(median(w));
+        }
+        let up = 0; for (let i = 1; i < bins.length; i++) if (bins[i] >= bins[i - 1] - 0.01 * S0) up++;
+        const mono = bins.length >= 8 ? up / (bins.length - 1) : 0;
+        const slowRise = fit.tau >= 1.5 && mono >= 0.8;
+        const shape = Math.max(ramp(fit.r2, 0.25, 0.75), slowRise ? ramp(mono, 0.8, 0.95) : 0);   // curbele reale au zgomot: pe telefoane R² ~0,4–0,9
         const slowClean = fit.r2 >= 0.75 && fit.tau >= 0.35;
         const tauOk = slowClean ? (fit.tau <= 22 ? 1 : 0.8) : (fit.tau <= 9 * Math.max(1, amb.tauMult) ? 1 : 0.75);
         // τ așteptat ține cont de durata expirației ȘI de temperatura/umiditatea aerului
         const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike) * amb.tauMult;
         const ratio = fit.tau / expT;
-        const consist = slowClean
+        const consist = earlyBlind ? 1 : slowClean
           ? (ratio >= 0.25 && ratio <= 8 ? 1 : ratio >= 0.18 && ratio <= 12 ? 0.85 : 0.70)
           : (ratio >= 0.3 && ratio <= 4 ? 1 : ratio >= 0.2 && ratio <= 6 ? 0.85 : 0.65);
         const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
@@ -1324,12 +1340,20 @@
               : 'Evaporare exponențială continuă, consecventă cu durata expirației.';
       }
       f.push(feature('Curba de revenire', evVal, evScore, evNote, 0.07));
+      // Telefon apropiat devreme: dacă lentila s-a limpezit lent, ca un abur care se evaporă, condensul e dovedit
+      // (o defocalizare sau un deget revin brusc), chiar dacă momentul suflului nu se poate cronometra.
+      if (earlyBlind && f[0].score === 0.45 && evScore >= 0.7) {
+        f[0].score = 0.75;
+        f[0].note = 'Telefon apropiat de gură înainte de semnal; lentila s-a limpezit apoi lent, ca un abur care se evaporă — condens real, deși momentul suflului nu se poate cronometra.';
+      }
     }
 
     // 4. Sincronizare audio → optic (turbulența aerului în microfon)
     const au = breath.audio;
     if (!au || au.length < 10) {
       f.push(feature('Sincronizare audio → optic', 'fără microfon', 0.5, 'Microfon indisponibil la aburire; validat optic.', 0));
+    } else if (tOnset == null && earlyBlind && rS <= fogLimit) {
+      f.push(feature('Sincronizare audio → optic', 'nu se poate măsura', 0.5, 'Telefonul era deja lângă gură la semnal, deci momentul aburirii nu se vede pe cameră.', 0));
     } else if (tOnset == null || rS > fogLimit) {
       f.push(feature('Sincronizare audio → optic', 'lipsă abur', 0.25, 'Nu s-a produs scăderea clarității.', 0.03));
     } else {
