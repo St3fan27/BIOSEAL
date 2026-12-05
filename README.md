@@ -241,7 +241,7 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 - **Date biometrice:** seriile pupilei, culoarea irisului și senzorii cer consimțământ explicit și GDPR.
 - **Accesibilitate:** persoanele care nu pot face un anumit test au nevoie de alternative (de aceea există mai multe teste în ciclu).
 
-**Idei următoare:**
+**Idei următoare** (lista completă de idei de implementat, protecția codului și pitch-ul sunt în [`FINAL.md`](FINAL.md)):
 - Rezultatul de pe telefon trimis automat la laptop (backend / WebSocket) în locul codului tastat; sincronizarea conturilor între dispozitive.
 - Testul **Newton** (reculul telefonului la atingere), deja în registru ca „În lucru”.
 - Comenzi sau stimuli afișați pe laptop la care reacționează telefonul, ca să se dovedească faptul că mâna e lângă calculatorul sesiunii.
