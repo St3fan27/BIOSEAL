@@ -17,6 +17,27 @@
 
 Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot**). Fiecare semnal e explicat, deci verdictul nu e o cutie neagră.
 
+### Verificări propuse (din cercetare, încă neimplementate)
+
+| Prioritate | Verificare | Ce dovedește | Pro | Contra | Efort |
+|---|---|---|---|---|---|
+| **1** | **Comenzile de înclinare afișate pe laptop**, nu pe telefon | Cine ține telefonul vede ecranul calculatorului sesiunii | Cea mai ieftină schimbare; un script de pe telefon nu mai poate citi provocarea | Un om plătit, așezat lângă laptop, trece testul | 1–2 h |
+| **2** | **Ritm de atingeri pe telefon, sincronizat cu un stimul de pe laptop** | Aceeași mână reacționează în timp real la ecranul sesiunii | Fără permisiuni noi; merge pe iOS și Android | Exclude parțial persoanele cu deficiențe motorii; `force`/`radiusX` sunt ușor de falsificat, deci doar bonus | 6–8 h |
+| **3** | **Consecvență fizică întărită** (gravitație + giroscop + orientare) | Un obiect fizic real, nu date generate | Invizibilă pentru utilizator; atacatorul trebuie să simuleze fizică completă | Diferențe mari de senzori între telefoane | 3–4 h |
+| **4** | **Passkey în locul secretului din QR** | Același telefon legat; rezultat nemodificat | Repară problema critică (azi scorul poate fi falsificat de cine are secretul) | Cere deploy pe un domeniu fix; nu dovedește un corp, doar un dispozitiv | ~1 zi |
+| bonus | **Puls cu degetul pe cameră + bliț**, în cele 4 s de nemișcare | Țesut viu | Fără pas nou pentru utilizator; nu implică fața | Blițul pe iPhone e incert; date biometrice | 4–6 h |
+| viitor | **Pașaport / CEI cu dovadă zero-knowledge** | Persoană **unică** | Singura soluție pentru unicitate; fără a păstra date personale | Cere aplicație nativă (zkPassport / Self); suportul CEI neconfirmat | mare |
+| viitor | **Play Integrity / App Attest** | Dispozitiv real, nealterat | Face credibile datele senzorilor | Cere aplicație nativă și backend | mare |
+
+**Respinse:**
+- **vocea:** se clonează ușor și e biometrie;
+- **pulsul din video-ul feței:** are bias de ten, iar deepfake-urile au deja puls;
+- **mersul:** exclude utilizatorii de scaun cu rotile;
+- **barometrul:** nu există API web;
+- **cardul bancar:** cade sub regulile PCI și nu aduce valoare anti-AI.
+
+Detalii și clasamentul complet sunt în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-telefonul--nfc).
+
 ### De ce funcționează combinate
 
 - **Fiecare strat țintește altă slăbiciune a AI-ului.** Un LLM imită bine textul, dar are un profil moral previzibil (stratul 2). Un script imită clicuri, dar nu are mână care tremură (straturile 1 și 3). Un AI nu are corp deloc, iar telefonul cere fizică reală, nu doar date plauzibile (stratul 3).
