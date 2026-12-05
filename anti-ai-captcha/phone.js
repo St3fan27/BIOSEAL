@@ -224,7 +224,14 @@
       return;
     }
     const sum = CC.summarizePupil(out.pupil);
-    finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest });
+    if (sum.conditions) {
+      // Nu am putut măsura: cerem reluarea, fără verdict.
+      $('#p-breath-live').hidden = true;
+      $('#p-breath-err').hidden = false;
+      $('#p-breath-err-msg').textContent = sum.message;
+      return;
+    }
+    finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest, raw: out.pupil });
   }
 
   // Hartă modulară de teste: când se activează teste noi în CC.TESTS, ele se leagă aici.
@@ -238,7 +245,7 @@
     finishTest(sum, {
       hasCam: !!(breath && breath.frames && breath.frames.length >= 25),
       hasMic: !!(breath && breath.audio && breath.audio.length >= 10),
-      tel: sum.tel, title: 'Testul aburirii', retry: runBreathTest,
+      tel: sum.tel, title: 'Testul aburirii', retry: runBreathTest, raw: breath,
     });
   }
 
@@ -320,6 +327,18 @@
       const note = document.createElement('span'); note.className = 'feat-note'; note.textContent = f.note;
       row.append(name, val, note);
       box.append(row);
+    }
+    // Detalii tehnice pentru calibrare (se pot fotografia sau salva ca fișier).
+    const dBox = $('#p-diag');
+    dBox.hidden = !sum.diag;
+    if (sum.diag) {
+      $('#p-diag-pre').textContent = JSON.stringify(sum.diag, null, 2);
+      $('#p-diag-dl').onclick = () => {
+        const url = URL.createObjectURL(new Blob([JSON.stringify({ test: o.title, la: new Date().toISOString(), scor: pct, diag: sum.diag, brut: o.raw || null })], { type: 'application/json' }));
+        const a = Object.assign(document.createElement('a'), { href: url, download: `diagnostic-telefon-${Date.now()}.json` });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      };
     }
     show('p-done');
   }

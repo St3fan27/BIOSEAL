@@ -211,6 +211,13 @@ node start.mjs --port 9443
 - **Disponibil:** laptop (webcam) și telefon (QR). Pe telefon, scorul ajunge pe laptop prin codul semnat de 12 caractere. Apare în panoul de admin ca test **gata**: „Rulează acum” sau „Adaugă în ciclu”.
 - **Limite:** depinde de lumina din cameră (merge cel mai bine fără lumină puternică) și de calitatea camerei; ochelarii cu reflexii adaugă zgomot. Nu facem recunoaștere de identitate și nu stocăm imaginea ochiului — doar seria temporală a mărimii pupilei.
 
+### Calibrare pe dispozitive reale și diagnostic
+
+- **Aburire:** pragul de abur e realist pentru camere reale (webcam: claritatea scade cu cel puțin ~12%, telefon ~16%), iar o expirație sub minim scade scorul ușor (×0,85), fără să-l blocheze sub prag.
+- **Ochi viu:** pupila e urmărită ca pată întunecată compactă (nu toți pixelii întunecați), la 320×240; după calibrare se încearcă blocarea expunerii, focalizării și balansului de alb (unde camera permite).
+- **„Nu pot măsura” ≠ „robot”:** dacă pupila nu e găsită sau flash-ul nu se vede peste fluctuațiile naturale ale luminii, testul cere reluarea, fără verdict și fără efect asupra reputației.
+- **Diagnostic:** în raportul de pe laptop (pentru admin) secțiunea „Diagnostic” arată valorile interne și descarcă datele brute (`.json`); pe telefon, „Detalii tehnice” arată aceleași valori și le poate salva. Datele astea servesc la calibrarea pragurilor pe încercări reale.
+
 ### Alegerea testelor (admin)
 
 - În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).

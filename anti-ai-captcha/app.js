@@ -1276,11 +1276,19 @@ async function launchDesktopPupil() {
     return;
   }
   const sum = CC.summarizePupil(out.pupil);
+  if (sum.conditions) {
+    // Nu am putut măsura (flash invizibil pe față): cerem reluarea, fără verdict și fără efect asupra reputației.
+    state.lastRaw = { test: 'iris', source: 'Camera laptopului (live)', diag: sum.diag, pupil: out.pupil };
+    $('#b-live').hidden = true;
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = sum.message;
+    return;
+  }
   const testMeta = state.activeTest || CC.testById('iris');
   onAttemptDone({
     round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
     source: 'Camera laptopului (live)', score: sum.score, features: sum.features, tel: sum.tel,
-    env: ambient, breath: null, pupil: out.pupil, at: clock(),
+    env: ambient, breath: null, pupil: out.pupil, diag: sum.diag, at: clock(),
   });
 }
 
@@ -1354,6 +1362,7 @@ async function launchDesktopBreath() {
     tel: sum.tel,
     env: out.breath.env || ambient,
     breath: out.breath,
+    diag: sum.diag,
     at: clock(),
   });
 }
@@ -1366,7 +1375,7 @@ function runSimBreath(kind) {
     onAttemptDone({
       round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
       source: `Simulare Admin (${kind === 'finger' ? 'poză / ecran' : kind})`, score: sum.score,
-      env: ambient, features: sum.features, tel: sum.tel, breath: null, pupil, at: clock(),
+      env: ambient, features: sum.features, tel: sum.tel, breath: null, pupil, diag: sum.diag, at: clock(),
     });
     return;
   }
@@ -1392,6 +1401,7 @@ function runSimBreath(kind) {
     features: sum.features,
     tel: sum.tel,
     breath,
+    diag: sum.diag,
     at: clock(),
   });
 }
@@ -1471,6 +1481,7 @@ function finalizeVerification() {
     })),
     chartBreath: lastAttempt.breath || null,
     chartPupil: lastAttempt.pupil || null,
+    diag: state.attempts.map((a) => ({ runda: a.round, test: a.testId, sursa: a.source, scor: Math.round(a.score * 100), diag: a.diag || null })),
     chartTel: lastAttempt.pupil ? null : (lastAttempt.tel || null),
     rep: {
       before: repSummary.before, after: repSummary.after, delta: repSummary.delta,
@@ -1495,6 +1506,13 @@ function finalizeVerification() {
   renderReport(report, repSummary);
   renderChrome();
   show('result');
+}
+
+function downloadJson(name, obj) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
 function buildReportMarkdown(rpt) {
@@ -1580,6 +1598,17 @@ function renderReport(rpt, repObj) {
   if (rpt.chartPupil && rpt.chartPupil.frames && rpt.chartPupil.frames.length >= 10) {
     const ps = CC.summarizePupil(rpt.chartPupil);
     pupilPlot = { ...rpt.chartPupil, p0: ps.p0 };
+  }
+  // Diagnostic pentru calibrare (doar admin): valorile interne + descărcarea datelor brute.
+  const diagBox = $('#r-diag');
+  diagBox.hidden = !isAdmin() || !rpt.diag;
+  if (!diagBox.hidden) {
+    $('#r-diag-pre').textContent = JSON.stringify(rpt.diag, null, 2);
+    $('#r-diag-dl').onclick = () => {
+      const last = state.attempts[state.attempts.length - 1] || {};
+      downloadJson(`diagnostic-${rpt.id}.json`, { raport: rpt.id, la: new Date(rpt.at).toISOString(), test: rpt.testName,
+        verdict: rpt.tone, scor: Math.round(rpt.score * 100), runde: rpt.diag, brut: last.breath || last.pupil || null });
+    };
   }
   $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
   $('#r-foot').textContent = `Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
