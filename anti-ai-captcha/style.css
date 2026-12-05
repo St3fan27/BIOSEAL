@@ -1036,6 +1036,8 @@ body::before {
 body.scan::before { opacity: .7; }
 body.measuring::before { display: none; }
 body.measuring * { animation-play-state: paused !important; }
+/* Ecranul care tocmai a apărut nu trebuie înghețat în primul cadru al animației de intrare (era invizibil pe telefon în timpul testului) */
+body.measuring .screen.active { animation: none !important; }
 body.measuring .scan-line { display: none; }
 
 /* ---------- Tipografie editorială ---------- */
@@ -1306,6 +1308,8 @@ a.mod-run { background: var(--data); color: #031017; }
 .v-of { margin: 0; font-size: 12px; }
 .v-sub { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border); }
 @media (max-width: 520px) { .verdict { grid-template-columns: 1fr; justify-items: center; text-align: center; } .score { grid-row: auto; } }
+/* Valul verde rămâne la final în afara cardului: fără clip, pagina primea o bară de derulare orizontală */
+.verdict { overflow: clip; }
 .verdict.reveal.human::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(100deg, transparent 30%, rgba(61, 255, 154, .16) 50%, transparent 70%);
