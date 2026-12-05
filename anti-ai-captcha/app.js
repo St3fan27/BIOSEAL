@@ -2649,19 +2649,18 @@ if (Auth.current()) enterAccount(Auth.current());
 else showLogin();
 
 // ---------- Revenirea la banca demo (bank.html) ----------
-// bank.html pune tranzacția în sessionStorage și trimite aici; după verdict, butonul duce rezultatul înapoi la bancă.
+// bank.html ține funcțiile blocate până la un verdict: trimite aici, iar după test butonul duce rezultatul înapoi la bancă.
 (() => {
-  const TX_KEY = 'cc-bank-tx';
+  const GATE_KEY = 'cc-bank-gate';
   const RES_KEY = 'cc-bank-result';
-  let tx = null;
-  try { tx = JSON.parse(sessionStorage.getItem(TX_KEY) || 'null'); } catch { tx = null; }
-  if (!tx) return;
-  const eur = (n) => Number(n).toLocaleString('ro-RO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' EUR';
+  let gate = null;
+  try { gate = JSON.parse(sessionStorage.getItem(GATE_KEY) || 'null'); } catch { gate = null; }
+  if (!gate) return;
 
   const bar = h('div', { class: 'bank-bar' },
-    h('span', {}, `DB Vault așteaptă autorizarea transferului de ${eur(tx.amount)} către ${tx.name}.`),
-    h('a', { href: 'bank.html', class: 'bank-cancel' }, 'Renunță'));
-  bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(TX_KEY));
+    h('span', {}, 'DB Vault așteaptă confirmarea că ești om ca să deblocheze Online Banking.'),
+    h('a', { href: 'bank.html', class: 'bank-cancel' }, 'Înapoi la bancă'));
+  bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(GATE_KEY));
   Object.assign(bar.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap',
     background: '#0018a8', color: '#fff', padding: '10px 16px', borderRadius: '8px', margin: '0 0 14px', fontSize: '14px' });
   Object.assign(bar.lastChild.style, { color: '#fff', textDecoration: 'underline' });
@@ -2672,11 +2671,10 @@ else showLogin();
   renderReport = function (rpt, repObj) {
     origRender.call(this, rpt, repObj);
     const btnOld = document.getElementById('bank-return');
-    // Doar un verdict obținut după ce a pornit transferul îl poate autoriza (nu un raport vechi redeschis).
-    if (!sessionStorage.getItem(TX_KEY) || !rpt || (rpt.at || 0) < (tx.startedAt || 0)) { if (btnOld) btnOld.remove(); return; }
+    // Doar un verdict obținut după plecarea din bancă deblochează accesul (nu un raport vechi redeschis).
+    if (!sessionStorage.getItem(GATE_KEY) || !rpt || (rpt.at || 0) < (gate.startedAt || 0)) { if (btnOld) btnOld.remove(); return; }
     const score = Math.round((rpt.score || 0) * 100);
-    const label = rpt.tone === 'human' ? 'Revino la DB Vault · aprobă transferul →' : 'Revino la DB Vault →';
-    let btn = document.getElementById('bank-return');
+    let btn = btnOld;
     if (!btn) {
       btn = h('button', { id: 'bank-return', type: 'button' });
       Object.assign(btn.style, { display: 'block', width: '100%', margin: '14px 0', padding: '14px', border: '0', borderRadius: '8px',
@@ -2684,10 +2682,10 @@ else showLogin();
       const v = document.getElementById('verdict');
       v.parentNode.insertBefore(btn, v.nextSibling);
     }
-    btn.textContent = label;
+    btn.textContent = rpt.tone === 'human' ? 'Revino la DB Vault · intră în Online Banking →' : 'Revino la DB Vault →';
     btn.onclick = () => {
-      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at, tx }));
-      sessionStorage.removeItem(TX_KEY);
+      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at }));
+      sessionStorage.removeItem(GATE_KEY);
       location.href = 'bank.html';
     };
   };
