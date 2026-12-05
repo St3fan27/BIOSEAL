@@ -1,0 +1,249 @@
+'use strict';
+
+/* ============================================================
+   Conturi locale: utilizator + parolă, comune calculatorului și telefonului.
+   - Parola nu e salvată: rămâne doar un hash PBKDF2-SHA256 (150.000 iterații, sare aleatorie).
+   - Sesiunea ține cât e deschis tab-ul (sessionStorage).
+   - Transfer între dispozitive prin QR: `user.salt.hash.iter` (fără parolă);
+     pe celălalt dispozitiv trebuie tastată aceeași parolă.
+   - UI de conectare comun (listă de conturi, parolă, cont nou).
+   Expune `Auth` global. Script simplu (nu modul), ca să meargă și din file://.
+   ============================================================ */
+(function (root) {
+  const KEY = 'cc_accounts_v1';
+  const SESSION_KEY = 'cc_session';
+  const ITER = 150000;
+  const USER_RE = /^[a-z0-9_-]{3,20}$/; // fără „.”, folosit ca separator în URL-urile QR
+  const MIN_PW = 6;
+  const LOCK = { tries: 5, ms: 30000 };
+  const enc = new TextEncoder();
+
+  const b64url = (bytes) =>
+    btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const fromB64url = (s) =>
+    Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+
+  // ---------- Stocare ----------
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY));
+      if (d && d.accounts) return d;
+    } catch { /* stocare indisponibilă */ }
+    return { accounts: {} };
+  }
+  function save(d) {
+    try { localStorage.setItem(KEY, JSON.stringify(d)); return true; } catch { return false; }
+  }
+  const list = () => Object.values(load().accounts).sort((a, b) => (b.lastLogin || 0) - (a.lastLogin || 0));
+  const get = (u) => load().accounts[u] || null;
+  function update(u, patch) {
+    const d = load();
+    if (!d.accounts[u]) return;
+    Object.assign(d.accounts[u], patch);
+    save(d);
+  }
+
+  // ---------- Parole ----------
+  async function derive(pw, salt, iter) {
+    const key = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromB64url(salt), iterations: iter }, key, 256);
+    return b64url(new Uint8Array(bits));
+  }
+  function ctEqual(a, b) {
+    if (a.length !== b.length) return false;
+    let r = 0;
+    for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return r === 0;
+  }
+  const normUser = (u) => String(u || '').trim().toLowerCase();
+
+  function validateNew(user, pw, pw2) {
+    if (!USER_RE.test(user)) return 'Numele: 3–20 caractere, doar litere mici, cifre, „-” și „_”.';
+    if (get(user)) return 'Există deja un cont cu acest nume pe dispozitiv.';
+    if (pw.length < MIN_PW) return `Parola trebuie să aibă cel puțin ${MIN_PW} caractere.`;
+    if (pw !== pw2) return 'Parolele nu coincid.';
+    return null;
+  }
+
+  async function create(user, pw) {
+    const salt = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await derive(pw, salt, ITER);
+    const d = load();
+    d.accounts[user] = { user, salt, hash, iter: ITER, created: Date.now(), lastLogin: 0 };
+    save(d);
+    return d.accounts[user];
+  }
+
+  const fails = {}; // blocare temporară după prea multe parole greșite (în memorie)
+  async function verify(user, pw) {
+    const a = get(user);
+    if (!a) return { ok: false, msg: 'Contul nu există pe acest dispozitiv.' };
+    const f = fails[user];
+    if (f && f.until > Date.now()) {
+      return { ok: false, msg: `Prea multe încercări. Reîncearcă în ${Math.ceil((f.until - Date.now()) / 1000)} s.` };
+    }
+    if (ctEqual(await derive(pw, a.salt, a.iter), a.hash)) {
+      delete fails[user];
+      return { ok: true };
+    }
+    const n = ((f && f.n) || 0) + 1;
+    if (n >= LOCK.tries) {
+      fails[user] = { n: 0, until: Date.now() + LOCK.ms };
+      return { ok: false, msg: `Parolă greșită. Contul e blocat ${LOCK.ms / 1000} s.` };
+    }
+    fails[user] = { n, until: 0 };
+    return { ok: false, msg: `Parolă greșită (${LOCK.tries - n} ${LOCK.tries - n === 1 ? 'încercare rămasă' : 'încercări rămase'}).` };
+  }
+
+  // ---------- Sesiune ----------
+  function login(user) {
+    update(user, { lastLogin: Date.now() });
+    try { sessionStorage.setItem(SESSION_KEY, user); } catch { /* ignorat */ }
+  }
+  function logout() {
+    try { sessionStorage.removeItem(SESSION_KEY); } catch { /* ignorat */ }
+  }
+  function current() {
+    let u = null;
+    try { u = sessionStorage.getItem(SESSION_KEY); } catch { /* ignorat */ }
+    return u && get(u) ? u : null;
+  }
+
+  // ---------- Transfer între dispozitive ----------
+  function exportCreds(user) {
+    const a = get(user);
+    return a ? [a.user, a.salt, a.hash, a.iter].join('.') : '';
+  }
+  // Întoarce numele contului importat sau null. Datele locale existente (profil, istoric) se păstrează.
+  function importCreds(str) {
+    const [user, salt, hash, iter] = String(str || '').split('.');
+    if (!USER_RE.test(user || '') || !salt || !hash || !(+iter >= 10000)) return null;
+    const d = load();
+    const ex = d.accounts[user];
+    d.accounts[user] = {
+      ...(ex || {}), user, salt, hash, iter: +iter,
+      created: ex ? ex.created : Date.now(), lastLogin: ex ? ex.lastLogin : 0, imported: true,
+    };
+    save(d);
+    return user;
+  }
+
+  // ---------- UI de conectare ----------
+  function el(tag, attrs = {}, ...children) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v; else e.setAttribute(k, v);
+    }
+    for (const c of children) if (c != null) e.append(c);
+    return e;
+  }
+  const field = (text, input) => el('label', { class: 'field' }, el('span', {}, text), input);
+  const fmtDate = (t) => new Date(t).toLocaleDateString('ro-RO', { day: 'numeric', month: 'short' });
+
+  /**
+   * opts: {
+   *   onLogin(user)            – apelat după conectare reușită
+   *   lockUser?                – arată doar acest cont (ex. venit prin QR)
+   *   title?, subtitle?        – texte de antet
+   *   meta?(account) → string  – rândul mic de sub nume
+   *   allowCreate = true
+   * }
+   */
+  function renderLogin(rootEl, opts) {
+    const o = Object.assign({ allowCreate: true, title: 'Conectează-te', subtitle: 'Alege contul și introdu parola.' }, opts);
+    let selected = o.lockUser || null;
+    let mode = !o.lockUser && o.allowCreate && !list().length ? 'create' : 'list';
+    const msg = el('p', { class: 'small msg' });
+    const setMsg = (t, k = 'bad') => { msg.textContent = t; msg.className = 'small msg ' + k; };
+
+    function draw() {
+      rootEl.replaceChildren(
+        el('div', { class: 'eyebrow' }, 'Cont'),
+        el('h2', {}, mode === 'create' ? 'Cont nou' : o.title),
+        el('p', { class: 'muted' }, mode === 'create'
+          ? 'Contul păstrează reputația, istoricul testelor și telefonul legat.'
+          : o.subtitle),
+      );
+      if (mode === 'create') return drawCreate();
+
+      const accs = o.lockUser ? [get(o.lockUser)].filter(Boolean) : list();
+      const box = el('div', { class: 'acct-list' });
+      if (!accs.length) box.append(el('p', { class: 'muted small' }, 'Niciun cont pe acest dispozitiv încă.'));
+      for (const a of accs) {
+        const on = a.user === selected;
+        const head = el('button', { class: 'acct-head', type: 'button' },
+          el('span', { class: 'avatar' }, a.user[0].toUpperCase()),
+          el('span', { class: 'acct-name' }, a.user,
+            el('small', {}, o.meta ? o.meta(a) : a.lastLogin ? `ultima conectare: ${fmtDate(a.lastLogin)}` : 'niciodată conectat aici')),
+          o.lockUser ? null : el('span', { class: 'acct-chev' }, on ? '–' : '›'));
+        head.addEventListener('click', () => {
+          if (o.lockUser) return;
+          selected = on ? null : a.user;
+          setMsg('');
+          draw();
+        });
+        const card = el('div', { class: 'acct' + (on ? ' on' : '') }, head);
+        if (on) {
+          const pw = el('input', { class: 'text-input', type: 'password', placeholder: 'Parola', autocomplete: 'current-password' });
+          const btn = el('button', { class: 'primary', type: 'button' }, 'Conectează-te');
+          const go = async () => {
+            btn.disabled = true;
+            const r = await verify(a.user, pw.value);
+            btn.disabled = false;
+            if (!r.ok) { setMsg(r.msg); pw.select(); return; }
+            login(a.user);
+            o.onLogin(a.user);
+          };
+          btn.addEventListener('click', go);
+          pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+          card.append(el('div', { class: 'acct-pw' }, pw, btn));
+          setTimeout(() => pw.focus(), 0);
+        }
+        box.append(card);
+      }
+      rootEl.append(box, msg);
+      if (o.allowCreate && !o.lockUser) {
+        const nb = el('button', { class: 'ghost', type: 'button' }, '+ Cont nou');
+        nb.addEventListener('click', () => { mode = 'create'; setMsg(''); draw(); });
+        rootEl.append(el('div', { class: 'actions' }, nb));
+      }
+    }
+
+    function drawCreate() {
+      const u = el('input', { class: 'text-input', placeholder: 'ex: stefan', autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' });
+      const p1 = el('input', { class: 'text-input', type: 'password', placeholder: `minimum ${MIN_PW} caractere`, autocomplete: 'new-password' });
+      const p2 = el('input', { class: 'text-input', type: 'password', placeholder: 'aceeași parolă', autocomplete: 'new-password' });
+      const ok = el('button', { class: 'primary', type: 'button' }, 'Creează și conectează-te');
+      const go = async () => {
+        const user = normUser(u.value);
+        const err = validateNew(user, p1.value, p2.value);
+        if (err) return setMsg(err);
+        ok.disabled = true;
+        await create(user, p1.value);
+        login(user);
+        o.onLogin(user);
+      };
+      ok.addEventListener('click', go);
+      p2.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+      const actions = el('div', { class: 'actions' }, ok);
+      if (list().length) {
+        const back = el('button', { class: 'ghost', type: 'button' }, 'Înapoi la conturi');
+        back.addEventListener('click', () => { mode = 'list'; setMsg(''); draw(); });
+        actions.append(back);
+      }
+      rootEl.append(
+        el('div', { class: 'login-form' }, field('Nume de utilizator', u), field('Parolă', p1), field('Confirmă parola', p2)),
+        msg, actions,
+        el('p', { class: 'fine' }, 'Parola nu e salvată: pe dispozitiv rămâne doar un hash PBKDF2 (150.000 de iterații). Nu există recuperare a parolei.'),
+      );
+      setTimeout(() => u.focus(), 0);
+    }
+
+    draw();
+  }
+
+  root.Auth = {
+    list, get, update, create, verify, login, logout, current,
+    exportCreds, importCreds, renderLogin, validUser: (u) => USER_RE.test(u),
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -16,13 +16,21 @@
         <li>Corp</li>
         <li>Verdict</li>
       </ol>
-      <button class="chip" id="rep-chip" title="Profilul de reputație"></button>
+      <div class="top-acct">
+        <button class="chip" id="rep-chip" title="Profilul de reputație" hidden></button>
+        <button class="chip" id="logout-btn" title="Ieși din cont" hidden>Ieși</button>
+      </div>
     </header>
 
     <div class="notice" id="notice" hidden></div>
 
     <!-- INTRO + PROFIL -->
-    <section id="s-intro" class="screen active">
+    <!-- CONECTARE -->
+    <section id="s-login" class="screen active">
+      <div class="login-wrap" id="login-root"></div>
+    </section>
+
+    <section id="s-intro" class="screen">
       <h1>Dovedește că ești om.<br><span class="muted">Nu prin ce vezi, ci prin cum decizi și cum exiști.</span></h1>
       <p class="lead">Fiecare test trecut îți crește reputația. Cu cât ai mai multă reputație, cu atât testul devine mai scurt, până ajunge la un singur click.</p>
 
@@ -202,6 +210,7 @@
   </main>
   <script src="vendor/qrcode.min.js"></script>
   <script src="shared.js"></script>
+  <script src="auth.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

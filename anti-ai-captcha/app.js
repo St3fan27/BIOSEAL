@@ -65,7 +65,6 @@ const REP = {
   decayPerWeek: 3,
   watchSessions: 3,      // după o integritate picată: atâtea teste complete obligatorii
 };
-const STORE_KEY = 'cc_profile_v1';
 
 // ---------- Configurare integritate ----------
 // Amprenta comportamentală a unei sesiuni. `rel`/`abs` = abaterea minimă considerată normală
@@ -142,23 +141,53 @@ function s(tag, attrs = {}, text) {
 }
 
 // ============================================================
-//  Profil de reputație (localStorage, pseudonim)
+//  Profil de reputație: unul per cont (utilizator + parolă, vezi auth.js)
 // ============================================================
-function newProfile() {
-  const id = 'anonim-' + Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
+function newProfile(id) {
+  id = id || 'anonim-' + Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
   return { v: 1, id, created: Date.now(), rep: 0, history: [], lastActivity: 0, decayWeeks: 0, timeOffset: 0, watch: 0, phone: null };
 }
-function loadProfile() {
-  try {
-    const p = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (p && p.v === 1 && Array.isArray(p.history)) return { watch: 0, phone: null, ...p };
-  } catch { /* stocare indisponibilă */ }
-  return newProfile();
-}
+let currentUser = null;       // contul conectat; null = ecranul de conectare
+let profile = newProfile();   // înlocuit la conectare cu profilul contului
 function saveProfile() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(profile)); } catch { /* ignorat */ }
+  if (currentUser) Auth.update(currentUser, { profile });
 }
-let profile = loadProfile();
+
+// Conectare la un cont: încarcă profilul lui (reputație, istoric, telefon legat).
+function enterAccount(user) {
+  currentUser = user;
+  const acc = Auth.get(user);
+  profile = acc && acc.profile && acc.profile.v === 1
+    ? { watch: 0, phone: null, ...acc.profile, id: user }
+    : newProfile(user);
+  applyDecay(profile, clock());
+  saveProfile();
+  $('#logout-btn').hidden = false;
+  $('#rep-chip').hidden = false;
+  setNotice(null);
+  renderChrome();
+  show('intro');
+}
+function showLogin() {
+  cancelAnimationFrame(raf);
+  currentUser = null;
+  profile = newProfile();
+  $('#logout-btn').hidden = true;
+  $('#rep-chip').hidden = true;
+  setNotice(null);
+  Auth.renderLogin($('#login-root'), {
+    title: 'Conectează-te la cont',
+    subtitle: 'Reputația, istoricul și telefonul legat țin de cont. Alege-l și introdu parola.',
+    meta: (a) => {
+      const p = a.profile;
+      if (!p) return 'cont nou, fără teste';
+      const tier = tierOf(p.rep || 0);
+      return `${tier.name} · ${Math.round(p.rep || 0)} reputație · ${(p.history || []).length} teste${p.phone ? ' · 📱 telefon legat' : ''}`;
+    },
+    onLogin: enterAccount,
+  });
+  show('login');
+}
 const clock = () => Date.now() + profile.timeOffset; // timeOffset = „avansează timpul” pentru demo
 
 const tierOf = (rep) => [...TIERS].reverse().find((t) => rep >= t.min);
@@ -688,7 +717,10 @@ function appBase() {
 }
 function phoneUrl(kind, ...parts) {
   const base = appBase();
-  return base ? `${base}phone.html#${kind}=${parts.join('.')}` : '';
+  if (!base) return '';
+  // La legare trimitem și datele contului (fără parolă), ca pe telefon să te conectezi cu aceeași parolă.
+  const acc = kind === 'pair' && currentUser ? '&acc=' + Auth.exportCreds(currentUser) : '';
+  return `${base}phone.html#${kind}=${parts.join('.')}${acc}`;
 }
 function renderQR(el, url) {
   el.replaceChildren();
@@ -1014,7 +1046,7 @@ const zTone = (z) => (Math.abs(z) > INTEGRITY.zStrong ? 'bot' : Math.abs(z) > IN
 function renderChrome() {
   const tier = tierOf(profile.rep);
   const chip = $('#rep-chip');
-  chip.textContent = `${tier.name} · ${Math.round(profile.rep)}` + (profile.watch > 0 ? ' · în observație' : '');
+  chip.textContent = `${currentUser} · ${tier.name} · ${Math.round(profile.rep)}` + (profile.watch > 0 ? ' · în observație' : '');
   chip.style.color = profile.watch > 0 ? 'var(--bot)' : tierColor(tier);
 
   const card = $('#profile-card');
@@ -1046,7 +1078,7 @@ function renderChrome() {
   let armed = false;
   resetBtn.addEventListener('click', () => {
     if (!armed) { armed = true; resetBtn.textContent = 'Sigur? Apasă din nou'; return; }
-    profile = newProfile();
+    profile = newProfile(currentUser);
     saveProfile();
     renderChrome();
   });
@@ -1059,10 +1091,10 @@ function renderChrome() {
   });
   const takeBtn = h('button', { class: 'ghost sm', title: 'Încarcă un cont cu istoricul altei persoane, ca să vezi cum reacționează verificarea de integritate' }, 'Preia contul altcuiva');
   takeBtn.addEventListener('click', () => {
-    profile = buildDemoProfile();
+    profile = { ...buildDemoProfile(), id: currentUser };
     saveProfile();
     renderChrome();
-    setNotice('Ai preluat contul „' + profile.id + '”, cu 6 sesiuni ale altei persoane. Fă un test și vezi dacă sistemul observă.', 'info');
+    setNotice('Contul tău are acum istoricul a 6 sesiuni ale altei persoane. Fă un test și vezi dacă sistemul observă.', 'info');
   });
   const days = Math.round(profile.timeOffset / DAY);
 
@@ -1070,7 +1102,7 @@ function renderChrome() {
     h('div', { class: 'p-head' },
       h('div', {},
         h('div', { class: 'p-id' }, profile.id),
-        h('div', { class: 'muted small' }, 'Cont pseudonim · fără date personale')),
+        h('div', { class: 'muted small' }, 'Cont local · parola e păstrată doar ca hash')),
       h('span', { class: 'pill', style: `color:${tierColor(tier)}` }, tier.name)),
     h('div', { class: 'rep-num' }, h('b', {}, String(Math.round(profile.rep))), ' / 100 reputație'),
     h('div', { class: 'bar rep-bar' },
@@ -1099,9 +1131,9 @@ function renderPhoneCta() {
     qrEl.hidden = true;
     linkEl.hidden = true;
     openEl.hidden = false;
-    openEl.href = 'phone.html';
+    openEl.href = 'phone.html' + (currentUser ? '#acc=' + Auth.exportCreds(currentUser) : '');
   } else {
-    const url = appBase() ? appBase() + 'phone.html' : '';
+    const url = appBase() ? appBase() + 'phone.html' + (currentUser ? '#acc=' + Auth.exportCreds(currentUser) : '') : '';
     qrEl.hidden = false;
     linkEl.hidden = false;
     openEl.hidden = true;
@@ -1440,6 +1472,8 @@ $('#phone-sim-emu').addEventListener('click', () => simulatePhone('emulator', $(
 $('#phone-skip').addEventListener('click', skipPhone);
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
 
-applyDecay(profile, clock());
-saveProfile();
-renderChrome();
+$('#logout-btn').addEventListener('click', () => { Auth.logout(); showLogin(); });
+
+// Primul lucru: conectarea la un cont (sau reluarea sesiunii din acest tab).
+if (Auth.current()) enterAccount(Auth.current());
+else showLogin();

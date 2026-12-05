@@ -26,6 +26,8 @@
 
   // ---------- Citim legătura din URL, apoi o scoatem din bara de adrese ----------
   const params = new URLSearchParams(location.hash.slice(1));
+  // Contul trimis de pe calculator (fără parolă): îl salvăm, apoi te conectezi cu aceeași parolă.
+  const accUser = params.get('acc') ? Auth.importCreds(params.get('acc')) : null;
   let ctx = null;
   if (params.get('pair')) {
     const [acct, secret, nonce] = params.get('pair').split('.');
@@ -45,6 +47,11 @@
     }
   }
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  // Testul pentru o sesiune cere ca acel cont să existe pe telefon (adus la legare).
+  if (ctx && ctx.mode === 'test' && !Auth.get(ctx.acct)) {
+    ctx = null;
+    fail('Contul nu e pe acest telefon', 'Telefonul a fost legat înainte de conturile cu parolă. Leagă-l din nou din profilul de pe calculator.');
+  }
 
   if (!ctx) {
     if (!$('#p-error').classList.contains('active')) {
@@ -490,6 +497,12 @@
       vSolo.className = 'verdict-big ' + tone;
       const label = res.score >= 0.65 ? 'Om' : res.score >= 0.4 ? 'Incert' : 'Bot probabil';
       vSolo.textContent = `${label} · ${Math.round(res.score * 100)}/100`;
+      // Rezultatul rămâne în istoricul contului de pe telefon.
+      if (user) {
+        const acc = Auth.get(user);
+        const hist = ((acc && acc.soloHistory) || []).concat({ t: Date.now(), score: Math.round(res.score * 100) }).slice(-30);
+        Auth.update(user, { soloHistory: hist });
+      }
     } else {
       let code;
       try {
@@ -530,6 +543,57 @@
     show('p-done');
   }
 
+  // ---------- Conectarea la cont: primul ecran ----------
+  const needUser = ctx.acct || accUser || null; // contul cerut de codul QR (dacă există)
+  let user = null;
+
+  function enter(u) {
+    user = u;
+    const acc = Auth.get(u);
+    const solo = (acc && acc.soloHistory) || [];
+    const line = $('#p-account');
+    line.replaceChildren();
+    const sw = document.createElement('button');
+    sw.className = 'ghost sm';
+    sw.type = 'button';
+    sw.textContent = needUser ? 'Ieși' : 'Schimbă contul';
+    sw.addEventListener('click', () => { Auth.logout(); gate(); });
+    const who = document.createElement('span');
+    who.innerHTML = '<span class="avatar sm"></span>';
+    who.firstChild.textContent = u[0].toUpperCase();
+    who.append(' Conectat ca ');
+    const b = document.createElement('b');
+    b.textContent = u;
+    who.append(b);
+    if (ctx.mode === 'solo' && solo.length) who.append(` · ${solo.length} ${solo.length === 1 ? 'test' : 'teste'} pe telefon`);
+    line.append(who, sw);
+    line.hidden = false;
+    show('p-intro');
+  }
+
+  function gate() {
+    const cur = Auth.current();
+    if (cur && (!needUser || cur === needUser)) return enter(cur);
+    if (needUser && !Auth.get(needUser)) {
+      return fail('Contul nu e pe acest telefon', `Contul „${needUser}” nu există aici. Scanează codul QR de legare de pe calculator.`);
+    }
+    Auth.renderLogin($('#p-login-root'), {
+      lockUser: needUser,
+      allowCreate: !needUser,
+      title: needUser ? `Conectează-te ca ${needUser}` : 'Conectează-te',
+      subtitle: needUser
+        ? (accUser === needUser ? 'Contul a venit de pe calculator. Introdu aceeași parolă ca acolo.' : 'Introdu parola contului.')
+        : 'Alege un cont de pe acest telefon sau creează unul nou.',
+      meta: (a) => {
+        const n = (a.soloHistory || []).length;
+        return a.imported ? 'adus de pe calculator' : n ? `${n} ${n === 1 ? 'test' : 'teste'} pe telefon` : 'cont creat pe telefon';
+      },
+      onLogin: enter,
+    });
+    show('p-login');
+  }
+
   $('#p-start').addEventListener('click', start);
   $('#p-retry').addEventListener('click', start);
+  gate();
 })();

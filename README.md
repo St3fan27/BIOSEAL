@@ -132,6 +132,21 @@ Senzorii telefonului (`DeviceMotion` / `DeviceOrientation`) merg doar prin **HTT
 
 Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere semnale suplimentare) sau **Bot probabil** (< 40). Fiecare semnal vine cu o explicație, ca verdictul să fie transparent.
 
+### Conturi (utilizator + parolă)
+
+**Primul ecran, și pe calculator, și pe telefon, e conectarea la cont.** Reputația, istoricul testelor, amprenta comportamentală și telefonul legat țin de cont.
+
+- **Pe calculator:**
+  - alegi un cont din listă (fiecare arată nivelul, reputația, numărul de teste și dacă are telefon legat), introduci parola și te conectezi;
+  - sau creezi un **cont nou**;
+  - pe același calculator pot exista mai multe conturi. Butonul **„Ieși”** din antet te duce înapoi la listă.
+- **Legarea telefonului:** codul QR de legare trimite pe telefon și datele contului, **fără parolă** (`user.salt.hash.iter`). Pe telefon te conectezi cu **aceeași parolă**, apoi faci testul. După aceea, codurile QR pentru teste merg doar dacă pe telefon ești conectat la acel cont.
+- **Pe telefon, în modul solo** (fără QR): alegi un cont de pe telefon sau creezi unul. Rezultatele testelor solo rămân în istoricul contului de pe telefon.
+- **Securitate:**
+  - parola nu e salvată nicăieri, rămâne doar un hash PBKDF2-SHA256 (150.000 de iterații, sare aleatorie);
+  - după 5 parole greșite, contul se blochează 30 s;
+  - sesiunea ține cât e deschis tab-ul.
+
 ### Reputație și test adaptiv
 
 | Nivel | Reputație | Ce test primești |
@@ -217,6 +232,7 @@ anti-ai-captcha/
 ├── phone.html         # pagina de telefon: tremur + comenzi + atingeri Newton + desen pe întuneric → cod/verdict
 ├── phone.js           # senzori, microfon (palmă vs. masă), touch, canvas propriocepție
 ├── shared.js          # comun: HMAC/coduri, analiza senzorilor/Newton/Procrustes, date sintetice
+├── auth.js            # conturi: user + parolă (PBKDF2), sesiune, transfer prin QR, ecranul de conectare
 ├── style.css          # temă luminoasă/întunecată, responsive
 └── vendor/qrcode.min.js   # qrcode-generator 1.4.4 (MIT), inclus local ca să meargă offline
 ```
@@ -228,6 +244,7 @@ Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `W
 - **Pragurile sunt euristice** și trebuie calibrate pe sesiuni reale.
 - **Un bot construit special** pentru acest test poate imita semnalele. Orice test comportamental poate fi imitat în cele din urmă.
 - **Profilul e salvat doar în browser** (`localStorage`). În producție e nevoie de un server, de legarea de dispozitiv (passkeys / attestation) și de proof of personhood.
+- **Conturile sunt locale, nu sincronizate.** Fiecare dispozitiv are lista lui de conturi, iar telefonul primește contul doar prin QR-ul de legare. Hash-ul parolei din QR permite ghicirea offline a unei parole slabe, iar ștergerea datelor din browser șterge conturile. Nu există recuperare a parolei. Varianta corectă e un backend cu conturi pe server (sau passkeys).
 - **Amprenta comportamentală e o dată biometrică.** Cere consimțământ explicit, stocare criptată și conformitate GDPR.
 - **Accesibilitatea:** persoanele cu dizabilități motorii nu trebuie blocate de stratul „Corp”. Ar fi nevoie de o alternativă.
 - **Telefon, microfon și senzori:** secretul ajunge pe telefon prin QR (oricine fotografiază codul îl poate copia) și stă în `localStorage`. Microfonul cere permisiune explicită de la utilizator, iar `Touch.radiusX` / `radiusY` pot lipsi pe unele iPhone-uri sau browsere. Pragurile pentru palmă/masă și detectarea vehiculelor sunt euristice, calibrate pe date sintetice. În producție, telefonul ar trebui să genereze o cheie proprie (WebAuthn / passkey, cu atestare hardware), iar rezultatul să ajungă la server direct. Un atacator cu un telefon real ținut de un om plătit trece în continuare testele fizice. Telefonul dovedește un corp, nu intenția lui.
