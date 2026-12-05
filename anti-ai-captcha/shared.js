@@ -634,6 +634,118 @@
     return f;
   }
 
+
+  // ---------- Dispozitivul și camera folosite (pentru setul de date de calibrare) ----------
+  function cameraInfo(stream) {
+    try {
+      const t = stream && stream.getVideoTracks()[0];
+      if (!t) return null;
+      const st = t.getSettings ? t.getSettings() : {};
+      return { label: t.label || '', width: st.width, height: st.height, frameRate: st.frameRate ? Math.round(st.frameRate) : undefined,
+        facingMode: st.facingMode, exposureMode: st.exposureMode, focusMode: st.focusMode, whiteBalanceMode: st.whiteBalanceMode };
+    } catch { return null; }
+  }
+  function deviceInfo(camera) {
+    const ua = navigator.userAgent || '';
+    const uad = navigator.userAgentData;
+    return {
+      userAgent: ua, platform: (uad && uad.platform) || navigator.platform || '',
+      mobile: uad && uad.mobile != null ? uad.mobile : /Mobi|Android|iPhone|iPad/i.test(ua),
+      model: (ua.match(/\(([^)]+)\)/) || [])[1] || '', screen: `${screen.width}x${screen.height}@${window.devicePixelRatio || 1}`,
+      cores: navigator.hardwareConcurrency || null, memoryGB: navigator.deviceMemory || null, language: navigator.language || '',
+      camera: camera || null,
+    };
+  }
+
+  // ---------- Set de date pentru calibrare: fiecare test real se salvează local și se poate exporta ----------
+  const DS_KEY = 'cc_dataset_v1', DS_MAX = 60;
+  const DATASET_LABELS = [
+    { id: 'om', name: 'Om real' }, { id: 'poza', name: 'Poză / ecran' },
+    { id: 'deget', name: 'Deget / lentilă acoperită' }, { id: 'altceva', name: 'Altceva / test greșit' },
+  ];
+  function dsLoad() { try { return JSON.parse(localStorage.getItem(DS_KEY)) || []; } catch { return []; } }
+  function dsStore(list) {
+    // Dacă nu mai e loc, renunțăm întâi la datele brute ale celor mai vechi teste (rezultatele rămân).
+    for (let k = 0; k < 80; k++) {
+      try { localStorage.setItem(DS_KEY, JSON.stringify(list)); return true; }
+      catch {
+        const i = list.findIndex((r) => r.raw);
+        if (i < 0) list.shift(); else list[i].raw = null;
+        if (!list.length) return false;
+      }
+    }
+    return false;
+  }
+  function dsAdd(rec) {
+    const list = dsLoad();
+    const r = { id: 'T' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), at: Date.now(), label: null, note: '', ...rec };
+    list.push(r);
+    while (list.length > DS_MAX) list.shift();
+    dsStore(list);
+    return r.id;
+  }
+  function dsUpdate(id, patch) {
+    const list = dsLoad();
+    const r = list.find((x) => x.id === id);
+    if (r) { Object.assign(r, patch); dsStore(list); }
+  }
+  function dsClear() { try { localStorage.removeItem(DS_KEY); } catch { /* ignorat */ } }
+  function dsExport(prefix = 'set-date') {
+    const list = dsLoad();
+    const payload = { exportat: new Date().toISOString(), dispozitiv: deviceInfo(null), teste: list };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${prefix}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    return list.length;
+  }
+  // Panoul de sub rezultat: eticheta (ce a fost de fapt testul), o notă, export și golire.
+  function renderDatasetPanel(box, recId, { prefix } = {}) {
+    if (!box) return;
+    const el = (tag, attrs = {}, ...ch) => {
+      const e = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+      }
+      for (const c of ch) if (c != null) e.append(c);
+      return e;
+    };
+    box.replaceChildren();
+    const list = dsLoad();
+    const rec = recId ? list.find((r) => r.id === recId) : null;
+    const info = el('p', { class: 'muted small' }, rec
+      ? `Testul a fost salvat pe acest dispozitiv (${list.length} în set), cu datele brute, condițiile și dispozitivul folosit. Spune ce a fost de fapt, ca să putem calibra testele:`
+      : `${list.length} teste salvate pe acest dispozitiv.`);
+    box.append(el('div', { class: 'rc-title' }, 'Set de date pentru calibrare'), info);
+    if (rec) {
+      const msg = el('span', { class: 'small muted' }, rec.label ? 'Etichetă salvată ✓' : '');
+      const seg = el('div', { class: 'seg ds-seg' });
+      for (const L of DATASET_LABELS) {
+        const b = el('button', { class: 'seg-btn' + (rec.label === L.id ? ' on' : ''), type: 'button' }, L.name);
+        b.addEventListener('click', () => {
+          dsUpdate(recId, { label: L.id });
+          [...seg.children].forEach((c) => c.classList.toggle('on', c === b));
+          msg.textContent = 'Etichetă salvată ✓';
+        });
+        seg.append(b);
+      }
+      const note = el('input', { class: 'text-input ds-note', placeholder: 'Notă (opțional): ex. „lângă fereastră”, „cu ochelari”, „lumină de birou”' });
+      note.value = rec.note || '';
+      note.addEventListener('change', () => { dsUpdate(recId, { note: note.value.slice(0, 200) }); msg.textContent = 'Notă salvată ✓'; });
+      box.append(seg, note, msg);
+    }
+    const exp = el('button', { class: 'primary sm', type: 'button' }, 'Exportă setul de date (.json)');
+    exp.addEventListener('click', () => { const n = dsExport(prefix || 'set-date'); info.textContent = `Am exportat ${n} teste într-un fișier .json.`; });
+    const clr = el('button', { class: 'ghost sm', type: 'button' }, 'Golește setul');
+    let armed = false;
+    clr.addEventListener('click', () => {
+      if (!armed) { armed = true; clr.textContent = 'Sigur? Apasă din nou'; return; }
+      dsClear();
+      renderDatasetPanel(box, null, { prefix });
+    });
+    box.append(el('div', { class: 'actions' }, exp, clr));
+  }
+
   // ---------- Testul aburirii (Condens termodinamic + Acustică) ----------
   // Expirația se măsoară automat (cât timp suflă omul), dar trebuie să dureze cel puțin minExhaleMs.
   const BREATH = {
@@ -1196,7 +1308,7 @@
     const med = sorted[n >> 1], minL = seedV / 9;
     const thr = minL + 0.35 * Math.max(4, med - minL);
     // Umplere 4-conexă de la sămânță peste pixelii sub prag (plafonată, ca să nu „curgă” peste toată imaginea).
-    let area = 0;
+    let area = 0, sx = 0, sy = 0, sl = 0;
     if (seed >= 0) {
       const seen = new Uint8Array(n), stack = [seed];
       seen[seed] = 1;
@@ -1205,13 +1317,53 @@
         if (L[i] >= thr) continue;
         area++;
         const x = i % rw, y = (i / rw) | 0;
+        sx += x; sy += y; sl += L[i];
         if (x > 0 && !seen[i - 1]) { seen[i - 1] = 1; stack.push(i - 1); }
         if (x < rw - 1 && !seen[i + 1]) { seen[i + 1] = 1; stack.push(i + 1); }
         if (y > 0 && !seen[i - rw]) { seen[i - rw] = 1; stack.push(i - rw); }
         if (y < rh - 1 && !seen[i + rw]) { seen[i + rw] = 1; stack.push(i + rw); }
       }
     }
-    return { p: area / n, b: sum / n };
+    // Irisul: inelul dintre ~1,7× și ~3× raza pupilei, în jurul centrului ei. Culoarea medie a inelului
+    // și contrastul pupilă–iris intră în profilul ochiului (comparat cu testele anterioare ale contului).
+    let ir = 0, ig = 0, ib = 0, ct = 0;
+    if (area >= 12) {
+      const cx = sx / area, cy = sy / area, r = Math.sqrt(area / Math.PI);
+      let cnt = 0, rr = 0, gg = 0, bb = 0, ll = 0;
+      const r1 = 1.7 * r, r2 = 3.0 * r;
+      for (let y = Math.max(0, (cy - r2) | 0); y <= Math.min(rh - 1, (cy + r2) | 0); y++) {
+        for (let x = Math.max(0, (cx - r2) | 0); x <= Math.min(rw - 1, (cx + r2) | 0); x++) {
+          const d = Math.hypot(x - cx, y - cy);
+          if (d < r1 || d > r2) continue;
+          const pp = ((y + y0) * W + (x + x0)) * 4;
+          rr += img[pp]; gg += img[pp + 1]; bb += img[pp + 2]; ll += L[y * rw + x]; cnt++;
+        }
+      }
+      if (cnt) { ir = rr / cnt; ig = gg / cnt; ib = bb / cnt; ct = ll / cnt - sl / area; }
+    }
+    return { p: area / n, b: sum / n, ir, ig, ib, ct };
+  }
+
+  // Culoare RGB → nuanță (0–360), saturație și luminozitate (0–1), plus un nume aproximativ.
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    let h = 0, s = 0;
+    if (d > 1e-6) {
+      s = d / (1 - Math.abs(2 * l - 1));
+      h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h = (h * 60 + 360) % 360;
+    }
+    return { h, s, l };
+  }
+  function eyeColorName(h, s, l) {
+    if (l < 0.18) return 'foarte închis';
+    if (s < 0.12) return l > 0.5 ? 'gri deschis' : 'gri / negru';
+    if (h < 45 || h >= 330) return l < 0.35 ? 'căprui închis' : 'căprui';
+    if (h < 75) return 'căprui-auriu';
+    if (h < 165) return 'verde';
+    if (h < 260) return 'albastru';
+    return 'nedefinit';
   }
 
   function summarizePupil(data) {
@@ -1224,16 +1376,18 @@
       return { score: 0.25, tel: null, p0: 0, b0: 0, flashAt, darkAt, features: [
         F('Contracția pupilei la lumină', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.12)] };
     }
-    const pS = movingAvg(frames.map((f) => f.p), 3);
+    const pS = movingAvg(frames.map((f) => f.p), 5);
     const bS = movingAvg(frames.map((f) => f.b), 3);
     const calIdx = frames.map((f, i) => (f.t <= calEnd ? i : -1)).filter((i) => i >= 0);
     const idx = calIdx.length >= 4 ? calIdx : frames.map((_, i) => i).slice(0, 12);
-    const p0 = Math.max(0.01, median(idx.map((i) => pS[i])));
+    const p0 = Math.max(1e-4, median(idx.map((i) => pS[i])));
     const b0 = Math.max(1, median(idx.map((i) => bS[i])));
     const at = (t0) => { const i = frames.findIndex((f) => f.t >= t0); return i < 0 ? frames.length - 1 : i; };
+    const pIn = (t0, t1) => frames.map((f, i) => (f.t >= t0 && f.t <= t1 ? pS[i] : null)).filter((v) => v != null);
+    const bIn = (t0, t1) => frames.filter((f) => f.t >= t0 && f.t <= t1).map((f) => f.b);
 
-    // Schimbarea pupilei DUPĂ ce luminozitatea s-a stabilizat (fără partea explicată de lumină).
-    // dir = -1 la flash (contracție), +1 la întuneric (dilatare).
+    // Schimbarea SUSȚINUTĂ a pupilei după ce lumina s-a stabilizat: mediana de la începutul ferestrei
+    // față de mediana de la sfârșit (nu vârfuri — rezistent la zgomotul camerei).
     function afterPlateau(tStart, tEnd, dir) {
       let bExt = dir < 0 ? -Infinity : Infinity;
       for (let i = 0; i < frames.length; i++) {
@@ -1243,89 +1397,103 @@
       const bFrom = bS[at(tStart)];
       const range = Math.abs(bExt - bFrom);
       let plateauT = tStart + 120;
-      if (range > 4) {
+      if (range > 2) {
         for (let i = 0; i < frames.length; i++) {
           if (frames[i].t < tStart) continue;
           if (Math.abs(bS[i] - bFrom) >= 0.95 * range) { plateauT = frames[i].t + 40; break; }
         }
       }
-      const i0 = at(plateauT);
-      const pStart = pS[i0], bStart = bS[i0];
-      let ext = pStart, extT = plateauT;
-      for (let i = i0; i < frames.length; i++) {
-        if (frames[i].t > plateauT + 900 || frames[i].t >= tEnd + 900) break;
-        if (dir < 0 ? pS[i] < ext : pS[i] > ext) { ext = pS[i]; extT = frames[i].t; }
+      const startV = pIn(plateauT, plateauT + 150), endV = pIn(plateauT + 450, plateauT + 900);
+      const pStart = startV.length ? median(startV) : pS[at(plateauT)];
+      const pEnd = endV.length ? median(endV) : pStart;
+      const change = dir < 0 ? (pStart - pEnd) / p0 : (pEnd - pStart) / p0;
+      // Latența: momentul în care curba netezită atinge 90% din schimbarea susținută.
+      let t90 = plateauT;
+      const target = pStart + 0.9 * (pEnd - pStart);
+      for (let i = at(plateauT); i < frames.length && frames[i].t <= plateauT + 900; i++) {
+        if (dir < 0 ? pS[i] <= target : pS[i] >= target) { t90 = frames[i].t; break; }
       }
-      const change = dir < 0 ? (pStart - ext) / p0 : (ext - pStart) / p0;
-      // Latența robustă: momentul în care s-a atins 90% din schimbare (nu minimul, sensibil la zgomot).
-      let t90 = extT;
-      for (let i = i0; i < frames.length && frames[i].t <= extT; i++) {
-        const c = dir < 0 ? (pStart - pS[i]) / p0 : (pS[i] - pStart) / p0;
-        if (c >= 0.9 * change) { t90 = frames[i].t; break; }
-      }
-      extT = t90;
-      const bEnd = bS[at(Math.min(plateauT + 900, frames[frames.length - 1].t))];
-      const bDrift = Math.abs(bEnd - bStart) / Math.max(1, bStart);     // auto-expunerea camerei
-      return { change, extT, range, bDrift };
+      const bStart = median(bIn(plateauT, plateauT + 150)) || bFrom;
+      const bEnd = median(bIn(plateauT + 450, plateauT + 900)) || bStart;
+      return { change, t90, range, bDrift: Math.abs(bEnd - bStart) / Math.max(1, bStart) };
     }
-
     const fl = afterPlateau(flashAt, darkAt, -1);
     const dk = afterPlateau(darkAt, darkAt + PUPIL.darkMs, +1);
-    // Flash-ul trebuie să se vadă pe față: lumina crește imediat după flash față de calibrare și
-    // scade imediat după stingere. Ne uităm în primele ~0,5 s, înainte să compenseze auto-expunerea.
-    const pct80 = (arr) => { if (!arr.length) return 0; const a = [...arr].sort((x, y) => x - y); return a[Math.floor(0.8 * (a.length - 1))]; };
-    const bWin = (t0, t1) => frames.filter((f) => f.t >= t0 && f.t <= t1).map((f) => f.b);
-    const flashB = pct80(bWin(flashAt + 60, flashAt + 500));
-    const darkB = median(bWin(darkAt + 150, darkAt + 650)) || flashB;
+
+    // Lumina din încăpere: într-o cameră foarte luminoasă pupila e deja strânsă și flash-ul ecranului
+    // adaugă puțin față de lumina din jur. Reacția e reală, dar mai mică: adaptăm pragurile.
+    const pct80 = (arr) => { if (!arr.length) return 0; const q = [...arr].sort((x, y) => x - y); return q[Math.floor(0.8 * (q.length - 1))]; };
+    const flashB = pct80(bIn(flashAt + 60, flashAt + 500));
+    const darkB = median(bIn(darkAt + 150, darkAt + 650)) || flashB;
     const flashLift = (flashB - b0) / b0;
     const darkDip = (flashB - darkB) / Math.max(1, flashB);
-    // Fluctuația naturală a luminii în calibrare: flash-ul trebuie s-o depășească clar.
     const calB = idx.map((i) => frames[i].b).sort((x, y) => x - y);
     const calSpread = calB.length > 3 ? (calB[Math.floor(0.9 * (calB.length - 1))] - calB[Math.floor(0.1 * (calB.length - 1))]) / b0 : 0;
-    const need = Math.max(0.04, 1.5 * calSpread);
-    const brightOk = flashLift > need && darkDip > Math.max(0.04, calSpread);
-    // Pupila trebuie găsită: o pată compactă de mărime plauzibilă (nu la plafonul de umplere, nu aproape zero).
+    const bright = b0 > 150 || flashLift < 0.10;
+    const roomLabel = b0 > 170 ? 'foarte luminoasă' : b0 > 120 ? 'luminoasă' : b0 > 60 ? 'normală' : 'întunecată';
+    const scale = bright ? clamp01(0.35 + flashLift / 0.15) : 1;    // cât de mult „vede” ochiul flash-ul
+    const minC = bright ? Math.max(0.025, 0.06 * scale) : 0.06;      // contracția minimă cerută
+    const minD = bright ? Math.max(0.02, 0.04 * scale) : 0.04;       // dilatarea minimă cerută
+    const brightOk = flashLift > Math.max(bright ? 0.015 : 0.04, 1.5 * calSpread) && darkDip > Math.max(bright ? 0.012 : 0.04, calSpread);
     const pupilFound = p0 > 0.0015 && p0 < 0.09;
+
+    // Profilul ochiului: culoarea irisului și contrastul pupilă–iris (din calibrare).
+    const cal = idx.map((i) => frames[i]).filter((f) => f.ir || f.ig || f.ib);
+    const eye = cal.length >= 3 ? (() => {
+      const r = median(cal.map((f) => f.ir)), g = median(cal.map((f) => f.ig)), bl = median(cal.map((f) => f.ib));
+      const hsl = rgbToHsl(r, g, bl);
+      return { r: Math.round(r), g: Math.round(g), b: Math.round(bl), hue: Math.round(hsl.h), sat: +hsl.s.toFixed(2), lum: +hsl.l.toFixed(2),
+        contrast: Math.round(median(cal.map((f) => f.ct || 0))), name: eyeColorName(hsl.h, hsl.s, hsl.l) };
+    })() : null;
+
+    const latencyMs = Math.round(fl.t90 - flashAt);
     const diag = {
+      cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0), incapere: roomLabel, modLuminos: bright,
       cresteLuminaPct: +(flashLift * 100).toFixed(1), scadeLuminaIntunericPct: +(darkDip * 100).toFixed(1),
       fluctuatieCalibrarePct: +(calSpread * 100).toFixed(1), pupilaGasita: pupilFound,
-      cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0),
-      cresteLuminaFlash: +fl.range.toFixed(1), contractieDupaPlatou: +(fl.change * 100).toFixed(1),
-      latentaMs: Math.round(fl.extT - flashAt), dilatareDupaPlatou: +(dk.change * 100).toFixed(1),
-      derivaExpunereFlash: +(fl.bDrift * 100).toFixed(1), expunereBlocata: !!data.expoLocked,
+      raspunsMinimPct: 6, contractieDupaPlatou: +(fl.change * 100).toFixed(1),
+      latentaMs: latencyMs, dilatareDupaPlatou: +(dk.change * 100).toFixed(1), derivaExpunereFlash: +(fl.bDrift * 100).toFixed(1),
+      expunereBlocata: !!data.expoLocked, ochi: eye,
     };
-    // Nu am găsit pupila: cerem reluarea, fără verdict.
     if (!pupilFound) {
-      return { conditions: true, diag, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
+      return { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
         message: 'Nu am găsit pupila în centrul imaginii. Ține un ochi deschis în mijlocul imaginii, la ~10–15 cm de cameră, privind drept în lentilă, și reîncearcă.' };
     }
-    // Dacă flash-ul nu s-a văzut pe față (sau lumina variază singură), nu putem măsura: reluare, fără verdict.
     if (!brightOk) {
-      return { conditions: true, diag, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
-        message: 'Flash-ul ecranului nu s-a văzut pe față, deci nu am putut măsura pupila. Apropie ochiul la ~10–15 cm, pune luminozitatea ecranului la maxim, stinge lumina puternică din cameră și reîncearcă.' };
+      return { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [],
+        message: bright
+          ? 'Încăperea e foarte luminoasă și flash-ul ecranului abia se vede pe ochi. Apropie ochiul la ~8–10 cm de ecran, pune luminozitatea ecranului la maxim (sau stai cu spatele la fereastră/lampă) și reîncearcă.'
+          : 'Flash-ul ecranului nu s-a văzut pe față, deci nu am putut măsura pupila. Apropie ochiul la ~10–15 cm, pune luminozitatea ecranului la maxim și reîncearcă.' };
     }
-    const latencyMs = Math.round(fl.extT - flashAt);
+
     const aeNote = (d) => (d > 0.08 ? ' (luminozitatea camerei a mai variat după flash — auto-expunere, încredere redusă)' : '');
-
+    // Răspunsul total = contracția la lumină + dilatarea la întuneric. Pe o poză ambele sunt doar zgomot
+    // (±~3,5%, independente), deci suma rămâne mică; la un ochi viu ambele sunt reale și se adună.
+    // În încăperea foarte luminoasă reacția e mai mică, așa că pragul de „plin” coboară.
+    const resp = (fl.change + dk.change) * 100;
+    const respLo = 6, respHi = bright ? 14 : 24;
+    const aeFactor = Math.max(fl.bDrift, dk.bDrift) > 0.08 ? 0.75 : 1;
     const f = [];
-    let cScore, cNote;
-    if (!brightOk) { cScore = 0.2; cNote = 'Ecranul nu a produs un flash vizibil pe față — apropie ochiul de cameră, într-o cameră nu foarte luminoasă.'; }
-    else if (fl.change < 0.06) { cScore = 0.1; cNote = 'Pupila nu s-a mai contractat după stabilizarea luminii — tipic unei imagini plate (poză/ecran), nu unui ochi viu.'; }
-    else if (latencyMs < 140) { cScore = 0.25; cNote = 'Reacție prea rapidă pentru o pupilă reală.'; }
-    else {
-      cScore = clamp01(0.3 + 0.7 * ramp(fl.change, 0.06, 0.26)) * (fl.bDrift > 0.08 ? 0.7 : 1);
-      cNote = 'Pupila s-a contractat suplimentar după stabilizarea luminii — reflex fiziologic al unui ochi viu.' + aeNote(fl.bDrift);
-    }
-    f.push(F('Contracția pupilei la lumină', `−${Math.max(0, Math.round(fl.change * 100))}% pupilă`, cScore, cNote, 0.12));
-
-    const hasC = brightOk && fl.change >= 0.06;
+    const rScore = resp < respLo ? 0.1 : clamp01(0.3 + 0.7 * ramp(resp, respLo, respHi)) * aeFactor;
+    f.push(F('Reacția pupilei (contracție + dilatare)', `${fmt(resp, 1)}%`, rScore,
+      resp < respLo
+        ? 'Pupila nu a reacționat peste zgomotul camerei — tipic unei imagini plate (poză/ecran), nu unui ochi viu.'
+        : 'Pupila s-a strâns la lumină și s-a lărgit la întuneric, după stabilizarea luminii — reflex fiziologic.'
+          + (bright ? ' Prag adaptat încăperii luminoase.' : '') + aeNote(Math.max(fl.bDrift, dk.bDrift)), 0.14));
+    const cPct = fl.change * 100, dPct = dk.change * 100;
+    f.push(F('Contracția pupilei la lumină', `−${Math.max(0, Math.round(cPct))}% pupilă`, cPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(cPct, 2, bright ? 7 : 12)),
+      cPct < 2 ? 'Nicio contracție măsurabilă după flash.' : 'Pupila s-a micșorat după ce lumina s-a stabilizat.', 0.04));
+    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dPct))}% pupilă`, dPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(dPct, 2, bright ? 7 : 12)),
+      dPct < 2 ? 'Nicio dilatare măsurabilă după stingerea ecranului.' : 'Pupila s-a lărgit după ce întunericul s-a stabilizat.', 0.04));
+    const hasC = cPct >= 3;
     const latOk = latencyMs >= 140 && latencyMs <= 1100;
-    f.push(F('Latență umană', hasC ? `${latencyMs} ms` : 'n/a', hasC ? (latOk ? 1 : 0.4) : 0.3,
-      !hasC ? 'Fără contracție clară de evaluat.' : latOk ? 'Întârziere între flash și contracția maximă, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.05));
-
-    const dScore = dk.range <= 4 ? 0.3 : dk.change < 0.04 ? 0.15 : clamp01(0.3 + 0.7 * ramp(dk.change, 0.04, 0.22)) * (dk.bDrift > 0.08 ? 0.7 : 1);
-    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dk.change * 100))}% pupilă`, dScore,
-      dk.change < 0.04 ? 'Pupila nu s-a mai dilatat după ce întunericul s-a stabilizat — tipic unei imagini plate.' : 'Pupila a continuat să se dilate după stingerea ecranului, ca un ochi viu.' + aeNote(dk.bDrift), 0.07));
+    f.push(F('Latență umană', hasC ? `${latencyMs} ms` : 'n/a', hasC ? (latOk ? 1 : 0.4) : 0.4,
+      !hasC ? 'Contracție prea mică pentru a măsura latența.' : latOk ? 'Întârziere între flash și contracție, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.04));
+    f.push(F('Lumina din încăpere', roomLabel, 1,
+      bright ? `Flash-ul a crescut lumina pe ochi doar cu ${Math.round(flashLift * 100)}%: testul s-a adaptat (reacție „plină” de la ${respHi}%).`
+        : `Flash-ul a crescut lumina pe ochi cu ${Math.round(flashLift * 100)}%.`, 0));
+    if (eye) f.push(F('Profilul ochiului', `${eye.name} · contrast ${eye.contrast}`, 1,
+      `Culoarea irisului rgb(${eye.r}, ${eye.g}, ${eye.b}), nuanță ${eye.hue}°. Se compară cu testele tale anterioare (lumina și camera o pot modifica ușor).`, 0));
 
     let wsum = 0, ssum = 0;
     for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
@@ -1334,9 +1502,11 @@
       constrictPct: Math.max(0, Math.round(fl.change * 100)),
       latencyMs: hasC ? latencyMs : 0,
       dilatePct: Math.max(0, Math.round(dk.change * 100)),
-      flat: brightOk && fl.change < 0.06 && dk.change < 0.04,
+      flat: resp < respLo,
+      irisHue: eye ? eye.hue : null, irisLum: eye ? Math.round(eye.lum * 100) : null, eyeContrast: eye ? eye.contrast : null,
+      room: roomLabel,
     };
-    return { score, tel, p0, b0, flashAt, darkAt, features: f, diag };
+    return { score, tel, eye, p0, b0, flashAt, darkAt, features: f, diag };
   }
 
   function drawPupilChart(canvas, frames, flashAt, darkAt, p0) {
@@ -1401,7 +1571,7 @@
           if (videoEl && videoEl.readyState >= 2) {
             octx.drawImage(videoEl, 0, 0, W, H);
             const m = pupilMetrics(octx.getImageData(0, 0, W, H).data, W, H);
-            frames.push({ t, p: m.p, b: m.b });
+            frames.push({ t, p: m.p, b: m.b, ir: m.ir, ig: m.ig, ib: m.ib, ct: m.ct });
           }
           const last = frames[frames.length - 1];
           if (stage === 'cal') {
@@ -1423,7 +1593,7 @@
           } else if (stage === 'dark') {
             setFlash('#000000');
             if (onStatus) onStatus({ stage: 'dark', pRatio: last && p0 ? last.p / p0 : 1 });
-            if (t >= endAt) { setFlash(null); cleanup(); return resolve({ pupil: { frames, calEnd: calDur, flashAt, darkAt, nonce, expoLocked } }); }
+            if (t >= endAt) { setFlash(null); const camera = cameraInfo(stream); cleanup(); return resolve({ pupil: { frames, calEnd: calDur, flashAt, darkAt, nonce, expoLocked, camera } }); }
           }
           drawPupilChart(chartCanvas, frames, stage === 'cal' || stage === 'wait' ? null : flashAt, stage === 'dark' ? darkAt : null, p0 || (last ? last.p : 0.1));
           rafId = requestAnimationFrame(tick);
@@ -1436,35 +1606,41 @@
 
   // Date sintetice pentru demo/admin (fără cameră reală).
   function synthPupil(kind) {
+    const brightRoom = kind === 'bright' || kind === 'brightStatic';
+    const live = kind === 'human' || kind === 'bright';
     const calEnd = PUPIL.calMs, flashAt = calEnd + Math.round(rnd(700, 1600));
     const darkAt = flashAt + PUPIL.flashMs, endAt = darkAt + PUPIL.darkMs;
-    const p0 = rnd(0.012, 0.045), b0 = rnd(70, 100);   // pata pupilei: ~1–4,5% din regiunea centrală
+    const p0 = brightRoom ? rnd(0.006, 0.02) : rnd(0.012, 0.045);   // într-o cameră luminoasă pupila e deja mai mică
+    const b0 = brightRoom ? rnd(170, 210) : rnd(70, 100);
     const nz = () => gauss() * p0 * 0.03;
-    const bHi = b0 + rnd(45, 75), bLo = b0 * rnd(0.35, 0.5);
+    const bHi = brightRoom ? b0 * rnd(1.05, 1.09) : b0 + rnd(45, 75);  // flash-ul abia crește lumina în camera luminoasă
+    const bLo = brightRoom ? b0 * rnd(0.95, 0.98) : b0 * rnd(0.35, 0.5);
     const plateau = flashAt + rnd(70, 110);
-    const latency = kind === 'human' ? rnd(300, 600) : kind === 'unsure' ? rnd(220, 420) : 60;
-    const physDrop = kind === 'human' ? rnd(0.16, 0.30) : kind === 'unsure' ? rnd(0.05, 0.10) : 0;   // scădere după platou
-    const dilate = kind === 'human' ? rnd(0.14, 0.26) : kind === 'unsure' ? rnd(0.04, 0.10) : rnd(0, 0.02);
-    const globDrop = 0.25; // partea de scădere a pixelilor întunecați din cauza luminii globale
+    const latency = live ? rnd(300, 600) : kind === 'unsure' ? rnd(220, 420) : 60;
+    const physDrop = kind === 'human' ? rnd(0.16, 0.30) : kind === 'bright' ? rnd(0.06, 0.12) : kind === 'unsure' ? rnd(0.05, 0.10) : 0;
+    const dilate = kind === 'human' ? rnd(0.14, 0.26) : kind === 'bright' ? rnd(0.05, 0.10) : kind === 'unsure' ? rnd(0.04, 0.10) : rnd(0, 0.01);
+    const globDrop = brightRoom ? 0.05 : 0.25;
+    const iris = [rnd(70, 130), rnd(45, 90), rnd(25, 60)];             // irisul căprui, constant pe test
     const frames = [];
     for (let t = 0; t <= endAt; t += 33) {
       let b = b0, p = p0 + nz();
       if (t >= flashAt && t < darkAt) {
         const u = Math.min(1, (t - flashAt) / (plateau - flashAt));
         b = b0 + (bHi - b0) * u;
-        let drop = p0 * globDrop * u;                                   // efectul luminii globale (instant)
-        if (t >= plateau) drop = p0 * globDrop + p0 * physDrop * Math.min(1, (t - plateau) / Math.max(1, latency)); // contracție fiziologică
+        let drop = p0 * globDrop * u;
+        if (t >= plateau) drop = p0 * globDrop + p0 * physDrop * Math.min(1, (t - plateau) / Math.max(1, latency));
         p = p0 - drop + nz();
       } else if (t >= darkAt) {
-        const ub = Math.min(1, (t - darkAt) / 200);                     // luminozitatea scade rapid
+        const ub = Math.min(1, (t - darkAt) / 200);
         b = bHi + (bLo - bHi) * ub;
-        const base = p0 - p0 * globDrop - p0 * physDrop;               // starea de la sfârșitul flash-ului
-        const glob = p0 * globDrop * ub;                               // revenire din cauza luminii (instant)
-        const relax = p0 * physDrop * Math.min(1, (t - darkAt) / 450);  // pupila iese din contracție (lent)
-        const dil = p0 * dilate * Math.min(1, Math.max(0, t - darkAt - 200) / Math.max(1, latency)); // dilatare fiziologică
+        const base = p0 - p0 * globDrop - p0 * physDrop;
+        const glob = p0 * globDrop * ub;
+        const relax = p0 * physDrop * Math.min(1, (t - darkAt) / 450);
+        const dil = p0 * dilate * Math.min(1, Math.max(0, t - darkAt - 200) / Math.max(1, latency));
         p = base + glob + relax + dil + nz();
       }
-      frames.push({ t, p: Math.max(0.005, p), b: Math.max(5, b) });
+      const k = b / b0;
+      frames.push({ t, p: Math.max(0.0005, p), b: Math.max(5, b), ir: iris[0] * k, ig: iris[1] * k, ib: iris[2] * k, ct: 40 * k });
     }
     return { frames, calEnd, flashAt, darkAt, nonce: 'sim' };
   }
@@ -1688,6 +1864,7 @@
                 minExhaleMs,
                 laptop: !!opts.laptop,
                 env: opts.env || null,
+                camera: cameraInfo(stream),
               };
               cleanup();
               return resolve({ breath });
@@ -1986,6 +2163,8 @@
     analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,
     runBreathCapture, runPupilCapture, summarizePupil, drawPupilChart,
     synthPupilHuman: () => synthPupil('human'), synthPupilStatic: () => synthPupil('static'), synthPupilUnsure: () => synthPupil('unsure'),
+    synthPupilBright: () => synthPupil('bright'), synthPupilBrightStatic: () => synthPupil('brightStatic'),
+    cameraInfo, deviceInfo, dsAdd, dsUpdate, dsLoad, dsExport, dsClear, renderDatasetPanel, DATASET_LABELS,
     synthPhoneHuman: (o) => synthPhone(true, o),
     synthPhoneEmulator: (o) => synthPhone(false, o),
     synthDrawNoisyBot,

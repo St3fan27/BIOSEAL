@@ -218,6 +218,12 @@ node start.mjs --port 9443
 - **„Nu pot măsura” ≠ „robot”:** dacă pupila nu e găsită sau flash-ul nu se vede peste fluctuațiile naturale ale luminii, testul cere reluarea, fără verdict și fără efect asupra reputației.
 - **Diagnostic:** în raportul de pe laptop (pentru admin) secțiunea „Diagnostic” arată valorile interne și descarcă datele brute (`.json`); pe telefon, „Detalii tehnice” arată aceleași valori și le poate salva. Datele astea servesc la calibrarea pragurilor pe încercări reale.
 
+### Ochi viu în încăperi luminoase, profilul ochiului și setul de date
+
+- **Încăpere luminoasă:** pupila e deja strânsă, iar flash-ul ecranului adaugă puțin. Testul măsoară nivelul de lumină și scorează **răspunsul total** (contracție + dilatare, schimbări susținute, comparate prin mediane — rezistente la zgomot): pe o poză ambele sunt doar zgomot (±~3,5%), la un ochi viu se adună. În simulare: om în cameră foarte luminoasă median 91, poză maxim 46.
+- **Profilul ochiului:** culoarea irisului (inelul din jurul pupilei), nuanța, luminozitatea și contrastul pupilă–iris intră în istoricul contului și se compară la testele următoare; o culoare foarte diferită (ex. căprui → albastru) cere confirmare.
+- **Set de date pentru calibrare:** fiecare test real (laptop sau telefon, inclusiv încercările cu reluare) se salvează local cu datele brute, condițiile, rezultatul și **dispozitivul folosit** (platformă, model, ecran, camera și setările ei). Sub rezultat se alege o **etichetă** (om real / poză / deget / altceva) și o notă, apoi „Exportă setul de date” descarcă un `.json`. Fișierele exportate se pun în `date-calibrare/` (exclus din git).
+
 ### Alegerea testelor (admin)
 
 - În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).

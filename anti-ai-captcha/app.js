@@ -1048,9 +1048,20 @@ const PERSONAL_METRICS = {
   iris: [
     { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0, rel: 0.35, abs: 6 },
     { k: 'latencyMs', label: 'Latența reflexului', unit: ' ms', d: 0, rel: 0.25, abs: 120 },
-    { k: 'dilatePct', label: 'Dilatarea la întuneric', unit: '%', d: 0, rel: 0.4, abs: 6 },
+    { k: 'dilatePct', label: 'Dilatarea la întuneric', unit: '%', d: 0, rel: 0.5, abs: 6 },
+    { k: 'irisHue', label: 'Nuanța irisului', unit: '°', d: 0, abs: 25, circular: true },
+    { k: 'irisLum', label: 'Luminozitatea irisului', unit: '%', d: 0, abs: 10 },
+    { k: 'eyeContrast', label: 'Contrastul pupilă–iris', unit: '', d: 0, rel: 0.35, abs: 8 },
   ],
 };
+// Diferența pe cerc (pentru nuanțe: 355° și 5° sunt la 10° distanță, nu 350°).
+const circDiff = (a, b) => ((a - b + 540) % 360) - 180;
+function circStats(vals) {
+  const r = Math.PI / 180;
+  const mean = (Math.atan2(avg(vals.map((v) => Math.sin(v * r))), avg(vals.map((v) => Math.cos(v * r)))) / r + 360) % 360;
+  const sd = Math.sqrt(avg(vals.map((v) => circDiff(v, mean) ** 2)));
+  return { mean, sd };
+}
 const sourceKind = (attempt) => (/telefon/i.test(attempt.source || '') ? 'phone' : 'laptop');
 const personalSamples = (testId, kind) => ((profile.testStats || {})[testId] || []).filter((x) => x.kind === kind).slice(-PERSONAL.window);
 
@@ -1066,15 +1077,19 @@ function comparePersonal(attempt) {
     const vals = hist.map((h) => h[d.k]).filter((v) => v != null && v > 0);
     const cur = tel[d.k];
     if (cur == null || !(cur > 0) || vals.length < PERSONAL.minSamples) continue;
-    const st = stats(vals);
+    const st = d.circular ? circStats(vals) : stats(vals);
     const floor = Math.max(d.abs || 0, (d.rel || 0) * Math.abs(st.mean));
-    rows.push({ ...d, cur, mean: st.mean, z: (cur - st.mean) / Math.max(st.sd, floor) });
+    const diff = d.circular ? circDiff(cur, st.mean) : cur - st.mean;
+    rows.push({ ...d, cur, mean: st.mean, z: diff / Math.max(st.sd, floor) });
   }
   const strong = rows.filter((r) => Math.abs(r.z) > PERSONAL.zStrong).length;
   const meanZ = avg(rows.map((r) => Math.min(Math.abs(r.z), 5)));
   // Suspect: două abateri puternice, o abatere medie mare, sau o abatere puternică pe fondul unei abateri medii ridicate.
   const suspicious = rows.length >= 2 && (strong >= 2 || meanZ > PERSONAL.meanZ || (strong >= 1 && meanZ > 1.6));
-  return { ready: true, n: hist.length, kind, rows, strong, meanZ, suspicious };
+  // O culoare a irisului foarte diferită (ex. căprui → albastru) e aproape sigur alt om, nu altă lumină.
+  const eyeMismatch = rows.some((r) => r.circular && Math.abs(r.z) > PERSONAL.zStrong);
+  const suspiciousAll = suspicious || eyeMismatch;
+  return { ready: true, n: hist.length, kind, rows, strong, meanZ, suspicious: suspiciousAll, eyeMismatch };
 }
 function personalFeature(cmp) {
   const where = cmp.kind === 'phone' ? 'pe telefon' : 'pe laptop';
@@ -1237,6 +1252,7 @@ async function verifyBreathCode() {
 // Testul „Ochi viu” pe webcam: ecranul laptopului face flash-ul, camera urmărește pupila.
 async function launchDesktopPupil() {
   stopDesktopBreath();
+  $('#b-err-ds').hidden = true;
   $('#b-ready').hidden = true;
   $('#b-err').hidden = true;
   $('#b-live').hidden = false;
@@ -1282,13 +1298,17 @@ async function launchDesktopPupil() {
     $('#b-live').hidden = true;
     $('#b-err').hidden = false;
     $('#b-err-msg').textContent = sum.message;
+    const dsId = recordDataset({ testId: 'iris', testName: (state.activeTest || {}).name, source: 'Camera laptopului (live)', result: 'reluare',
+      score: null, diag: sum.diag, env: ambient, eye: sum.eye, raw: out.pupil, message: sum.message });
+    $('#b-err-ds').hidden = false;
+    CC.renderDatasetPanel($('#b-err-ds'), dsId, { prefix: `set-date-${currentUser || 'laptop'}` });
     return;
   }
   const testMeta = state.activeTest || CC.testById('iris');
   onAttemptDone({
     round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
     source: 'Camera laptopului (live)', score: sum.score, features: sum.features, tel: sum.tel,
-    env: ambient, breath: null, pupil: out.pupil, diag: sum.diag, at: clock(),
+    env: ambient, breath: null, pupil: out.pupil, diag: sum.diag, eye: sum.eye, at: clock(),
   });
 }
 
@@ -1406,7 +1426,23 @@ function runSimBreath(kind) {
   });
 }
 
+// Setul de date pentru calibrare: fiecare test real (nu simulările) se salvează local pe dispozitiv.
+function recordDataset({ testId, testName, source, result, score, features, diag, env, eye, raw, message }) {
+  return CC.dsAdd({
+    test: testId, testNume: testName, sursa: source, cont: currentUser, rezultat: result,
+    scor: score != null ? Math.round(score * 100) : null, mesaj: message || null,
+    caracteristici: (features || []).map((f) => ({ nume: f.name, valoare: f.value, scor: Math.round((f.score || 0) * 100) })),
+    diag: diag || null, conditii: env || null, profilOchi: eye || null,
+    dispozitiv: CC.deviceInfo(raw && raw.camera ? raw.camera : null), brut: raw || null,
+  });
+}
+
 function onAttemptDone(attempt) {
+  if (attempt.diag && !/simulare/i.test(attempt.source || '') && (attempt.breath || attempt.pupil)) {
+    attempt.dsId = recordDataset({ testId: attempt.testId, testName: attempt.testName, source: attempt.source, result: 'verdict',
+      score: attempt.score, features: attempt.features, diag: attempt.diag, env: attempt.env, eye: attempt.eye,
+      raw: attempt.breath || attempt.pupil });
+  }
   // Comparăm rezultatul cu testele anterioare ale contului (același test, aceeași sursă).
   const cmp = comparePersonal(attempt);
   attempt.personal = cmp;
@@ -1599,6 +1635,9 @@ function renderReport(rpt, repObj) {
     const ps = CC.summarizePupil(rpt.chartPupil);
     pupilPlot = { ...rpt.chartPupil, p0: ps.p0 };
   }
+  // Setul de date pentru calibrare: eticheta testului (ce a fost de fapt), notă, export.
+  const lastA = state.attempts[state.attempts.length - 1] || {};
+  CC.renderDatasetPanel($('#r-dataset'), lastA.dsId || null, { prefix: `set-date-${currentUser || 'laptop'}` });
   // Diagnostic pentru calibrare (doar admin): valorile interne + descărcarea datelor brute.
   const diagBox = $('#r-diag');
   diagBox.hidden = !isAdmin() || !rpt.diag;

@@ -636,3 +636,9 @@ a.mod-run.disabled { background: var(--track); color: var(--muted); cursor: not-
 /* ---------- Diagnostic ---------- */
 .diag-box summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--muted); }
 .diag-pre { white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--bg); border-radius: 10px; padding: 10px; margin: 10px 0; max-height: 320px; overflow: auto; }
+
+/* ---------- Set de date pentru calibrare ---------- */
+.ds-box { margin-top: 12px; }
+.ds-box .rc-title { margin-bottom: 4px; }
+.ds-seg { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.ds-note { width: 100%; font-size: 14px; margin: 4px 0 6px; }

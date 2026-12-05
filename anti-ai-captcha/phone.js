@@ -176,11 +176,23 @@
     onBreathComplete(out.breath);
   }
 
+  // Setul de date pentru calibrare: fiecare test de pe telefon se salvează local, cu dispozitivul folosit.
+  function recordPhone({ test, title, result, sum, raw, message }) {
+    return CC.dsAdd({
+      test, testNume: title, sursa: 'Telefon', mod: ctx.mode, cont: user || null, rezultat: result,
+      scor: result === 'reluare' ? null : Math.round(sum.score * 100), mesaj: message || null,
+      caracteristici: (sum.features || []).map((f) => ({ nume: f.name, valoare: f.value, scor: Math.round((f.score || 0) * 100) })),
+      diag: sum.diag || null, conditii: envParam || null, profilOchi: sum.eye || null,
+      dispozitiv: CC.deviceInfo(raw && raw.camera ? raw.camera : null), brut: raw || null,
+    });
+  }
+
   // ---------- Modul: Ochi viu (reflexul pupilar la lumină) ----------
   async function runPupilTest(noticeText = null) {
     if (breathRunner) { breathRunner.cancel(); breathRunner = null; }
     show('p-breath');
     setPhaseBar(0);
+    $('#p-err-ds').hidden = true;
     const nEl = $('#p-breath-notice');
     nEl.hidden = !noticeText;
     nEl.textContent = noticeText || '';
@@ -225,10 +237,13 @@
     }
     const sum = CC.summarizePupil(out.pupil);
     if (sum.conditions) {
-      // Nu am putut măsura: cerem reluarea, fără verdict.
+      // Nu am putut măsura: cerem reluarea, fără verdict. Încercarea intră totuși în setul de date.
       $('#p-breath-live').hidden = true;
       $('#p-breath-err').hidden = false;
       $('#p-breath-err-msg').textContent = sum.message;
+      const dsId = recordPhone({ test: 'iris', title: 'Ochi viu', result: 'reluare', sum, raw: out.pupil, message: sum.message });
+      $('#p-err-ds').hidden = false;
+      CC.renderDatasetPanel($('#p-err-ds'), dsId, { prefix: `set-date-telefon-${user || 'solo'}` });
       return;
     }
     finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest, raw: out.pupil });
@@ -251,6 +266,7 @@
 
   // Finalul comun al oricărui test: confirmare în modul solo, verdict sau cod semnat pentru laptop.
   async function finishTest(sum, o) {
+    const dsId = recordPhone({ test: activeTestId, title: o.title, result: 'verdict', sum, raw: o.raw });
     // În modul solo, dacă primul test nu e convingător (< 65/100), cerem automat al doilea test.
     if (ctx.mode === 'solo' && soloAttempts.length === 0 && sum.score < 0.65) {
       soloAttempts.push(sum);
@@ -328,6 +344,7 @@
       row.append(name, val, note);
       box.append(row);
     }
+    CC.renderDatasetPanel($('#p-dataset'), dsId, { prefix: `set-date-telefon-${user || 'solo'}` });
     // Detalii tehnice pentru calibrare (se pot fotografia sau salva ca fișier).
     const dBox = $('#p-diag');
     dBox.hidden = !sum.diag;
