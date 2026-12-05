@@ -35,6 +35,13 @@ Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot
 - **Accesibilitate și variație legitimă.** Persoanele cu dizabilități, dispozitivele diferite sau oboseala pot produce alarme false. E nevoie de căi alternative de verificare.
 - **Senzorii merg doar prin HTTPS** și diferă între telefoane (iOS și Android, unități de măsură, giroscop lipsă).
 
+
+### Cercetare: alte teste fizice cu telefonul / NFC
+
+Cinci rapoarte independente (senzori, cameră/puls, NFC, atestare/passkeys, proximitate/audio) și sinteza lor sunt în [`research/`](research/00-sinteza.md). Concluzia pe scurt:
+- **cel mai mare câștig** vine din a lega telefonul de **calculatorul sesiunii**: comenzile afișate pe laptop, ritmul de atingeri sincronizat, consecvența fizică;
+- urmează **înlocuirea secretului din QR cu un passkey**, pentru că azi scorul poate fi falsificat de cine are secretul.
+
 ---
 
 Prototip de sistem anti-AI care combină trei idei:
