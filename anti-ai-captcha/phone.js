@@ -81,16 +81,22 @@
   const currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
   $('#p-test-badge').innerHTML = '';
   $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
-    `${chosen ? 'Test cerut de laptop' : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
+    `${chosen ? (ctx.mode === 'solo' ? 'Test ales' : 'Test cerut de laptop') : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
 
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
     : ctx.mode === 'test' ? `Verificare · ${ctx.acct}` : 'Verificare pe telefon';
-  $('#p-title').textContent = ctx.mode === 'pair'
-    ? 'Leagă telefonul · Testul aburirii'
-    : 'Testul aburirii camerei';
-  if (currentTest.id === 'rhythm') {
-    $('#p-title').textContent = ctx.mode === 'pair' ? 'Leagă telefonul · Testul cu ritm' : 'Testul cu ritm';
+  // Titlurile urmează testul ales (aburire / ochi viu / ritm), nu sunt fixe.
+  const isIris = currentTest.id === 'iris';
+  const isRhythm = currentTest.id === 'rhythm';
+  const shortTitle = isIris ? 'Ochi viu' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii';
+  const testTitle = isIris ? 'Testul „Ochi viu”' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii camerei';
+  $('#p-title').textContent = ctx.mode === 'pair' ? `Leagă telefonul · ${shortTitle}` : testTitle;
+  $('#p-breath-title').textContent = testTitle;
+  document.title = `Verificare corporală · ${shortTitle}`;
+  if (isIris) $('#p-code-note').textContent = 'Codul conține semnate scorul, reacția pupilei și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
+  if (isRhythm) {
+    $('#p-code-note').textContent = 'Codul conține semnate scorul testului cu ritm și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
     const tl = document.querySelector('#p-intro .timeline');
     if (tl) tl.innerHTML = '<li><span class="n">1</span><span>Bate pe ecran <b>odată</b> cu ritmul (vibrație sau sunet)</span><span class="s">~9 s</span></li>'
       + '<li><span class="n">2</span><span>Ascultă un ritm scurt de două ori, apoi <b>repetă-l din memorie</b></span><span class="s">2 ritmuri</span></li>'
@@ -100,7 +106,7 @@
       ? 'Ritmul vine prin vibrație. Atingerile și senzorii de mișcare sunt analizați local pe telefon.'
       : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Atingerile și senzorii de mișcare sunt analizați local.';
   }
-  $('#p-lead').textContent = currentTest.id === 'rhythm'
+  $('#p-lead').textContent = isRhythm
     ? 'Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: noi măsurăm CUM greșești ritmul, nu cât de bine îl ții.'
     : currentTest.id === 'iris'
     ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
@@ -127,6 +133,7 @@
     $('#p-breath-eyebrow').textContent = soloAttempts.length
       ? 'Confirmare (Testul 2) · Termodinamică · Aburire'
       : 'Test activ · Termodinamică · Aburire';
+    $('#p-breath-title').textContent = 'Testul aburirii camerei';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
 
@@ -210,6 +217,7 @@
     nEl.hidden = !noticeText;
     nEl.textContent = noticeText || '';
     $('#p-breath-eyebrow').textContent = soloAttempts.length ? 'Confirmare (Testul 2) · Ochi viu' : 'Test activ · Ochi viu (reflex pupilar)';
+    $('#p-breath-title').textContent = 'Testul „Ochi viu”';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
     const banner = $('#p-breath-banner'), hint = $('#p-breath-hint'), chips = $('#p-breath-chips');
