@@ -8,6 +8,7 @@
    folosită de conturi. Laptopul își face o autoritate de certificare locală;
    telefonul o instalează o dată de la http://IP:8080 și avertismentul dispare.
    Opțiuni: --port 8443   --no-open   --qr (deschide pagina cu QR în loc de aplicație)
+            --page bank.html (deschide altă pagină a aplicației, de ex. demo-ul bancar)
    Pe Windows se poate porni și cu dublu-click pe start.bat.
    Ctrl+C (sau închiderea acestei ferestre) oprește serverul.
    ============================================================ */
@@ -27,6 +28,7 @@ const args = process.argv.slice(2);
 const PORT = Number(args[args.indexOf('--port') + 1]) || 8443;
 const OPEN = !args.includes('--no-open');
 const OPEN_QR = args.includes('--qr');
+const PAGE = OPEN_QR ? 'qr.html' : (args.includes('--page') ? String(args[args.indexOf('--page') + 1] || '').replace(/^\/+/, '') : '');
 const log = (...a) => console.log(...a);
 
 // ---------- IP-urile laptopului în rețeaua locală ----------
@@ -240,7 +242,7 @@ function alreadyRunning() {
 }
 server.on('error', async (e) => {
   if (e.code === 'EADDRINUSE' && await alreadyRunning()) {
-    const url = `https://${ip}:${PORT}/${OPEN_QR ? 'qr.html' : ''}`;
+    const url = `https://${ip}:${PORT}/${PAGE}`;
     log(`• Aplicația rulează deja: ${url}`);
     if (OPEN) openBrowser(url);
     setTimeout(() => process.exit(0), 500);
@@ -268,6 +270,6 @@ server.listen(PORT, '0.0.0.0', () => {
   log('\n  (Sau, fără instalare: Avansat → Continuă către site.)');
   log('  Dacă Windows întreabă de firewall pentru Node.js, permite „Rețele private”.');
   log('  Ctrl+C (sau închiderea acestei ferestre) oprește serverul.\n');
-  if (OPEN) openBrowser(base + (OPEN_QR ? '/qr.html' : '/'));
+  if (OPEN) openBrowser(`${base}/${PAGE}`);
 });
 process.on('SIGINT', () => { log('\nOprire…'); server.close(); httpServer.close(); process.exit(0); });
