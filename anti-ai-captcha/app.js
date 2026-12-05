@@ -176,7 +176,7 @@ function saveProfile() {
 const isAdmin = () => !!currentUser && Auth.isAdmin(currentUser);
 // Acțiuni pornite din panoul de admin: index.html#admin=bot|farm|takeover|nophone
 let pendingAdminAction = (location.hash.match(/admin=([a-z0-9-]+)/) || [])[1] || null;
-let adminForcedTest = null; // testul ales de admin din panou pentru următoarea verificare
+let adminForcedTest = null; // testul ales (din panoul de admin sau din manechin) pentru următoarea verificare
 if (pendingAdminAction) history.replaceState(null, '', location.pathname + location.search);
 
 function runAdminAction(action) {
@@ -2055,11 +2055,17 @@ function renderBody(focusZone) {
   const go = () => {
     const data = bodyData();
     if (body3d) body3d.update(data);
-    else body3d = Body3D.mount(host, data, { onStartTest: () => startTest() });
+    else body3d = Body3D.mount(host, data, { onStartTest: startZoneTest });
     if (focusZone) setTimeout(() => body3d && body3d.focus(focusZone), 700);
   };
   if (window.Body3D) go();
   else window.addEventListener('body3d-ready', go, { once: true });
+}
+// Din manechin: pornește exact testul zonei apăsate (ochi → Ochi viu, gură → aburire, palmă → ritm).
+function startZoneTest(zid, testId) {
+  const t = CC.testById(testId || '');
+  if (t && t.ready) adminForcedTest = t; // testul ales rămâne și la runda de confirmare
+  startTest();
 }
 function openBodyFromReport() {
   const rpt = state.lastReport || profile.lastReport;
