@@ -137,10 +137,43 @@ function sendCA(res) {
   res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="consciousness-captcha-ca.crt"' });
   res.end(CA_PEM);
 }
+// Setul de date pentru calibrare (același contract ca funcția de pe Vercel, anti-ai-captcha/api/dataset.js):
+// fiecare test trimis de aplicație ajunge în date-calibrare/local/teste/AAAA-LL-ZZ/, etichetele în .../etichete/.
+const DATASET_DIR = path.join(ROOT, 'date-calibrare', 'local');
+const dsSafe = (s, n) => String(s == null ? '' : s).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, n);
+function localDataset(req, res) {
+  const reply = (st, o) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+  if (req.method !== 'POST') return reply(405, { error: 'doar POST local' });
+  const chunks = []; let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > 4_000_000) req.destroy(); else chunks.push(c); });
+  req.on('end', () => {
+    try {
+      const b = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (b.update) {
+        const id = dsSafe(b.update, 60);
+        if (!id) return reply(400, { error: 'id lipsă' });
+        const dir = path.join(DATASET_DIR, 'etichete');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify({ id, label: ['om', 'poza', 'deget', 'altceva'].includes(b.label) ? b.label : null, note: String(b.note || '').slice(0, 200), at: new Date().toISOString() }));
+        return reply(200, { ok: true });
+      }
+      const rec = b.record;
+      if (!rec || !/^[a-z]{2,12}$/.test(rec.test || '')) return reply(400, { error: 'test invalid' });
+      const id = `${Date.now().toString(36)}-${rec.test}-${dsSafe(rec.id, 24)}`;
+      const dir = path.join(DATASET_DIR, 'teste', new Date().toISOString().slice(0, 10));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, id + '.json'), JSON.stringify({ ...rec, primitPeServer: new Date().toISOString() }));
+      log(`  ✓ test salvat: ${rec.test} (${rec.cont || 'fără cont'}, ${rec.sursa || ''})`);
+      reply(200, { ok: true, id });
+    } catch { reply(400, { error: 'date invalide' }); }
+  });
+}
+
 function handler(req, res) {
   let p;
   try { p = decodeURIComponent(new URL(req.url, 'https://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/ca.crt') return sendCA(res);
+  if (p === '/api/dataset') return localDataset(req, res);
   if (p.endsWith('/')) p += 'index.html';
   // Fișierele ascunse (.env, .vercel, .gitignore …) nu se servesc niciodată.
   if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404).end('404'); return; }

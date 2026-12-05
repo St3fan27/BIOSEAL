@@ -669,8 +669,10 @@
     for (let k = 0; k < 80; k++) {
       try { localStorage.setItem(DS_KEY, JSON.stringify(list)); return true; }
       catch {
-        const i = list.findIndex((r) => r.raw);
-        if (i < 0) list.shift(); else list[i].raw = null;
+        // Testele deja trimise pe server își pot pierde primele datele brute locale (serverul le are).
+        let i = list.findIndex((r) => r.brut && r.srv);
+        if (i < 0) i = list.findIndex((r) => r.brut);
+        if (i < 0) list.shift(); else list[i].brut = null;
         if (!list.length) return false;
       }
     }
@@ -682,6 +684,7 @@
     list.push(r);
     while (list.length > DS_MAX) list.shift();
     dsStore(list);
+    dsSync();
     return r.id;
   }
   function dsUpdate(id, patch) {
@@ -689,6 +692,58 @@
     const r = list.find((x) => x.id === id);
     if (r) { Object.assign(r, patch); dsStore(list); }
   }
+
+  // ---------- Salvarea automată pe server (/api/dataset → Vercel Blob privat; local: date-calibrare/) ----------
+  // Fiecare test e trimis imediat; dacă nu e rețea, rămâne marcat și se retrimite la următoarea deschidere.
+  // Eticheta și nota se trimit separat, ori de câte ori se schimbă.
+  const DS_API = '/api/dataset';
+  function dsDeviceId() {
+    try {
+      let id = localStorage.getItem('cc_device_id');
+      if (!id) { id = 'D' + Math.random().toString(36).slice(2, 10); localStorage.setItem('cc_device_id', id); }
+      return id;
+    } catch { return null; }
+  }
+  const dsPost = async (body) => {
+    const res = await fetch(DS_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) throw new Error('server ' + res.status);
+    return res.json();
+  };
+  let dsRun = null, dsLastError = null;
+  async function dsSyncOnce() {
+    if (typeof fetch !== 'function' || !/^https?:$/.test(location.protocol)) return;
+    for (const r of dsLoad()) {
+      try {
+        if (!r.srv) {
+          const label = r.label || null, note = r.note || '';
+          const j = await dsPost({ record: { ...r, srv: undefined, srvLabel: undefined, srvNote: undefined, idDispozitiv: dsDeviceId() } });
+          dsUpdate(r.id, { srv: j.id, srvLabel: label, srvNote: note });
+        } else if ((r.label || null) !== (r.srvLabel || null) || (r.note || '') !== (r.srvNote || '')) {
+          const label = r.label || null, note = r.note || '';
+          await dsPost({ update: r.srv, label, note });
+          dsUpdate(r.id, { srvLabel: label, srvNote: note });
+        }
+        dsLastError = null;
+      } catch (e) { dsLastError = e; return; }
+    }
+  }
+  function dsSync() {
+    if (dsRun) return dsRun.then(() => dsSync());
+    dsRun = dsSyncOnce().finally(() => { dsRun = null; });
+    return dsRun;
+  }
+  function dsStatus(id) {
+    const list = dsLoad();
+    const r = id ? list.find((x) => x.id === id) : null;
+    const pending = list.filter((x) => !x.srv).length;
+    if (r) {
+      if (!r.srv) return dsLastError ? 'Nu s-a putut trimite pe server acum; reîncerc automat la următoarea deschidere.' : 'Se trimite pe server…';
+      const synced = (r.label || null) === (r.srvLabel || null) && (r.note || '') === (r.srvNote || '');
+      return synced ? 'Salvat automat pe server ✓' : 'Se trimite eticheta pe server…';
+    }
+    return pending ? `${pending} teste încă netrimise pe server.` : 'Toate testele sunt salvate pe server ✓';
+  }
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') setTimeout(() => dsSync(), 1500);
   function dsClear() { try { localStorage.removeItem(DS_KEY); } catch { /* ignorat */ } }
   function dsExport(prefix = 'set-date') {
     const list = dsLoad();
@@ -714,9 +769,12 @@
     const list = dsLoad();
     const rec = recId ? list.find((r) => r.id === recId) : null;
     const info = el('p', { class: 'muted small' }, rec
-      ? `Testul a fost salvat pe acest dispozitiv (${list.length} în set), cu datele brute, condițiile și dispozitivul folosit. Spune ce a fost de fapt, ca să putem calibra testele:`
+      ? `Testul a fost salvat automat (${list.length} în set pe acest dispozitiv), cu datele brute, condițiile și dispozitivul folosit. Spune ce a fost de fapt, ca să putem calibra testele:`
       : `${list.length} teste salvate pe acest dispozitiv.`);
-    box.append(el('div', { class: 'rc-title' }, 'Set de date pentru calibrare'), info);
+    const srv = el('p', { class: 'small ds-srv' }, dsStatus(recId));
+    const refresh = () => dsSync().then(() => { srv.textContent = dsStatus(recId); });
+    box.append(el('div', { class: 'rc-title' }, 'Set de date pentru calibrare'), info, srv);
+    refresh();
     if (rec) {
       const msg = el('span', { class: 'small muted' }, rec.label ? 'Etichetă salvată ✓' : '');
       const seg = el('div', { class: 'seg ds-seg' });
@@ -726,12 +784,13 @@
           dsUpdate(recId, { label: L.id });
           [...seg.children].forEach((c) => c.classList.toggle('on', c === b));
           msg.textContent = 'Etichetă salvată ✓';
+          refresh();
         });
         seg.append(b);
       }
       const note = el('input', { class: 'text-input ds-note', placeholder: 'Notă (opțional): ex. „lângă fereastră”, „cu ochelari”, „lumină de birou”' });
       note.value = rec.note || '';
-      note.addEventListener('change', () => { dsUpdate(recId, { note: note.value.slice(0, 200) }); msg.textContent = 'Notă salvată ✓'; });
+      note.addEventListener('change', () => { dsUpdate(recId, { note: note.value.slice(0, 200) }); msg.textContent = 'Notă salvată ✓'; refresh(); });
       box.append(seg, note, msg);
     }
     const exp = el('button', { class: 'primary sm', type: 'button' }, 'Exportă setul de date (.json)');
@@ -2164,7 +2223,7 @@
     runBreathCapture, runPupilCapture, summarizePupil, drawPupilChart,
     synthPupilHuman: () => synthPupil('human'), synthPupilStatic: () => synthPupil('static'), synthPupilUnsure: () => synthPupil('unsure'),
     synthPupilBright: () => synthPupil('bright'), synthPupilBrightStatic: () => synthPupil('brightStatic'),
-    cameraInfo, deviceInfo, dsAdd, dsUpdate, dsLoad, dsExport, dsClear, renderDatasetPanel, DATASET_LABELS,
+    cameraInfo, deviceInfo, dsAdd, dsUpdate, dsSync, dsStatus, dsLoad, dsExport, dsClear, renderDatasetPanel, DATASET_LABELS,
     synthPhoneHuman: (o) => synthPhone(true, o),
     synthPhoneEmulator: (o) => synthPhone(false, o),
     synthDrawNoisyBot,

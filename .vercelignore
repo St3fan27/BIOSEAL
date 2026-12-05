@@ -3,3 +3,4 @@
 !/anti-ai-captcha
 /anti-ai-captcha/.env*
 /anti-ai-captcha/.vercel
+/anti-ai-captcha/node_modules

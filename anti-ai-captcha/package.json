@@ -1,0 +1,8 @@
+{
+  "name": "consciousness-captcha",
+  "private": true,
+  "description": "Aplicația statică + funcția /api/dataset (setul de date pentru calibrare, salvat în Vercel Blob).",
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  }
+}

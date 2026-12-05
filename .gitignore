@@ -2,3 +2,6 @@
 .vercel
 .env*
 date-calibrare/
+
+.env*
+node_modules/
