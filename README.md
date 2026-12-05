@@ -182,6 +182,13 @@ Analiza se poate repeta: `summarizeBreath` / `summarizePupil` (`shared.js`) și 
 
 ---
 
+## Pagina inițială: demo-ul bancar (`bank.html`)
+
+Pe Vercel, `/` deschide `bank.html` (rewrite în `anti-ai-captcha/vercel.json`); local, `Deschide aplicatia.bat` o deschide direct.
+Pagina arată cum o bancă (DB Vault, fictivă) folosește Consciousness CAPTCHA în locul căsuței „Nu sunt un robot”: funcțiile Online Banking stau blocate sub un popup până când sesiunea trece testul.
+Butonul trimite la `index.html?from=bank`; după verdict, raportul are butonul „Revino la DB Vault”, iar banca se deblochează (om) sau rămâne blocată (bot / incert). Doar un verdict obținut după plecarea din bancă contează, nu un raport vechi.
+Designul paginii e provizoriu; contractul cu `app.js` e descris în comentariul de la începutul fișierului.
+
 ## Rulare și deploy
 
 ### Online
@@ -210,6 +217,7 @@ node start.mjs --port 9443
 start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset local
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
+├── bank.html             # pagina inițială: banca demo cu popup-ul de verificare
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
 ├── phone.html / phone.js  # telefon: legare, test cerut de laptop, mod solo, cod semnat
 ├── shared.js              # comun: coduri HMAC, registrul testelor, aburirea, Ochi viu, date sintetice, setul de date
