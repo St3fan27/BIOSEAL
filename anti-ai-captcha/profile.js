@@ -19,7 +19,8 @@
   const fromSolo = hp.get('solo') === '1';
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
   const demo = (new URLSearchParams(location.search).get('demo') || '').toLowerCase();
-  const DEMO = ['human', 'cyborg', 'mixed'].includes(demo) ? demo : null;
+  let DEMO = ['human', 'cyborg', 'mixed'].includes(demo) ? demo : null;
+  let READ_ONLY = false;   // cont doar de vizualizare: fără butoane de test
 
   let user = null;
   let ctl = null;
@@ -69,8 +70,8 @@
       else ctl = Body3D.mount(host, data, {
         sex: DEMO ? 'm' : ((Auth.get(user) || {}).sex || ((Auth.get(user) || {}).profile || {}).sex || 'm'),
         onSexChange: (sx) => { if (!DEMO && user) Auth.update(user, { sex: sx }); },
-        onStartTest: (zid, testId) => { location.href = testId ? `phone.html#x=${encodeURIComponent(testId)}` : 'phone.html'; },
-        onRandomTest: () => {
+        onStartTest: READ_ONLY ? null : (zid, testId) => { location.href = testId ? `phone.html#x=${encodeURIComponent(testId)}` : 'phone.html'; },
+        onRandomTest: READ_ONLY ? null : () => {
           const t = window.CC && CC.pickRandomTest ? CC.pickRandomTest() : { id: 'breath' };
           location.href = `phone.html#x=${encodeURIComponent(t.id)}`;
         },
@@ -153,6 +154,16 @@
 
   function enter(u) {
     user = u;
+    const vk = Auth.viewOnly(u);
+    if (vk) {
+      DEMO = vk; READ_ONLY = true;
+      // doar vizualizare: fără „Fă un test nou” și fără profilul de pe calculator
+      for (const id of ['#pf-test', '#pf-laptop']) { const x = $(id); if (x) x.hidden = true; }
+      $('#pf-who').textContent = u;
+      $('#pf-who').hidden = false;
+      $('#pf-logout').hidden = false;
+      return showBody();
+    }
     // Profilul 3D se vede doar pe telefonul legat de cont (legarea se face scanând QR-ul de pe laptop).
     if (!DEMO && !loadLinks()[u]) {
       $('#pf-who').textContent = u;

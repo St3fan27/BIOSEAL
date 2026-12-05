@@ -580,6 +580,7 @@
   let user = null;
 
   function enter(u) {
+    if (Auth.viewOnly(u)) { location.href = 'profile.html'; return; }
     user = u;
     const acc = Auth.get(u);
     const solo = (acc && acc.soloHistory) || [];

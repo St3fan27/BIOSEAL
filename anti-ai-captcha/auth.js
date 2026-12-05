@@ -23,6 +23,9 @@
     { user: 'stefan', salt: 'P0nb6ACWCyW0qASbtVSEdQ', hash: '3kjYr9-EXhCyF13p786uw8TZxAG0Hm4UiqDm0aZEW_E', iter: 150000 },
     { user: 'rares', salt: 'RyEOC0nCz-TfTYYF_ptKXw', hash: '6rT3W4kTztL0jQkchaW6moDj9A2mgUVSfluE0MRVGNg', iter: 150000 },
     { user: 'tavi', salt: 'KgqDPnyh6pMe34vLZpykTQ', hash: 'QjW6_Wux1E6eyP6fU8_9Fu7gxIYz7q2CeUOF6cdu7UM', iter: 150000 },
+    // Conturi doar de vizualizare (parola 123456): arată manechinul unui robot / al unui om, fără teste.
+    { user: 'robot', salt: '7yR-qw8EpAe-126l2tgFtg', hash: '3mGMYHI5DUjlZuKs2Apfr3QuLXkg5Sppa9lEBaS5Gdc', iter: 150000, view: 'cyborg' },
+    { user: 'om', salt: 'Tef9LAEtJgYAeW8QwU2zRw', hash: 'tAolWzhaxHIpqu5jae1WLVtvkWel0JXtB4M1OwkDLq8', iter: 150000, view: 'human' },
   ];
   const enc = new TextEncoder();
 
@@ -112,14 +115,16 @@
 
   // ---------- Roluri și administrare ----------
   const isRootAdmin = (u) => ROOT_ADMINS.includes(u);
+  // Contul doar de vizualizare: întoarce modelul de afișat ('cyborg' / 'human') sau null.
+  const viewOnly = (u) => { const s = SEED_ACCOUNTS.find((x) => x.user === u); return (s && s.view) || null; };
   const isAdmin = (u) => isRootAdmin(u) || !!(get(u) && get(u).admin);
   function setAdmin(u, on) {
-    if (isRootAdmin(u)) return false; // adminul principal nu poate fi retras
+    if (isRootAdmin(u) || viewOnly(u)) return false; // adminul principal nu poate fi retras; conturile de vizualizare nu devin admin
     update(u, { admin: !!on });
     return true;
   }
   function remove(u) {
-    if (isRootAdmin(u)) return false;
+    if (isRootAdmin(u) || viewOnly(u)) return false;
     const d = load();
     delete d.accounts[u];
     save(d);
@@ -275,7 +280,7 @@
 
   root.Auth = {
     list, get, update, create, verify, login, logout, current,
-    isAdmin, isRootAdmin, setAdmin, remove,
+    isAdmin, isRootAdmin, setAdmin, remove, viewOnly,
     exportCreds, importCreds, renderLogin, validUser: (u) => USER_RE.test(u),
   };
 })(typeof window !== 'undefined' ? window : globalThis);

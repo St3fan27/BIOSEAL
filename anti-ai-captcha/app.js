@@ -199,6 +199,8 @@ function runAdminAction(action) {
 }
 
 function enterAccount(user) {
+  // Conturile doar de vizualizare (robot / om) nu fac teste: văd doar manechinul.
+  if (Auth.viewOnly(user)) { location.href = 'profile.html'; return; }
   currentUser = user;
   skipLink = false; // legarea telefonului e obligatorie la intrare
   pairCtx = null;
