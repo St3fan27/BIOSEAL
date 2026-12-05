@@ -70,8 +70,6 @@
     // ready = are implementare în fluxul modular (laptop și/sau telefon); active = implicit în ciclu
     { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true, ready: true, where: 'laptop + telefon' },
     { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false, ready: false, where: 'telefon' },
-    { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false, ready: false, where: 'telefon' },
-    { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false, ready: false, where: 'telefon' },
     { id: 'iris', name: 'Ochi viu (reflex pupilar la lumină)', short: 'Ochi viu', duration: '~12 s', active: false, ready: true, where: 'laptop + telefon' },
     { id: 'rhythm', name: 'Ritm tactil (vibrație / sunet + atingeri)', short: 'Ritm', duration: '~25 s', active: false, ready: true, where: 'telefon', phoneOnly: true },
   ];
@@ -815,10 +813,26 @@
     opticRise: 0.06,       // fără microfon: +6% claritate susținută = s-a oprit suflul
     noExhaleMs: 6000,      // dacă nu începe nimic în 6 s după semnal, mergem mai departe
     maxEvapMs: 9000,       // cât urmărim evaporarea, cel mult
+    fingerBright: 0.82,    // luminozitate în abur sub atât (față de calibrare) = lentilă acoperită
+    minAudioExhaleMs: 600,
+    scoreExhaleFrac: 0.5,  // date reale: expirațiile măsurate offline sunt ~0,6–2,8 s chiar când omul suflă corect
+ // sub atât, suflul din microfon e ignorat și măsurăm optic
   };
   const audioThreshold = (floor) => Math.max(2.5 * floor, floor + 0.003);
 
   // Detectează expirația din date (offline): microfon dacă există, altfel optic.
+  // Camerele de telefon trimit uneori cadre „goale” (claritate ~0) sau dublate: le eliminăm cu o
+  // mediană glisantă pe 5 cadre înainte de netezire, ca să nu pară abur sau o reacție instantă.
+  function despike(arr, k = 2) {
+    const out = new Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const w = arr.slice(Math.max(0, i - k), Math.min(arr.length, i + k + 1)).sort((x, y) => x - y);
+      out[i] = w[w.length >> 1];
+    }
+    return out;
+  }
+  const smoothSeries = (arr) => movingAvg(despike(arr), 3);
+
   function detectExhale(breath, sSm, S0) {
     const frames = breath.frames || [];
     const promptAt = breath.promptAt ?? 2500;
@@ -835,7 +849,8 @@
           if (active[i].t - end > BREATH.endQuietMs) break;
           end = active[i].t;
         }
-        return { startT: start, endT: end, durMs: end - start, source: 'microfon' };
+        // Pe multe telefoane microfonul e jos, departe de camera frontală: o rafală scurtă nu e expirația.
+        if (end - start >= BREATH.minAudioExhaleMs) return { startT: start, endT: end, durMs: end - start, source: 'microfon' };
       }
     }
     // Optic: începe când claritatea scade sub 92%, se termină când revenirea devine susținută.
@@ -962,10 +977,10 @@
       ];
     }
 
-    const sSm = movingAvg(frames.map((fr) => fr.s), 3);
-    const bSm = movingAvg(frames.map((fr) => fr.b), 3);
-    const scSm = movingAvg(frames.map((fr) => fr.sc ?? fr.s), 3);
-    const seSm = movingAvg(frames.map((fr) => fr.se ?? fr.s), 3);
+    const sSm = smoothSeries(frames.map((fr) => fr.s));
+    const bSm = smoothSeries(frames.map((fr) => fr.b));
+    const scSm = smoothSeries(frames.map((fr) => fr.sc ?? fr.s));
+    const seSm = smoothSeries(frames.map((fr) => fr.se ?? fr.s));
 
     const calIdx = [];
     for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
@@ -999,17 +1014,25 @@
       if (frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
     }
     const rS = sMin / S0;
+    // Claritatea exact la semnal: dacă era deja sub 92%, „reacția” nu se poate cronometra.
+    const atPrompt = frames.findIndex((fr) => fr.t >= promptAt);
+    const clearAtPrompt = atPrompt < 0 || sSm[atPrompt] >= 0.92 * S0;
     const amb = ambientFactors(breath.env, !!breath.laptop);
     const fogLimit = amb.fogLimit;
     const tOnset = onsetIdx >= 0 ? frames[onsetIdx].t : null;
     const tMin = minIdx >= 0 ? frames[minIdx].t : promptAt + 1000;
     let dropScore, dropNote;
     if (preMin < 0.65 * S0) {
-      dropScore = 0.05;
-      dropNote = 'Claritatea a scăzut înainte de semnal — sincronizare ratată.';
-    } else if (tOnset != null && tOnset - promptAt < 120) {
+      // De obicei telefonul a fost apropiat de gură prea devreme (imaginea se defocalizează);
+      // nu e o dovadă de fraudă, dar sincronizarea cu semnalul nu mai poate fi verificată.
+      dropScore = 0.5;
+      dropNote = 'Claritatea scăzuse deja înainte de semnal (telefon apropiat prea devreme), deci sincronizarea nu poate fi verificată.';
+    } else if (tOnset != null && tOnset - promptAt < 120 && clearAtPrompt) {
       dropScore = 0.05;
       dropNote = 'Reacție prea rapidă (< 120 ms) după semnal.';
+    } else if (!clearAtPrompt && rS <= fogLimit) {
+      dropScore = 0.5;
+      dropNote = 'Imaginea începuse deja să se încețoșeze la semnal (telefon apropiat devreme); condensul a urmat.';
     } else if (rS > fogLimit) {
       dropScore = 0.10;
       dropNote = 'Lentila nu s-a aburit suficient. Suflă aer cald cu gura deschisă („haaa”) aproape de cameră.';
@@ -1037,7 +1060,9 @@
       const redSpike = median(fogIdx.map((i) => frames[i].red ?? red0)) / red0;
       const hasMilky = milkyCount >= 5;
       let bScore, bNote;
-      if (bFogRatio < 0.42 || (bMinRatio < 0.28 && !hasMilky) || (redSpike > 1.35 && bFogRatio < 0.65)) {
+      // Aburul împrăștie lumina (imaginea rămâne la fel de luminoasă sau crește: la oameni 95–127%),
+      // un deget sau un obiect o blochează (≈ 76% în datele colectate).
+      if (bFogRatio < BREATH.fingerBright || (bMinRatio < 0.28 && !hasMilky) || (redSpike > 1.35 && bFogRatio < 0.65)) {
         bScore = 0.05;
         bNote = 'Luminozitatea s-a prăbușit sau imaginea a devenit roșiatică — lentila a fost acoperită, nu aburită.';
         if (f[0] && f[0].score > 0.15) {
@@ -1045,14 +1070,14 @@
           f[0].note = 'Scăderea clarității a fost cauzată de acoperirea lentilei, nu de condens.';
         }
       } else {
-        bScore = clamp01(0.3 + 0.7 * ramp(bFogRatio, 0.42, 0.65));
+        bScore = clamp01(0.3 + 0.7 * ramp(bFogRatio, BREATH.fingerBright, 0.92));
         bNote = 'Imaginea a rămas luminoasă și lăptoasă în timpul neclarității (condens difuz).';
       }
       f.push(feature('Stabilitatea luminozității', `${Math.round(bFogRatio * 100)}% din B₀`, bScore, bNote, 0.05));
     }
 
     // 3. Durata expirației (măsurată automat, cu minim)
-    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
     const ex = detectExhale(breath, sSm, S0);
     if (!ex || rS > fogLimit) {
       f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
@@ -1101,13 +1126,13 @@
         evNote = 'Revenire bruscă: un obiect a fost îndepărtat din fața lentilei, nu s-a evaporat condens.';
       } else {
         // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
-        const shape = ramp(fit.r2, 0.40, 0.85);   // curbele reale au zgomot: R² mai mic e normal
-        const tauOk = fit.tau <= 7 * Math.max(1, amb.tauMult) ? 1 : 0.6;
+        const shape = ramp(fit.r2, 0.25, 0.75);   // curbele reale au zgomot: pe telefoane R² ~0,4–0,9
+        const tauOk = fit.tau <= 9 * Math.max(1, amb.tauMult) ? 1 : 0.75;
         // τ așteptat ține cont de durata expirației ȘI de temperatura/umiditatea aerului
         const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike) * amb.tauMult;
         const ratio = fit.tau / expT;
         // Banda e mai strânsă acum că τ așteptat include temperatura și umiditatea.
-        const consist = ratio >= 0.45 && ratio <= 2.2 ? 1 : ratio >= 0.3 && ratio <= 3.3 ? 0.8 : 0.6;
+        const consist = ratio >= 0.3 && ratio <= 4 ? 1 : ratio >= 0.2 && ratio <= 6 ? 0.85 : 0.65;
         const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
         evScore = clamp01((0.35 + 0.6 * shape) * tauOk * consist + (radial ? 0.05 : 0));
         evVal = `τ = ${fmt(fit.tau, 1)} s · R² ${fmt(fit.r2, 2)}`;
@@ -1142,7 +1167,7 @@
         f.push(feature('Sincronizare audio → optic', 'zgomot ambiental', 0.65,
           'Zgomot ambiental ridicat în sală; validat pe baza semnăturii optice.', 0.03));
       } else {
-        f.push(feature('Sincronizare audio → optic', 'fără suflu', 0.25,
+        f.push(feature('Sincronizare audio → optic', 'fără suflu', 0.45,
           'Nu s-a auzit turbulența aerului în microfon la momentul aburirii.', 0.03));
       }
     }
@@ -1164,8 +1189,8 @@
     const promptAt = (breath && breath.promptAt) ?? (calEnd + 1000);
     if (frames.length < 10) return { features, score, tel: null, S0: 0, B0: 0 };
 
-    const sSm = movingAvg(frames.map((fr) => fr.s), 3);
-    const bSm = movingAvg(frames.map((fr) => fr.b), 3);
+    const sSm = smoothSeries(frames.map((fr) => fr.s));
+    const bSm = smoothSeries(frames.map((fr) => fr.b));
     const calIdx = [];
     for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
     if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
@@ -1195,7 +1220,7 @@
     const brightFt = features.find((x) => x.name.includes('luminozității'));
     const evapFt = features.find((x) => x.name.includes('revenire'));
     const ex = detectExhale(breath, sSm, S0);
-    const minEx = breath.minExhaleMs ?? BREATH.minExhaleMs;
+    const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
     const fit = minIdx >= 0 && drop >= (1 - fogLim) * S0 ? fitRecovery(frames, sSm, Math.max(frames[minIdx].t, ex ? ex.endT : 0), S0) : null;
     const tel = {
       dropPct,

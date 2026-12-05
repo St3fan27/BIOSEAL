@@ -16,7 +16,14 @@
   const USER_RE = /^[a-z0-9_-]{3,20}$/; // fără „.”, folosit ca separator în URL-urile QR
   const MIN_PW = 6;
   const LOCK = { tries: 5, ms: 30000 };
-  const ROOT_ADMINS = ['stefan', 'rares']; // admini permanenți; ceilalți primesc rolul din panoul de admin
+  const ROOT_ADMINS = ['stefan', 'rares', 'tavi']; // admini permanenți; ceilalți primesc rolul din panoul de admin
+  // Conturile echipei există pe ORICE dispozitiv (inclusiv pe Vercel): doar hash-ul PBKDF2, nu parola.
+  // Parolele se schimbă regenerând hash-urile de mai jos. Istoricul fiecărui cont rămâne local, pe dispozitiv.
+  const SEED_ACCOUNTS = [
+    { user: 'stefan', salt: 'P0nb6ACWCyW0qASbtVSEdQ', hash: '3kjYr9-EXhCyF13p786uw8TZxAG0Hm4UiqDm0aZEW_E', iter: 150000 },
+    { user: 'rares', salt: 'RyEOC0nCz-TfTYYF_ptKXw', hash: '6rT3W4kTztL0jQkchaW6moDj9A2mgUVSfluE0MRVGNg', iter: 150000 },
+    { user: 'tavi', salt: 'KgqDPnyh6pMe34vLZpykTQ', hash: 'QjW6_Wux1E6eyP6fU8_9Fu7gxIYz7q2CeUOF6cdu7UM', iter: 150000 },
+  ];
   const enc = new TextEncoder();
 
   const b64url = (bytes) =>
@@ -26,11 +33,18 @@
 
   // ---------- Stocare ----------
   function load() {
-    try {
-      const d = JSON.parse(localStorage.getItem(KEY));
-      if (d && d.accounts) return d;
-    } catch { /* stocare indisponibilă */ }
-    return { accounts: {} };
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(KEY)); } catch { /* stocare indisponibilă */ }
+    if (!d || !d.accounts) d = { accounts: {} };
+    // Conturile echipei: create dacă lipsesc; parola (hash-ul) e mereu cea din cod, datele locale rămân.
+    for (const sa of SEED_ACCOUNTS) {
+      const ex = d.accounts[sa.user];
+      if (!ex || ex.hash !== sa.hash || ex.salt !== sa.salt) {
+        d.accounts[sa.user] = { ...(ex || { created: Date.now(), lastLogin: 0 }), ...sa, seeded: true };
+        delete d.accounts[sa.user].imported;
+      }
+    }
+    return d;
   }
   function save(d) {
     try { localStorage.setItem(KEY, JSON.stringify(d)); return true; } catch { return false; }

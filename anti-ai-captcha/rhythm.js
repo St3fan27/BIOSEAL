@@ -22,6 +22,7 @@
       phaseShift: [50, 80],              // ±50–80 ms (decalaj permanent al grilei)
       warmup: 2,                         // primele bătăi nu intră în analiză
       matchWindow: 0.45,                 // atingerea se potrivește cu bătaia în ±45% din interval
+      sloppySd: 65,                      // peste atât (ms), α nu se mai poate estima sigur → neutru, nu penalizat
     },
     repro: {
       patterns: 2,                       // câte ritmuri de repetat
@@ -33,6 +34,7 @@
       gapBetweenPlays: 700,
       answerTimeoutMs: 5000,             // cât așteptăm prima atingere
       answerTailMs: 1600,                // după ultima atingere
+      sloppyRelErr: 0.22,                // eroare relativă medie peste care tiparul nu se mai măsoară sigur
     },
     output: {
       vibPulseMs: 45,
@@ -46,7 +48,8 @@
       gyroK: 3, gyroAbsMin: 1.2,         // °/s
       vibGuardMs: [-90, 160],            // ignorăm atingerile suprapuse peste o vibrație
     },
-    vibDetect: { window: [-10, 170], k: 4, absMin: 0.12 },
+    vibDetect: { window: [-10, 170], k: 1.6, absMin: 0.15 },
+    probeDelayMs: 1400,                  // după tap mâna încă se mișcă: așteptăm înainte de calibrarea vibrației
     weights: {
       ratioPull: 0.3, phaseCorrection: 0.22, scalarVariability: 0.08, joltRate: 0.14,
       asyncSD: 0.1, asyncMean: 0.06, tempoDrift: 0.03, contact: 0.04,
@@ -163,20 +166,22 @@
   }
 
   // Momentul real al vibrațiilor, din accelerometru (motorul pornește cu întârziere).
+  // Motorul vibrează la ~150–200 Hz: la ~60 Hz apare ca salturi mari de la un eșantion la altul,
+  // pe când mișcarea mâinii e lentă. De aceea detectăm pe diferența dintre eșantioane consecutive,
+  // cu pragul calculat chiar înaintea primei vibrații (date reale: mâna se mișcă mult imediat după tap).
   function detectVibration(ms, onsets) {
     const c = CONFIG.vibDetect;
-    if (!ms.length || !onsets.length) return { detected: 0, total: onsets.length, latency: null };
-    const quiet = [];
-    for (const s of ms) {
-      if (onsets.every((o) => s.t < o - 150 || s.t > o + 300)) quiet.push(s.a);
-    }
-    const mb = median(quiet.length > 5 ? quiet : ms.map((s) => s.a));
-    const sb = Math.max(sd(quiet.length > 5 ? quiet : ms.map((s) => s.a)), 0.004);
-    const thr = Math.max(c.k * sb, c.absMin);
+    if (ms.length < 10 || !onsets.length) return { detected: 0, total: onsets.length, latency: null };
+    const d = ms.map((s, i) => ({ t: s.t, d: i ? Math.abs(s.a - ms[i - 1].a) : 0 }));
+    let base = d.filter((x) => x.t >= onsets[0] - 700 && x.t < onsets[0] - 30).map((x) => x.d);
+    if (base.length < 6) base = d.filter((x) => onsets.every((o) => x.t < o - 150 || x.t > o + 300)).map((x) => x.d);
+    const sorted = [...base].sort((x, y) => x - y);
+    const p90 = sorted.length ? sorted[Math.floor(0.9 * (sorted.length - 1))] : 0;
+    const thr = Math.max(c.k * p90, c.absMin);
     const lat = [];
     let detected = 0;
     for (const o of onsets) {
-      const hit = ms.find((s) => s.t >= o + c.window[0] && s.t <= o + c.window[1] && Math.abs(s.a - mb) > thr);
+      const hit = d.find((x) => x.t >= o + c.window[0] && x.t <= o + c.window[1] && x.d > thr);
       if (hit) { detected++; lat.push(hit.t - o); }
     }
     return { detected, total: onsets.length, latency: lat.length ? median(lat) : null, thr };
@@ -280,7 +285,9 @@
       scalarK = (eL / eS) / (sL / sS);
     }
     const agreeN = ok.reduce((a, r) => a + r.agree, 0), dirN = ok.reduce((a, r) => a + r.dirN, 0);
-    return { patterns: out, n: ok.length, pull: vvS > 0 ? dotS / vvS : 0, dirAgree: dirN ? agreeN / dirN : null, dirN, relMean, scalarK, tempo: mean(ok.map((r) => r.tempo)) };
+    // media pe ritmuri, cu fiecare ritm limitat la [−1, 1,5]: un singur ritm repetat foarte greșit nu mai domină
+    const pullRobust = mean(ok.map((r) => Math.max(-1, Math.min(1.5, r.pull))));
+    return { patterns: out, n: ok.length, pull: pullRobust, pullWeighted: vvS > 0 ? dotS / vvS : 0, dirAgree: dirN ? agreeN / dirN : null, dirN, relMean, scalarK, tempo: mean(ok.map((r) => r.tempo)) };
   }
 
   function analyzeTouch(rec) {
@@ -325,11 +332,14 @@
     // Faza 2: simplificarea ritmului (cel mai important)
     if (R && R.n) {
       const agreeS = R.dirAgree == null ? 0.5 : ramp(R.dirAgree, 0.55, 0.8);
-      f.push(feature('Simplificarea ritmului (spre proporții muzicale)', `${fmt(R.pull * 100)}% · ${R.dirAgree == null ? '—' : fmt(R.dirAgree * 100) + '% intervale'}`, 0.1 + 0.9 * (0.5 * ramp(R.pull, 0.04, 0.22) + 0.5 * agreeS),
-        R.pull >= 0.12 ? 'Ai reprodus ritmul „mai muzical” decât era: exact ce face creierul uman.'
+      // Reproducere foarte liberă (date reale: oameni cu 30–60% eroare): tiparul fin nu se poate măsura → neutru.
+      const sloppy = R.relMean > CONFIG.repro.sloppyRelErr;
+      f.push(feature('Simplificarea ritmului (spre proporții muzicale)', `${fmt(R.pull * 100)}% · ${R.dirAgree == null ? '—' : fmt(R.dirAgree * 100) + '% intervale'}`, sloppy ? Math.max(0.55, 0.1 + 0.9 * (0.5 * ramp(R.pull, 0.04, 0.22) + 0.5 * agreeS)) : 0.1 + 0.9 * (0.5 * ramp(R.pull, 0.04, 0.22) + 0.5 * agreeS),
+        sloppy ? 'Ai repetat ritmul destul de liber, deci simplificarea nu se poate măsura sigur (nu penalizăm).'
+          : R.pull >= 0.12 ? 'Ai reprodus ritmul „mai muzical” decât era: exact ce face creierul uman.'
           : R.pull > 0.03 ? 'Ușoară tragere spre proporții simple.' : 'Proporțiile au rămas exact ca în stimul (tipic pentru un bot) sau au deviat aleator.', W.ratioPull));
       const k = R.scalarK;
-      f.push(feature('Eroarea crește cu intervalul', k == null ? '—' : `k = ${fmt(k, 2)}`, R.relMean < CONFIG.hard.perfectRelErr ? 0 : k == null ? 0.5 : ramp(k, 0.65, 0.95),
+      f.push(feature('Eroarea crește cu intervalul', k == null ? '—' : `k = ${fmt(k, 2)}`, R.relMean < CONFIG.hard.perfectRelErr ? 0 : k == null || sloppy ? 0.55 : ramp(k, 0.65, 0.95),
         R.relMean < CONFIG.hard.perfectRelErr ? 'Intervale reproduse perfect: niciun om nu face asta.'
           : k == null ? 'Prea puține intervale.' : k >= 0.8 ? 'Greșeala e proporțională cu lungimea intervalului (legea scalară a timpului).' : 'Greșeala nu depinde de lungimea intervalului (zgomot constant, artificial).', W.scalarVariability));
       f.push(feature('Viteza reproducerii', `${R.tempo >= 0 ? '+' : '−'}${fmt(Math.abs(R.tempo) * 100)}%`, Math.abs(R.tempo) < 0.003 ? 0.6 : Math.abs(R.tempo) <= 0.3 ? 1 : 0.5,
@@ -348,9 +358,12 @@
       const a = S.alpha;
       const pert = rec.plan.sync.perturb;
       const pertTxt = pert.type === 'tempo' ? `tempo ${pert.amount > 0 ? '+' : '−'}${fmt(Math.abs(pert.amount) * 100)}%` : `decalaj ${pert.amount > 0 ? '+' : '−'}${Math.abs(pert.amount)} ms`;
-      const sA = S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
+      const looseSync = S.asyncSD != null && S.asyncSD > CONFIG.sync.sloppySd;
+      const sA0 = S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
+      const sA = looseSync && !S.degenerate ? Math.max(sA0, 0.55) : sA0;
       f.push(feature('Corecția după perturbare (α)', S.degenerate ? 'instantă' : fmt(a, 2), sA,
         S.degenerate ? `După ${pertTxt}, atingerile n-au deviat deloc: corecție instantă, ca un bot.`
+          : looseSync && sA0 < 0.55 ? 'Sincronizare foarte liberă: corecția nu se poate estima sigur (nu penalizăm).'
           : sA >= 0.65 ? `După ${pertTxt} ai corectat treptat, pe câteva bătăi.` : a > 0.8 ? 'Corecție prea rapidă sau fără legătură între bătăi.' : 'Aproape nicio corecție după perturbare.', W.phaseCorrection));
     }
     // Coerența fizică
@@ -662,9 +675,9 @@
         }
         if (ch.mode === 'vibration' && hasMotion) {
           ui.setTitle('Calibrare vibrație');
-          ui.setSub('Ține telefonul în mână și nu atinge ecranul…');
+          ui.setSub('Ține telefonul nemișcat în mână și nu atinge ecranul…');
           ui.setStep(0);
-          await waitFor(500);
+          await waitFor(CONFIG.probeDelayMs);
           const rel = Array.from({ length: CONFIG.output.probePulses }, (_, i) => i * CONFIG.output.probeGapMs);
           const on = emit(ch, rel, ui);
           await waitFor(rel[rel.length - 1] + 900);
