@@ -58,7 +58,7 @@
               </div>
             </div>
             <p class="link-alt" id="cert-wrap" hidden>Telefonul arată „nesigur”? <a id="cert-link" class="text-link">Instalează certificatul</a></p>
-            <p class="link-alt" id="skip-wrap" hidden><span class="admin-tag">Admin</span> <button id="skip-link" class="linkbtn">Continuă fără telefon</button></p>
+            <p class="link-alt" id="skip-wrap" hidden><button id="skip-link" class="linkbtn">Continuă direct la manechin și teste (fără legare prealabilă)</button></p>
           </div>
         </div>
         <p class="mono small muted" id="pair-link" hidden></p>
@@ -100,6 +100,7 @@
         <div class="profile" id="profile-card"></div>
         <div class="actions">
           <button id="start" class="primary big">Începe verificarea (1 test)</button>
+          <button id="start-random" class="ghost big" type="button">🎲 Test aleatoriu</button>
           <button id="open-last-report" class="ghost" hidden>Vezi ultimul raport</button>
         </div>
       </div>
@@ -159,9 +160,8 @@
       <p class="muted" id="b-sub">Aerul cald și umed din plămâni condensează pe lentila rece și se evaporă treptat în 1–5 secunde. După test primești raportul complet aici pe laptop.</p>
 
       <div id="b-ready">
-        <div class="breath-tip" id="b-tip">
-          <b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.
-        </div>
+        <div class="test-guide" id="b-guide"></div>
+        <div class="breath-tip" id="b-tip" hidden></div>
         <div class="amb-row" id="b-amb-row">
           <span class="amb-label">Unde faci testul?</span>
           <div class="seg" role="group" aria-label="Locul testului">
@@ -282,6 +282,7 @@
         <button id="r-print" class="ghost">Tipărește / PDF</button>
         <button id="r-body" class="ghost">Vezi pe manechin</button>
         <button id="again" class="ghost">Verificare nouă</button>
+        <button id="again-random" class="ghost" type="button">🎲 Alt test aleatoriu</button>
         <button id="to-profile" class="ghost">Înapoi la profil</button>
       </div>
       <p class="fine" id="r-foot">Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ și adaptează reputația contului după rezultate.</p>
@@ -317,6 +318,7 @@
   <script src="vendor/qrcode.min.js"></script>
   <script src="shared.js"></script>
   <script src="auth.js"></script>
+  <script src="rhythm.js"></script>
   <script src="bodydata.js"></script>
   <script type="module" src="body3d.js"></script>
   <script src="app.js"></script>

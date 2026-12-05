@@ -8,7 +8,7 @@
    Expune window.Body3D = { mount(el, data, opts) } și emite evenimentul „body3d-ready”.
    ============================================================ */
 import * as THREE from './vendor/three.module.min.js';
-import { buildBodyGeometry, JOINTS, PARTS } from './bodymesh.js';
+import { buildBodyGeometry, PARTS } from './bodymesh.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -45,6 +45,17 @@ class Tweens {
       if (k >= 1) { this.list.splice(i, 1); tw.resolve(true); }
     }
   }
+}
+
+// Culoarea irisului, din ce a măsurat camera la „Ochi viu” (nuanță, saturație, luminozitate).
+// Camera spală culorile, deci saturația e ridicată ușor; griurile rămân gri.
+function irisColor(eye) {
+  if (!eye) return null;
+  const gray = /gri|negru|închis/.test(eye.name || '') && (eye.sat || 0) < 0.12;
+  const h = ((eye.hue ?? 30) % 360) / 360;
+  const sat = gray ? 0.06 : Math.min(0.72, Math.max(0.28, (eye.sat || 0.2) * 2.2));
+  const lum = Math.min(0.5, Math.max(0.2, (eye.lum || 0.4) * 0.72));
+  return new THREE.Color().setHSL(h, sat, lum, THREE.SRGBColorSpace);
 }
 
 // ---------- Shadere ----------
@@ -127,12 +138,37 @@ function skinnedGlowMaterial() {
 // ============================================================
 //  Construcția manechinului: o singură suprafață netedă, cu schelet
 // ============================================================
-let BODY_CACHE = null;
-function buildMannequin() {
-  if (!BODY_CACHE) BODY_CACHE = buildBodyGeometry(THREE);
-  const B = BODY_CACHE;
-  const J = JOINTS;
+// Hainele omului: suprafețe separate peste corp. La nivelul uman 0 stau ascunse în corp
+// (împinse înăuntru pe normală) și „ies” pe măsură ce partea devine umană.
+function clothMaterial(color, shoe) {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color().setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace),
+    roughness: shoe ? 0.45 : 0.88, metalness: 0, sheen: shoe ? 0 : 1, sheenRoughness: 0.55,
+    sheenColor: new THREE.Color().setRGB(Math.min(1, color[0] + 0.25), Math.min(1, color[1] + 0.25), Math.min(1, color[2] + 0.3), THREE.SRGBColorSpace),
+    clearcoat: shoe ? 0.4 : 0, clearcoatRoughness: 0.35,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLevel;\nvarying float vLevel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLevel = aLevel;\ntransformed -= normal * 0.014 * (1.0 - aLevel);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLevel;')
+      .replace('void main() {', 'void main() {\n  if (vLevel < 0.02) discard;');
+  };
+  return m;
+}
+
+// ============================================================
+//  Construcția manechinului: o singură suprafață netedă, cu schelet (masculin sau feminin)
+// ============================================================
+const BODY_CACHE = {};
+function buildMannequin(sex = 'm') {
+  if (!BODY_CACHE[sex]) BODY_CACHE[sex] = buildBodyGeometry(THREE, sex);
+  const B = BODY_CACHE[sex];
+  const J = B.joints;
+  const fem = sex === 'f';
   const root = new THREE.Group();
+  root.scale.setScalar(B.scale);
   const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
   const mir = (p, s) => [s * p[0], p[1], p[2]];
 
@@ -169,6 +205,15 @@ function buildMannequin() {
   shell.frustumCulled = false;
   shell.renderOrder = 5;
   root.add(shell);
+  // hainele (tricou, pantaloni, pantofi), pe același schelet
+  const clothes = [];
+  for (const [name, c] of Object.entries(B.clothes)) {
+    const cm = new THREE.SkinnedMesh(c.geo, clothMaterial(c.color, name === 'shoes'));
+    cm.bind(skeleton, body.bindMatrix);
+    cm.frustumCulled = false;
+    root.add(cm);
+    clothes.push({ mesh: cm, data: c, attr: c.geo.attributes.aLevel });
+  }
 
   // obiecte atașate de oase, date în coordonate „lume” de repaus
   const onBone = (b, obj, world) => { obj.position.copy(V(world).sub(boneWorld.get(b))); b.add(obj); return obj; };
@@ -196,7 +241,7 @@ function buildMannequin() {
   acc('torso', bChest, torus(1, 0.012), accMat(CYAN, 0.8), [0, 1.18, 0], { rot: RING, scale: [0.129, 0.093, 0.4] });
   acc('torso', bChest, torus(1, 0.012), accMat(CYAN, 0.8), [0, 1.27, 0], { rot: RING, scale: [0.137, 0.096, 0.4] });
   // cap: vizieră roșie, discuri la urechi, cusătură
-  const visor = acc('head', bHead, new THREE.CylinderGeometry(0.1, 0.1, 0.022, 48, 1, true, -0.95, 1.9), accMat('#ff3347', 2.2), [0, 1.708, 0.0], { scale: [0.86, 1, 1.0] });
+  const visor = acc('head', bHead, new THREE.CylinderGeometry(0.1, 0.1, 0.022, 48, 1, true, -0.95, 1.9), accMat('#ff3347', 2.2), [0, 1.708, 0.0], { scale: fem ? [0.83, 1, 0.97] : [0.86, 1, 1.0] });
   visor.material.side = THREE.DoubleSide;
   for (const s of [-1, 1]) {
     acc('head', bHead, new THREE.CylinderGeometry(0.024, 0.024, 0.012, 28), metalMat(), [s * 0.086, 1.7, 0], { rot: [0, 0, Math.PI / 2] });
@@ -206,18 +251,19 @@ function buildMannequin() {
   // brațe
   for (const [id, A] of Object.entries(arms)) {
     const s = A.s;
-    acc(id, A.sh, torus(0.047, 0.005), accMat(), mir([0.205, 1.39, -0.012], s), { rot: RING });
-    acc(id, A.elbow, torus(0.04, 0.0055), accMat(), mir(J.elbow, s), { rot: RING });
-    acc(id, A.elbow, torus(0.036, 0.0045), accMat(), mir([0.272, 1.05, -0.013], s), { rot: RING });
-    acc(id, A.wrist, torus(0.028, 0.005), accMat(), mir(J.wrist, s), { rot: RING });
-    acc(id, A.elbow, new THREE.CylinderGeometry(0.007, 0.007, 0.19, 12), metalMat(), mir([0.27, 1.045, 0.022], s), { rot: [0, 0, s * 0.15] });
+    const fa = (k, dz = 0) => [J.elbow[0] + (J.wrist[0] - J.elbow[0]) * k, J.elbow[1] + (J.wrist[1] - J.elbow[1]) * k, J.elbow[2] + (J.wrist[2] - J.elbow[2]) * k + dz];
+    acc(id, A.sh, torus(fem ? 0.038 : 0.047, 0.005), accMat(), mir([J.shoulder[0] + 0.005, J.shoulder[1] - 0.04, J.shoulder[2]], s), { rot: RING });
+    acc(id, A.elbow, torus(fem ? 0.033 : 0.04, 0.0055), accMat(), mir(J.elbow, s), { rot: RING });
+    acc(id, A.elbow, torus(fem ? 0.029 : 0.036, 0.0045), accMat(), mir(fa(0.48), s), { rot: RING });
+    acc(id, A.wrist, torus(fem ? 0.024 : 0.028, 0.005), accMat(), mir(J.wrist, s), { rot: RING });
+    acc(id, A.elbow, new THREE.CylinderGeometry(0.007, 0.007, 0.19, 12), metalMat(), mir(fa(0.5, fem ? 0.04 : 0.047), s), { rot: [0, 0, s * 0.15] });
   }
   // picioare (oasele lor sunt fixe)
   for (const [id, s] of [['legR', -1], ['legL', 1]]) {
-    acc(id, bRoot, torus(0.082, 0.006), accMat(), [s * 0.094, 0.86, 0], { rot: RING });
-    acc(id, bRoot, torus(0.053, 0.006), accMat(), [s * 0.1, 0.51, 0.012], { rot: RING });
-    acc(id, bRoot, torus(0.047, 0.005), accMat(), [s * 0.103, 0.3, -0.006], { rot: RING });
-    acc(id, bRoot, torus(0.035, 0.005), accMat(), [s * 0.106, 0.1, -0.006], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.086 : 0.082, 0.006), accMat(), [s * J.hip[0], 0.86, 0], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.049 : 0.053, 0.006), accMat(), [s * J.knee[0], 0.51, 0.012], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.043 : 0.047, 0.005), accMat(), [s * (J.knee[0] + 0.003), 0.3, -0.006], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.032 : 0.035, 0.005), accMat(), [s * J.ankle[0], 0.1, -0.006], { rot: RING });
     acc(id, bRoot, new THREE.CylinderGeometry(0.008, 0.008, 0.3, 12), metalMat(), [s * 0.135, 0.3, 0.03]);
   }
 
@@ -228,7 +274,7 @@ function buildMannequin() {
   const eyes = [];
   for (const s of [-1, 1]) {
     const g = onBone(bHead, new THREE.Group(), [s * J.eye[0], J.eye[1], J.eye[2]]);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 24, 16), eyeMat);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(fem ? 0.0132 : 0.0135, 24, 16), eyeMat);
     g.add(ball);
     const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0062, 32), irisMat);
     iris.position.z = 0.0134;
@@ -239,8 +285,8 @@ function buildMannequin() {
     eyes.push({ group: g, ball, iris, pupil });
   }
   // buze (apar doar la stadiul uman; animate la expirație)
-  const lipMat = new THREE.MeshStandardMaterial({ color: '#b5675c', roughness: 0.45, transparent: true, opacity: 0 });
-  const lips = onBone(bHead, new THREE.Mesh(new THREE.TorusGeometry(0.0145, 0.0042, 10, 32), lipMat), [0, 1.652, 0.084]);
+  const lipMat = new THREE.MeshStandardMaterial({ color: fem ? '#b9505c' : '#b5675c', roughness: 0.4, transparent: true, opacity: 0 });
+  const lips = onBone(bHead, new THREE.Mesh(new THREE.TorusGeometry(fem ? 0.0135 : 0.0145, fem ? 0.0048 : 0.0042, 10, 32), lipMat), [0, J.mouth[1], J.mouth[2] - 0.004]);
   lips.scale.set(1, 0.42, 0.55);
   // sprâncene
   const browMat = new THREE.MeshStandardMaterial({ color: '#3a2a20', roughness: 0.9, transparent: true, opacity: 0 });
@@ -250,7 +296,7 @@ function buildMannequin() {
     return b;
   });
   // păr
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#3b2a1f', roughness: 0.85, transparent: true, opacity: 0 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: fem ? '#4a2c1d' : '#3b2a1f', roughness: 0.8, transparent: true, opacity: 0, side: THREE.DoubleSide });
   const hair = onBone(bHead, new THREE.Group(), [0, 1.712, -0.008]);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat);
   cap.scale.set(0.085, 0.112, 0.1);
@@ -260,6 +306,21 @@ function buildMannequin() {
   back.scale.set(0.084, 0.108, 0.098);
   back.position.y = -0.006;
   hair.add(back);
+  if (fem) {
+    // păr lung: cade pe spate până sub umeri, plus șuvițe laterale
+    cap.scale.set(0.083, 0.11, 0.098);
+    const long = new THREE.Mesh(new THREE.CapsuleGeometry(1, 1, 8, 24), hairMat);
+    long.scale.set(0.088, 0.1, 0.05);
+    long.position.set(0, -0.1, -0.055);
+    hair.add(long);
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.CapsuleGeometry(1, 1, 6, 16), hairMat);
+      side.scale.set(0.022, 0.075, 0.035);
+      side.position.set(sx * 0.07, -0.07, -0.012);
+      side.rotation.z = sx * -0.08;
+      hair.add(side);
+    }
+  }
   hair.visible = false;
 
   // ținte invizibile pentru click / hover
@@ -279,25 +340,26 @@ function buildMannequin() {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     proxy(A.elbow, 'hand', new THREE.CapsuleGeometry(0.058, len - 0.05, 4, 10), e.clone().lerp(f, 0.5).toArray(), { quat: q });
   }
-  proxy(bHead, 'mouth', new THREE.SphereGeometry(0.03, 12, 8), [0, 1.65, 0.085]);
+  proxy(bHead, 'mouth', new THREE.SphereGeometry(0.03, 12, 8), [0, J.mouth[1], 0.085]);
   proxy(bHead, 'eyes', new THREE.SphereGeometry(1, 12, 8), [0, 1.707, 0.085], { scale: [0.068, 0.024, 0.03] });
 
   // ancore pentru etichete și cameră
   const anchors = {
     eyes: onBone(bHead, new THREE.Object3D(), [0, 1.71, 0.1]),
-    mouth: onBone(bHead, new THREE.Object3D(), [0, 1.652, 0.095]),
+    mouth: onBone(bHead, new THREE.Object3D(), [0, J.mouth[1], J.mouth[2] + 0.007]),
     eyeR: eyes[0].group,
-    hand: onBone(arms.armR.wrist, new THREE.Object3D(), mir([0.3, 0.86, 0.008], -1)),
-    forearm: onBone(arms.armR.elbow, new THREE.Object3D(), mir([0.272, 1.05, -0.012], -1)),
+    hand: onBone(arms.armR.wrist, new THREE.Object3D(), mir([J.wrist[0] + 0.008, J.wrist[1] - 0.065, J.wrist[2] + 0.008], -1)),
+    forearm: onBone(arms.armR.elbow, new THREE.Object3D(), mir([(J.elbow[0] + J.wrist[0]) / 2, (J.elbow[1] + J.wrist[1]) / 2, (J.elbow[2] + J.wrist[2]) / 2], -1)),
   };
 
   // ---------- transformarea pe vârfuri ----------
   const col = B.geo.attributes.color, mr = B.geo.attributes.aMR;
-  const lin = (x) => Math.pow(x, 2.2);
-  const HL = new Float32Array(B.N * 3);
-  for (let i = 0; i < B.human.length; i++) HL[i] = lin(B.human[i]);
+  // la om, corpul e piele (hainele sunt piese separate deasupra)
+  const SK = new THREE.Color().setRGB(0.85, 0.63, 0.5, THREE.SRGBColorSpace);
   const nC = NEUTRAL, rC = ROBOT, dC = ROBOT_DARK;
   let lastKey = '';
+  let eyeCol = null; // culoarea ochilor utilizatorului (după testul „Ochi viu”)
+  const setEyeColor = (c) => { eyeCol = c || null; };
   function applyLevels(lv) {
     const pv = PARTS.map((id) => lv[id] || 0);
     const key = pv.map((x) => x.toFixed(3)).join(',') + (lv.hair || 0).toFixed(3);
@@ -313,14 +375,25 @@ function buildMannequin() {
           const n = c === 0 ? nC.r : c === 1 ? nC.g : nC.b;
           const rb = (c === 0 ? rC.r : c === 1 ? rC.g : rC.b) * (1 - dk) + (c === 0 ? dC.r : c === 1 ? dC.g : dC.b) * dk;
           let x = n + (rb - n) * r;
-          x += (HL[v * 3 + c] - x) * h;
+          x += ((c === 0 ? SK.r : c === 1 ? SK.g : SK.b) - x) * h;
           C[v * 3 + c] = x;
         }
         R[v * 2] = 0.88 * r;
-        R[v * 2 + 1] = 0.6 + (0.26 - 0.6) * r + (B.roleRough[v] - 0.6) * h;
+        R[v * 2 + 1] = 0.6 + (0.26 - 0.6) * r + (0.5 - 0.6) * h;
       }
       col.needsUpdate = true;
       mr.needsUpdate = true;
+      // hainele ies treptat pe părțile care devin umane
+      for (const cl of clothes) {
+        const d = cl.data, L = cl.attr.array;
+        for (let v = 0; v < d.N; v++) {
+          // haina apare dacă oricare dintre cele două părți vecine e umană (fără goluri la îmbinări)
+          const val = d.partW[v] > 0.3 ? Math.max(pv[d.partA[v]], pv[d.partB[v]]) : pv[d.partA[v]];
+          const t = clamp01((val - 0.15) / 0.6);
+          L[v] = t * t * (3 - 2 * t);
+        }
+        cl.attr.needsUpdate = true;
+      }
     }
     for (const id of PARTS) {
       const r = clamp01(-(lv[id] || 0));
@@ -337,7 +410,7 @@ function buildMannequin() {
     eyeMat.clearcoat = hu + ro * 0.6;
     eyeMat.roughness = lerp(0.55, 0.2, Math.max(hu, ro));
     irisMat.opacity = pupilMat.opacity = clamp01(Math.max(hu, ro) * 2);
-    irisMat.color.set('#4f6a3a').lerp(new THREE.Color('#1a1d22'), ro);
+    irisMat.color.copy(eyeCol || new THREE.Color('#4f6a3a')).lerp(new THREE.Color('#1a1d22'), ro);
     irisMat.emissiveIntensity = 1.6 * ro;
     lipMat.opacity = clamp01((hu - 0.2) / 0.5);
     lips.visible = lipMat.opacity > 0.01;
@@ -352,7 +425,7 @@ function buildMannequin() {
   const setGlow = (zid, o) => { glowMat.uniforms.uZoneOp.value[ZI[zid]] = o; };
 
   return {
-    root, proxies, anchors, eyes, lips, applyLevels, setGlow,
+    root, proxies, anchors, eyes, lips, applyLevels, setGlow, setEyeColor, sex,
     joints: { chest: bChest, head: bHead, arms },
   };
 }
@@ -424,6 +497,18 @@ function makeIrisPainter(seed = 7) {
     const pr = R * pupil;
     const ig = ctx.createRadialGradient(cx, cy, pr, cx, cy, R);
     if (robot) { ig.addColorStop(0, '#ff3b4a'); ig.addColorStop(0.25, '#7a1020'); ig.addColorStop(0.6, '#2a2f37'); ig.addColorStop(1, '#0e1115'); }
+    else if (o.color) {
+      // irisul utilizatorului: centru mai cald și luminos, margine închisă
+      const c = o.color, css = (k, mix = null) => {
+        let r = c.r, g = c.g, b = c.b;
+        if (mix) { r += (mix[0] - r) * mix[3]; g += (mix[1] - g) * mix[3]; b += (mix[2] - b) * mix[3]; }
+        return `rgb(${Math.round(255 * Math.min(1, r * k))},${Math.round(255 * Math.min(1, g * k))},${Math.round(255 * Math.min(1, b * k))})`;
+      };
+      ig.addColorStop(0, css(1.35, [0.83, 0.6, 0.29, 0.45]));
+      ig.addColorStop(0.3, css(1.15));
+      ig.addColorStop(0.65, css(0.85));
+      ig.addColorStop(1, css(0.35));
+    }
     else { ig.addColorStop(0, '#d39a4a'); ig.addColorStop(0.28, '#9a6a34'); ig.addColorStop(0.62, '#5d6b47'); ig.addColorStop(1, '#25301f'); }
     ctx.fillStyle = ig;
     ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
@@ -513,7 +598,7 @@ function mount(host, data, opts = {}) {
   const back = el('button', 'b3-back', '← Înapoi la corp');
   back.type = 'button';
   back.hidden = true;
-  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe o zonă');
+  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe ochi, gură sau palmă pentru testul acelei zone');
   const ctaWrap = el('div', 'b3-cta');
   ctaWrap.hidden = true;
   const panel = el('aside', 'b3-panel');
@@ -521,7 +606,50 @@ function mount(host, data, opts = {}) {
   const zoneToggle = el('button', 'b3-toggle on', 'Zone');
   zoneToggle.type = 'button';
   zoneToggle.title = 'Arată sau ascunde etichetele zonelor';
-  host.append(canvas, eyeCanvas, tagLayer, hud, zoneToggle, back, hint, ctaWrap, panel);
+  // masculin / feminin (salvat pe cont de pagina care montează scena)
+  const sexToggle = el('div', 'b3-sex');
+  sexToggle.setAttribute('role', 'group');
+  sexToggle.setAttribute('aria-label', 'Manechin masculin sau feminin');
+  const sexBtns = {};
+  for (const [k, label, title] of [['m', '♂', 'Masculin'], ['f', '♀', 'Feminin']]) {
+    const b = el('button', 'b3-sex-b', label);
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.addEventListener('click', () => setSex(k));
+    sexBtns[k] = b;
+    sexToggle.append(b);
+  }
+  // panourile laterale (date de profil), umplute de pagină
+  const dockL = el('div', 'b3-dock b3-dock-l');
+  const dockR = el('div', 'b3-dock b3-dock-r');
+  const slotR = el('div', 'b3-slot');
+  if (!opts.docks) dockL.hidden = dockR.hidden = true;
+  else { host.classList.add('b3-full'); dockR.append(slotR); }
+  // acțiunea principală (ex. „Începe verificarea”), jos pe centru
+  const go = el('button', 'b3-go');
+  go.type = 'button';
+  go.hidden = !opts.primary;
+  if (opts.primary) { go.textContent = opts.primary.label; go.addEventListener('click', () => opts.primary.onClick()); }
+  // buton rapid pentru test aleatoriu (când nu există panourile laterale sau pe mobil)
+  let randBtn = null;
+  if (opts.onRandomTest && !opts.docks) {
+    randBtn = el('button', 'b3-rand', '🎲 Test aleatoriu');
+    randBtn.type = 'button';
+    randBtn.addEventListener('click', () => opts.onRandomTest());
+  }
+  // pe ecrane înguste panourile laterale se deschid peste scenă
+  const dockBtn = el('button', 'b3-dockbtn', 'Profil');
+  dockBtn.type = 'button';
+  dockBtn.hidden = !opts.docks;
+  // pe telefon, „Profil” arată ambele panouri într-o singură coloană care se derulează
+  dockBtn.addEventListener('click', () => {
+    const open = !host.classList.contains('docks-open');
+    host.classList.toggle('docks-open', open);
+    dockBtn.textContent = open ? '× Închide' : 'Profil';
+    if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
+  });
+  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
 
   let renderer;
   try {
@@ -573,7 +701,8 @@ function mount(host, data, opts = {}) {
   scanRing.rotation.x = Math.PI / 2;
   scene.add(scanRing);
 
-  const M = buildMannequin();
+  let sex = opts.sex === 'f' ? 'f' : 'm';
+  let M = buildMannequin(sex);
   scene.add(M.root);
 
   // contururi pentru zone (pe același corp, prin shader)
@@ -592,9 +721,12 @@ function mount(host, data, opts = {}) {
   function overviewCam() {
     const w = host.clientWidth || 1, h = host.clientHeight || 1;
     const aspect = w / h;
-    const fit = Math.max(2.0, 0.95 / Math.max(0.3, aspect));
+    // Ecran vertical (telefon): corpul (1,82 m) umple aproape toată înălțimea; lățimea e limitată de brațe.
+    const portrait = aspect < 0.8;
+    const fit = portrait ? Math.max(2.12, 0.8 / Math.max(0.3, aspect)) : Math.max(2.0, 0.95 / Math.max(0.3, aspect));
     const dist = (fit / 2) / Math.tan(THREE.MathUtils.degToRad(15));
-    return { pos: new THREE.Vector3(0, 1.08, dist), target: new THREE.Vector3(0, 0.95, 0) };
+    // pe telefon corpul stă puțin mai sus: jos e bara cu factorul de încredere
+    return { pos: new THREE.Vector3(0, portrait ? 0.95 : 1.08, dist), target: new THREE.Vector3(0, portrait ? 0.86 : 0.95, 0) };
   }
   const ov = overviewCam();
   S.cam.pos.copy(ov.pos);
@@ -642,7 +774,7 @@ function mount(host, data, opts = {}) {
   }
 
   // ---------- Tag-uri ----------
-  const TAG_ANCHOR = { eyes: M.anchors.eyes, mouth: M.anchors.mouth, hand: M.anchors.hand };
+  const TAG_ANCHOR = { get eyes() { return M.anchors.eyes; }, get mouth() { return M.anchors.mouth; }, get hand() { return M.anchors.hand; } };
   const TAG_NORMAL = { eyes: new THREE.Vector3(0, 0, 1), mouth: new THREE.Vector3(0, 0, 1), hand: new THREE.Vector3(-0.7, 0, 0.7) };
   const tags = {};
   function renderTags() {
@@ -679,7 +811,11 @@ function mount(host, data, opts = {}) {
       const facing = tmpN.dot(camDir);
       tmpV.project(camera);
       const x = (tmpV.x * 0.5 + 0.5) * W, y = (-tmpV.y * 0.5 + 0.5) * H;
-      const left = zid === 'hand' ? x < W * 0.5 + 40 : zid === 'mouth';
+      let left = zid === 'hand' ? x < W * 0.5 + 40 : zid === 'mouth';
+      // eticheta nu iese din ecran: dacă nu încape pe o parte, trece pe cealaltă
+      const pw = (t.lastChild && t.lastChild.offsetWidth) || 90;
+      if (left && x - 34 - pw < 4) left = false;
+      else if (!left && x + 34 + pw > W - 4) left = true;
       t.style.transform = `translate(${x}px, ${y}px)`;
       t.classList.toggle('left', left);
       t.classList.toggle('hot', S.hover === zid);
@@ -696,6 +832,7 @@ function mount(host, data, opts = {}) {
   function applyTrust(t) {
     const lv = morphLevels(t);
     S.levels = lv;
+    M.setEyeColor(irisColor(S.data.zones.eyes && S.data.zones.eyes.eyeColor));
     M.applyLevels(lv);
   }
   function morphTo(t, dur = 2.6) {
@@ -783,7 +920,7 @@ function mount(host, data, opts = {}) {
     return tweens.add(dur, (k) => { S.rotY = lerp(from, target, k); });
   }
   // poza cu brațul ridicat în față (pentru zoom-ul pe antebraț)
-  const ARM = M.joints.arms.armR;
+  let ARM = M.joints.arms.armR;
   function setArm(k) {
     ARM.sh.rotation.x = lerp(0, -1.05, k);
     ARM.sh.rotation.z = lerp(0, -0.06, k);
@@ -894,7 +1031,10 @@ function mount(host, data, opts = {}) {
     const lat = Math.min(700, Math.max(150, tel.latencyMs || 290)) / 1000;
     const dil = Math.min(0.6, Math.max(0.02, (tel.dilatePct || 18) / 100));
     const p0 = 0.4, pc = p0 * (1 - c), pd = Math.min(0.62, Math.max(pc, pc * (1 + dil)));
-    S.eye = { t: 0, p0, pc, pd, lat, flashAt: 1.4, darkAt: 3.6, end: 6.2, trace: [], robot: (S.levels.head || 0) < -0.5, measured: !!tel.constrictPct, tel };
+    const ec = z.eyeColor || null;
+    const col = irisColor(ec);
+    S.eye = { t: 0, p0, pc, pd, lat, flashAt: 1.4, darkAt: 3.6, end: 6.2, trace: [], robot: (S.levels.head || 0) < -0.5, measured: !!tel.constrictPct, tel,
+      color: col ? new THREE.Color().copy(col).convertLinearToSRGB() : null, hex: col ? col.getHexString() : null, colorName: ec && ec.name };
     eyeCanvas.hidden = false;
     requestAnimationFrame(() => eyeCanvas.classList.add('on'));
     return tweens.wait(5.2);
@@ -918,15 +1058,17 @@ function mount(host, data, opts = {}) {
     ctx.clearRect(0, 0, w, h);
     const availW = wide() && !panel.hidden ? w - 360 * dpr : w;
     const availH = !wide() && !panel.hidden ? h * 0.42 : h;
-    const cx = availW / 2, cy = availH / 2 - (wide() ? 0 : 10 * dpr);
-    const R = Math.min(availW * 0.27, availH * 0.25);
+    // pe ecrane înguste textele HUD stau sus, deci irisul coboară puțin
+    const narrowEye = availW < 560 * dpr;
+    const cx = availW / 2, cy = availH / 2 + (narrowEye ? 34 * dpr : 0);
+    const R = Math.min(availW * (narrowEye ? 0.24 : 0.27), availH * (narrowEye ? 0.22 : 0.25));
     const pupil = pupilAt(e, t);
     const flash = t > e.flashAt && t < e.darkAt ? Math.exp(-(t - e.flashAt) / 0.35) : 0;
     const dark = t > e.darkAt ? Math.min(1, (t - e.darkAt) / 0.4) : 0;
     // fundal
     ctx.fillStyle = `rgba(6,9,13,${0.92})`;
     ctx.fillRect(0, 0, w, h);
-    paintIris(ctx, cx, cy, R, pupil, { robot: e.robot, flash, t });
+    paintIris(ctx, cx, cy, R, pupil, { robot: e.robot, flash, t, color: e.color });
     if (dark > 0) { ctx.fillStyle = `rgba(0,0,0,${0.35 * dark})`; ctx.fillRect(0, 0, w, h); }
     // HUD: inele, gradații, ținte
     ctx.save();
@@ -989,6 +1131,13 @@ function mount(host, data, opts = {}) {
     ctx.fillText(`SCANARE IRIS · REFLEX PUPILAR${e.robot ? ' · SENZOR OPTIC' : ''}`, tx, ty);
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
     ctx.fillText(`FAZĂ ${phase}   T+${fmt(t, 2)} s`, tx, ty + fs * 1.5);
+    if (e.colorName && e.color && !e.robot) {
+      ctx.fillText(`IRIS ${e.colorName.toUpperCase()}`, tx + fs * 1.4, ty + fs * 3);
+      ctx.fillStyle = `#${e.hex}`;
+      ctx.beginPath(); ctx.arc(tx + fs * 0.5, ty + fs * 2.65, fs * 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = dpr; ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    }
     // pe ecrane înguste, valorile trec sub titlu în loc de dreapta
     const narrow = availW < 560 * dpr;
     ctx.textAlign = narrow ? 'left' : 'right';
@@ -1102,15 +1251,18 @@ function mount(host, data, opts = {}) {
     panel.append(close);
     panel.append(el('div', 'b3-eyebrow', `${z.name} · ultimul test`));
     panel.append(el('h3', 'b3-title', z.testName));
+    // Butonul care pornește testul acestei zone (ochi → „Ochi viu”, gură → aburire, palmă → ritm)
+    const startBtn = () => {
+      const b = el('button', 'b3-btn b3-start', `▶ ${z.startLabel || 'Fă testul acum'}`);
+      b.type = 'button';
+      b.addEventListener('click', () => opts.onStartTest(zid, z.tests && z.tests[0]));
+      return b;
+    };
     if (!z.has) {
       panel.append(el('p', 'b3-empty', z.empty));
-      if (opts.onStartTest) {
-        const b = el('button', 'b3-btn', 'Fă un test acum');
-        b.type = 'button';
-        b.addEventListener('click', () => opts.onStartTest(zid));
-        panel.append(b);
-      }
+      if (opts.onStartTest) panel.append(startBtn());
     } else {
+      if (opts.onStartTest) panel.append(startBtn());
       const tone = toneOf(z.last.score);
       const top = el('div', 'b3-top');
       const rw = el('div', 'b3-ringwrap');
@@ -1129,8 +1281,18 @@ function mount(host, data, opts = {}) {
       // valorile măsurate, mari (în stilul scanării)
       const tel = z.last.tel || {};
       const cells = z.metrics.filter((m) => tel[m.k] != null && tel[m.k] !== 0);
-      if (cells.length) {
+      const eyeC = zid === 'eyes' && z.eyeColor ? irisColor(z.eyeColor) : null;
+      if (cells.length || eyeC) {
         const grid = el('div', 'b3-grid');
+        if (eyeC) {
+          const c = el('div', 'b3-cell b3-eyecell');
+          const sw = el('i', 'b3-swatch');
+          sw.style.background = `#${eyeC.getHexString()}`;
+          const v = el('b');
+          v.append(sw, z.eyeColor.name);
+          c.append(el('small', '', 'Culoarea ochilor (măsurată)'), v);
+          grid.append(c);
+        }
         for (const m of cells) {
           const c = el('div', 'b3-cell');
           c.append(el('small', '', m.label), el('b', '', `${fmt(tel[m.k], m.d)}${m.unit}`));
@@ -1289,6 +1451,26 @@ function mount(host, data, opts = {}) {
   }
   back.addEventListener('click', () => goBack());
 
+  // ---------- Masculin / feminin ----------
+  function markSex() { for (const [k, b] of Object.entries(sexBtns)) { b.classList.toggle('on', k === sex); b.setAttribute('aria-pressed', String(k === sex)); } }
+  function setSex(k, silent) {
+    if (k !== 'm' && k !== 'f') return;
+    if (k === sex && M.sex === k) { markSex(); return; }
+    if (S.focus) goBack();
+    sex = k;
+    markSex();
+    scene.remove(M.root);
+    M = buildMannequin(sex);
+    ARM = M.joints.arms.armR;
+    M.root.rotation.y = S.rotY;
+    scene.add(M.root);
+    applyTrust(S.trustShown);
+    // scurtă revenire la manechinul neutru, apoi transformarea în starea contului
+    if (!REDUCED) { tweens.clear(); const t = S.data.trust; S.trustShown = 0.5; applyTrust(0.5); morphTo(t, 1.6); }
+    if (!silent && opts.onSexChange) opts.onSexChange(sex);
+  }
+  markSex();
+
   // ---------- Bucla de randare ----------
   let last = performance.now(), running = true, visible = true, raf = 0;
   const io = new IntersectionObserver((ents) => { visible = ents.some((e) => e.isIntersecting); if (visible && running) loop(); });
@@ -1357,6 +1539,7 @@ function mount(host, data, opts = {}) {
   }
 
   // ---------- Start ----------
+  if (opts.docks) dockR.append(hud); // factorul de încredere devine ultimul card din dreapta
   renderHud();
   renderTags();
   applyTrust(0.5);
@@ -1366,6 +1549,9 @@ function mount(host, data, opts = {}) {
   morphTo(S.data.trust, REDUCED ? 0.6 : 3.2);
 
   return {
+    get docks() { return { left: dockL, right: opts.docks ? slotR : dockR }; },
+    setPrimary(p) { go.hidden = !p; if (p) { go.textContent = p.label; go.onclick = () => p.onClick(); } },
+    setSex,
     update(nd) {
       S.data = nd;
       renderHud();

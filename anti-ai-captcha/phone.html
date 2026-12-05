@@ -20,24 +20,22 @@
       <div class="login-wrap" id="p-login-root"></div>
     </section>
 
-    <!-- INTRO (1 test din ciclu — momentan doar Aburirea camerei) -->
+    <!-- INTRO (1 test din ciclu — cu descriere detaliată și alegere zonă / random în modul solo) -->
     <section id="p-intro" class="screen">
       <div class="acct-line" id="p-account" hidden></div>
+      <div id="p-intro-notice" class="notice warn" style="margin:10px 0" hidden></div>
       <div class="eyebrow" id="p-mode"></div>
       <h1 id="p-title">Testul aburirii</h1>
       <p class="lead" id="p-lead"></p>
       <div class="chips" style="justify-content:flex-start;margin:10px 0 4px">
-        <span class="chip-badge" id="p-test-badge"><span class="d"></span>Test activ (1/1 în ciclu): Aburirea camerei · ~15 s</span>
+        <span class="chip-badge" id="p-test-badge"><span class="d"></span>Test activ</span>
       </div>
-      <ol class="timeline" id="p-timeline">
-        <li><span class="n">1</span><span>Ține telefonul normal în față (calibrare cameră)</span><span class="s">1,5 s</span></li>
-        <li><span class="n">2</span><span>La semnal, suflă aer <b>cald</b> cu gura deschisă („haaa”) la ~5 cm</span><span class="s">~2 s</span></li>
-        <li><span class="n">3</span><span>Îndepărtează telefonul și lasă aburul să se evapore singur</span><span class="s">~4 s</span></li>
-      </ol>
+      <div class="p-zone-picker" id="p-zone-picker" hidden></div>
+      <div class="test-guide" id="p-guide"></div>
       <div class="actions">
         <button id="p-start" class="primary">Începe testul (~15 s)</button>
       </div>
-      <p class="fine" id="p-note">Camera și microfonul sunt analizate local pe telefon; nimic nu e înregistrat sau trimis.</p>
+      <p class="fine" id="p-note">Camera și microfonul sunt analizate local pe telefon; nimic nu e trimis pe server fără confirmarea ta.</p>
     </section>
 
     <!-- MODUL ACTIV: ABURIRE (BREATH CONDENSATION) -->
@@ -69,6 +67,24 @@
       </div>
     </section>
 
+    <!-- MODUL: RITM TACTIL (vibrație / sunet + atingeri) -->
+    <section id="p-rhythm" class="screen">
+      <div class="eyebrow" id="p-rh-eyebrow">Test activ · Ritm tactil</div>
+      <h2 id="p-rh-title">Pregătim ritmul…</h2>
+      <p class="muted" id="p-rh-sub"></p>
+      <div id="p-rh-notice" class="notice" style="margin:12px 0" hidden></div>
+      <div class="rh-steps" id="p-rh-steps"><i></i><i></i><i></i></div>
+      <div class="rh-pad" id="p-rh-pad" role="button" aria-label="Bate ritmul aici">
+        <div class="rh-core" id="p-rh-core"><span id="p-rh-label">BATE AICI</span></div>
+      </div>
+      <div class="rh-dots" id="p-rh-dots"></div>
+      <div class="rh-progress"><i id="p-rh-prog"></i></div>
+      <div class="actions center-actions">
+        <button id="p-rh-confirm" class="primary" hidden></button>
+        <button id="p-rh-alt" class="ghost sm" hidden></button>
+      </div>
+    </section>
+
     <!-- MODULE SEPARATE (păstrate pentru ciclare viitoare când active: true) -->
     <section id="p-still" class="screen"><div class="eyebrow">Tremur</div><div class="ring" id="p-ring"><span id="p-count">4</span></div></section>
     <section id="p-prompt" class="screen"><div class="eyebrow" id="p-prompt-n"></div><div class="arrow-badge" id="p-arrow"></div><h2 class="center" id="p-prompt-text"></h2><div class="tilt-meter"><div class="tilt-fill" id="p-tilt"></div></div></section>
@@ -86,6 +102,7 @@
       </div>
       <div class="code-show" id="p-code"></div>
       <p class="muted small" id="p-code-note">Codul conține semnate scorul, telemetria aburirii și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.</p>
+      <canvas id="p-rh-chart" class="rh-chart" hidden></canvas>
       <div class="layer" id="p-features"></div>
       <details class="layer diag-box" id="p-diag" hidden>
         <summary>Detalii tehnice (diagnostic)</summary>
@@ -96,6 +113,7 @@
       <div class="actions">
         <button id="p-profile" class="primary">Vezi profilul 3D</button>
         <button id="p-retry" class="ghost">Reia testul</button>
+        <button id="p-random-again" class="ghost" type="button" hidden>🎲 Alt test aleatoriu</button>
       </div>
     </section>
 
@@ -120,6 +138,7 @@
   <div id="p-flash" class="flash-overlay" hidden><span>Privește camera · nu clipi</span></div>
   <script src="shared.js"></script>
   <script src="auth.js"></script>
+  <script src="rhythm.js"></script>
   <script src="phone.js"></script>
 </body>
 </html>

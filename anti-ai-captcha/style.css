@@ -784,3 +784,195 @@ body.pf .top { margin-bottom: 14px; }
 .btn-link.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
 .btn-link.pf-mini { margin: 0; padding: 6px 12px; font-size: 13px; }
 .pf-code-card .code-show { font-size: clamp(22px, 7vw, 34px); white-space: nowrap; }
+
+/* ============================================================
+   Testul cu ritm (rhythm.js) pe telefon
+   ============================================================ */
+#p-rhythm { text-align: center; }
+#p-rhythm h2 { margin-bottom: 4px; }
+.rh-steps { display: flex; gap: 6px; justify-content: center; margin: 10px 0 14px; }
+.rh-steps i { width: 28px; height: 4px; border-radius: 2px; background: var(--track); transition: background .3s; }
+.rh-steps i.cur { background: var(--accent); }
+.rh-steps i.done { background: var(--human); }
+.rh-pad { position: relative; width: min(74vw, 320px); aspect-ratio: 1; margin: 8px auto 12px; border-radius: 50%; display: grid; place-items: center;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%);
+  border: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.rh-core { width: 46%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-text);
+  font: 700 13px/1 system-ui, sans-serif; letter-spacing: .08em; transition: transform .08s ease; pointer-events: none; }
+.rh-pad.hit .rh-core { transform: scale(.92); }
+.rh-pad.beat .rh-core { animation: rhbeat .22s ease-out; }
+@keyframes rhbeat { 0% { transform: scale(1.25); box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); } 100% { transform: scale(1); box-shadow: 0 0 0 26px transparent; } }
+.rh-pad.cue { animation: rhcue .5s ease-out; }
+@keyframes rhcue { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--human) 70%, transparent); } to { box-shadow: 0 0 0 30px transparent; } }
+.rh-ripple { position: absolute; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; animation: rhrip .45s ease-out forwards; }
+@keyframes rhrip { from { transform: scale(.4); opacity: .9; } to { transform: scale(2.6); opacity: 0; } }
+.rh-dots { display: flex; gap: 8px; justify-content: center; min-height: 12px; margin-bottom: 10px; }
+.rh-dots i { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--border); }
+.rh-dots i.on { background: var(--accent); border-color: var(--accent); }
+.rh-progress { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; max-width: 320px; margin: 0 auto 6px; }
+.rh-progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+.center-actions { justify-content: center; }
+.rh-chart { width: 100%; height: 230px; display: block; margin: 8px 0 12px; }
+@media (prefers-reduced-motion: reduce) { .rh-pad.beat .rh-core, .rh-pad.cue, .rh-ripple { animation: none; } }
+.b3-start { width: 100%; margin: 2px 0 14px; padding: 12px 16px; font-size: 15px; }
+
+/* Manechinul pe telefon: pe toată înălțimea și lățimea ecranului */
+@media (max-width: 760px) {
+  body.pf .wrap { padding: 0 0 calc(18px + env(safe-area-inset-bottom)); max-width: none; }
+  body.pf .top { margin: 0; padding: calc(6px + env(safe-area-inset-top)) 12px 6px; min-height: 48px; flex-wrap: nowrap; }
+  body.pf .brand { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pf-stage .b3 { height: calc(100svh - 48px - env(safe-area-inset-top)); min-height: 420px; max-height: none; border-radius: 0; box-shadow: none; }
+  .pf-stage .b3::after { border-radius: 0; border-width: 1px 0; }
+  /* bannerul „Rezultat nou” plutește jos, peste scenă, ca să nu micșoreze manechinul */
+  .pf-banner { position: fixed; left: 8px; right: 8px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 20; margin: 0; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+  body.pf .pf-links { padding: 0 12px; }
+  body.pf #pf-code, body.pf #pf-login, body.pf #pf-error { padding: 0 16px; }
+  /* aplicația de pe laptop deschisă pe telefon */
+  .body-stage { width: 100vw; }
+  .body-stage .b3 { height: calc(100svh - 120px); min-height: 420px; border-radius: 0; }
+}
+/* Ecran îngust: factorul de încredere devine o bară compactă jos, ca să nu acopere capul */
+@container (max-width: 520px) {
+  .b3-hud { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; padding: 8px 12px 9px; display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; }
+  .b3-hud-row { grid-row: 1 / span 2; flex-direction: column; align-items: flex-start; }
+  .b3-hud .b3-k { font-size: 9.5px; }
+  .b3-trust { margin: 2px 0 0; }
+  .b3-trust-l { display: none; }
+  .b3-state { margin-top: 4px; font-size: 12px; }
+  .b3-demo { position: absolute; right: 10px; top: -22px; margin: 0; }
+  .b3-hint { display: none; }
+  .b3.focused .b3-hud { transform: translateY(6px); }
+  .b3-toggle { right: auto; left: 10px; top: 10px; }
+  .b3-sex { right: auto; left: 10px; top: 46px; }
+}
+
+/* ============================================================
+   Profilul 3D pe tot ecranul, cu panouri laterale (HUD cyberpunk)
+   ============================================================ */
+.b3-sex { position: absolute; right: 14px; top: 52px; display: flex; gap: 0; border-radius: 999px; overflow: hidden; border: 1px solid rgba(63,224,255,.35); background: rgba(9,14,21,.62); z-index: 3; }
+.b3-sex-b { width: 38px; height: 30px; padding: 0; border: 0; border-radius: 0; background: transparent; color: rgba(230,244,251,.6); font: 600 15px/1 system-ui, sans-serif; cursor: pointer; }
+.b3-sex-b.on { background: rgba(63,224,255,.2); color: var(--c); }
+.b3.focused .b3-sex { opacity: 0; pointer-events: none; }
+
+.body-stage.full { width: 100vw; margin: 0; }
+.body-stage.full .b3 { height: calc(100svh - 86px); min-height: 560px; border-radius: 0; box-shadow: none; }
+.body-stage.full .b3::after { border-radius: 0; border-width: 1px 0; }
+#home-ready.full-home .profile, #home-ready.full-home > .actions { display: none; }
+body.home-full .wrap { padding-bottom: 0; }
+body.home-full .top { margin-bottom: 12px; }
+
+.b3-full .b3-hint { bottom: 92px; }
+.b3-full .b3-toggle { top: 16px; right: 16px; }
+.b3-full .b3-sex { top: 16px; right: 84px; }
+.b3-full .b3-dock .b3-hud { position: relative; left: auto; right: auto; top: auto; bottom: auto; width: auto; flex: none; pointer-events: auto;
+  border-radius: 0; border-color: rgba(63,224,255,.22); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+.b3-slot { display: flex; flex-direction: column; gap: 12px; }
+
+/* panourile laterale */
+.b3-dock { position: absolute; top: 16px; bottom: 24px; width: 286px; display: flex; flex-direction: column; gap: 12px; overflow: auto; overscroll-behavior: contain;
+  scrollbar-width: none; z-index: 2; transition: opacity .3s ease, transform .3s ease; pointer-events: none; }
+.b3-dock::-webkit-scrollbar { display: none; }
+.b3-dock > * { pointer-events: auto; }
+.b3-dock-l { left: 24px; }
+.b3-dock-r { right: 24px; top: 62px; bottom: 24px; }
+.b3.focused .b3-dock { opacity: 0; transform: translateX(-10px); pointer-events: none; }
+.b3.focused .b3-dock-r { transform: translateX(10px); }
+.b3.focused .b3-go, .b3.focused .b3-dockbtn { opacity: 0; pointer-events: none; }
+
+.cy { position: relative; padding: 14px 16px 15px; background: linear-gradient(160deg, rgba(14,24,36,.82), rgba(8,12,19,.78));
+  border: 1px solid rgba(63,224,255,.22); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px)); }
+.cy::before { content: ''; position: absolute; left: 0; top: 0; width: 26px; height: 2px; background: var(--c); box-shadow: 0 0 10px var(--c); }
+.cy::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(180deg, rgba(255,255,255,.025) 0 1px, transparent 1px 3px); }
+.cy-k { font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--c); opacity: .85; display: flex; justify-content: space-between; gap: 8px; }
+.cy-k i { font-style: normal; color: rgba(230,244,251,.45); }
+.cy-name { margin-top: 6px; font-size: 24px; font-weight: 750; color: #fff; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.cy-sub { font-size: 12px; color: rgba(230,244,251,.6); margin-top: 2px; }
+.cy-tier { display: inline-block; margin-top: 8px; padding: 3px 10px; font: 700 11px/1.4 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; border: 1px solid currentColor; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.cy-big { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
+.cy-big b { font: 700 40px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; text-shadow: 0 0 18px rgba(63,224,255,.35); }
+.cy-big span { font-size: 12px; color: rgba(230,244,251,.55); }
+.cy-bar { position: relative; height: 6px; margin: 10px 0 6px; background: rgba(255,255,255,.07); }
+.cy-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #2aa8c9, var(--c)); box-shadow: 0 0 10px rgba(63,224,255,.6); }
+.cy-bar u { position: absolute; top: -3px; width: 1px; height: 12px; background: rgba(230,244,251,.35); }
+.cy-scale { display: flex; justify-content: space-between; font: 10px/1.3 ui-monospace, Menlo, monospace; color: rgba(230,244,251,.4); text-transform: uppercase; }
+.cy-scale span.on { color: var(--c); }
+.cy-rows { margin-top: 8px; display: grid; gap: 6px; }
+.cy-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: rgba(230,244,251,.75); border-top: 1px dashed rgba(63,224,255,.14); padding-top: 6px; }
+.cy-row b { color: #fff; font: 600 12.5px/1.4 ui-monospace, Menlo, monospace; text-align: right; }
+.cy-row b.ok { color: var(--h); } .cy-row b.warn { color: var(--u); } .cy-row b.bad { color: var(--b); }
+.cy-hist { display: flex; align-items: flex-end; gap: 3px; height: 44px; margin-top: 10px; }
+.cy-hist i { flex: 1; min-width: 4px; background: var(--c); opacity: .85; }
+.cy-hist i.human { background: var(--h); } .cy-hist i.unsure { background: var(--u); } .cy-hist i.bot { background: var(--b); }
+.cy-zone { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; margin-top: 8px; cursor: pointer; }
+.cy-zone span { font-size: 12.5px; color: rgba(230,244,251,.8); }
+.cy-zone b { font: 700 13px/1 ui-monospace, Menlo, monospace; color: #fff; }
+.cy-zone i { grid-column: 1 / -1; height: 3px; background: rgba(255,255,255,.08); position: relative; }
+.cy-zone i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w, 0%); background: var(--zc, var(--c)); }
+.cy-zone:hover span { color: var(--c); }
+.cy-btn { width: 100%; margin-top: 10px; padding: 9px 12px; background: transparent; color: var(--c); border: 1px solid rgba(63,224,255,.45); border-radius: 0;
+  font: 600 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; cursor: pointer;
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.cy-btn:hover { background: rgba(63,224,255,.12); }
+.cy-btn.danger { color: var(--b); border-color: rgba(248,113,113,.45); }
+
+/* butonul principal */
+.b3-go { position: absolute; left: 50%; bottom: 26px; translate: -50% 0; z-index: 3; padding: 15px 30px; border: 0; border-radius: 0; cursor: pointer;
+  background: var(--c); color: #041016; font: 800 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase;
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); box-shadow: 0 0 26px rgba(63,224,255,.55); transition: filter .15s ease, transform .15s ease; }
+.b3-go:hover { filter: brightness(1.1); }
+.b3-go:active { transform: scale(.97); }
+.b3-dockbtn { position: absolute; left: 12px; top: 12px; z-index: 4; display: none; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(63,224,255,.4);
+  background: rgba(9,14,21,.7); color: var(--c); font: 600 12px/1 system-ui, sans-serif; cursor: pointer; }
+
+/* ecran îngust: panourile devin un ecran „Profil” peste scenă */
+@container (max-width: 900px) {
+  .b3-dock { display: none; }
+  .b3-dockbtn { display: block; }
+  .b3-full .b3-toggle { top: 50px; left: 12px; right: auto; }
+  .b3-full .b3-sex { top: 88px; left: 12px; right: auto; }
+  .b3-full .b3-hud { left: 10px; right: 10px; bottom: 10px; width: auto; }
+  .b3-go { bottom: 74px; padding: 13px 22px; font-size: 12px; white-space: nowrap; }
+  .b3.docks-open .b3-dock-l { display: flex; position: absolute; left: 0; right: 0; top: 48px; bottom: 0; width: auto; z-index: 5; padding: 8px 10px 14px; background: rgba(5,8,12,.94); }
+  .b3.docks-open .b3-dock-l .b3-dock-r { display: flex; position: static; width: auto; padding: 0; background: none; overflow: visible; flex: none; }
+  .b3.docks-open .b3-toggle, .b3.docks-open .b3-sex, .b3.docks-open .b3-tags { display: none; }
+  .b3.docks-open .b3-go { display: none; }
+  .b3-full .b3-dock .b3-hud { display: none; }
+  .b3.docks-open .b3-dock .b3-hud { display: grid; }
+}
+@media (max-width: 760px) {
+  .body-stage.full .b3 { height: calc(100svh - 120px); min-height: 480px; }
+}
+@container (max-width: 520px) {
+  .b3:not(.b3-full) .b3-sex { right: auto; left: 10px; top: 46px; }
+}
+.b3-eyecell b { display: flex; align-items: center; gap: 8px; font-family: system-ui, sans-serif; font-size: 15px; }
+.b3-swatch { width: 18px; height: 18px; border-radius: 50%; flex: none; border: 2px solid rgba(255,255,255,.7); box-shadow: 0 0 0 3px rgba(0,0,0,.35) inset; }
+
+/* Ghid detaliat înainte de fiecare test */
+.test-guide { margin: 14px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); }
+.tg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.tg-title { font-weight: 700; font-size: 15px; }
+.tg-principle { margin: 0 0 10px; }
+.tg-prep { padding: 9px 12px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-left: 3px solid var(--accent); font-size: 13.5px; margin-bottom: 10px; }
+.tg-dev { margin: 0 0 8px; }
+.tg-steps { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.tg-steps li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; font-size: 13.5px; line-height: 1.45; }
+.tg-n { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--accent); color: var(--accent-text); margin-top: 1px; }
+.tg-avoid { padding: 8px 12px; border-radius: 9px; background: color-mix(in srgb, var(--unsure) 10%, var(--surface)); font-size: 13px; }
+.tg-donts { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; }
+
+/* Selector de zonă / test aleatoriu pe telefon (solo) și pe manechinul 3D */
+.p-zone-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 6px; }
+.p-zone-picker .seg-btn { flex: 1 1 auto; text-align: center; }
+.b3-rand { position: absolute; right: 12px; bottom: 12px; z-index: 12; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.22); background: rgba(15, 22, 32, .78); color: #f3f7fa; font: 600 12.5px/1 system-ui, sans-serif; cursor: pointer; backdrop-filter: blur(8px); }
+.b3-rand:hover { background: rgba(15, 143, 110, .88); border-color: rgba(255,255,255,.4); }
+@container (max-width: 520px) { .b3-rand { bottom: auto; top: 10px; right: 10px; } }
+
+/* Trimitere manuală dataset (cu validare obligatorie) */
+.ds-note { width: 100%; min-height: 54px; resize: vertical; margin-top: 8px; }
+.ds-send-row { margin-top: 8px; }
+.ds-submit.ds-disabled { opacity: 0.55; }
+.ds-val-msg { margin: 6px 0 0; }
+.eye-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--border); vertical-align: -2px; margin-right: 5px; }

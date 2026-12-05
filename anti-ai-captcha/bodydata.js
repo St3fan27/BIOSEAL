@@ -14,19 +14,21 @@
 
   const ZONES = [
     {
-      id: 'hand', name: 'Palmă / antebraț', short: 'Palmă', tests: ['newton', 'tap', 'tremor', 'draw'],
-      testName: 'Testul tactil (atingere + recul)',
-      empty: 'Încă nu ai făcut testul tactil. Când îl faci pe telefon, aici apare reculul fizic al fiecărei atingeri.',
+      id: 'hand', name: 'Palmă / antebraț', short: 'Palmă', tests: ['rhythm', 'newton', 'tap', 'tremor', 'draw'],
+      testName: 'Testul tactil cu ritm',
+      startLabel: 'Fă testul cu ritm',
+      empty: 'Încă nu ai făcut testul cu ritm. Când îl faci pe telefon, aici apare cum ai greșit ritmul și șocul fizic al fiecărei atingeri.',
       metrics: [
-        { k: 'joltPct', label: 'Atingeri cu recul fizic', unit: '%', d: 0 },
-        { k: 'joltMs', label: 'Latența șocului', unit: ' ms', d: 0 },
-        { k: 'tremorHz', label: 'Frecvența tremurului', unit: ' Hz', d: 1 },
-        { k: 'contact', label: 'Variația suprafeței de contact', unit: '%', d: 0 },
+        { k: 'pullPct', label: 'Simplificarea ritmului', unit: '%', d: 0 },
+        { k: 'alpha', label: 'Corecția după perturbare (α)', unit: '', d: 2 },
+        { k: 'joltPct', label: 'Atingeri cu șoc fizic', unit: '%', d: 0 },
+        { k: 'asyncSdMs', label: 'Variabilitatea sincronizării', unit: ' ms', d: 0 },
       ],
     },
     {
       id: 'mouth', name: 'Gură / respirație', short: 'Gură', tests: ['breath'],
       testName: 'Testul aburirii (condens termodinamic)',
+      startLabel: 'Fă testul aburirii',
       empty: 'Încă nu ai făcut testul aburirii. După el, aici vezi respirația ta ca hologramă.',
       metrics: [
         { k: 'exhaleS', label: 'Durata expirației', unit: ' s', d: 1 },
@@ -38,6 +40,7 @@
     {
       id: 'eyes', name: 'Ochi / iris', short: 'Ochi', tests: ['iris'],
       testName: 'Ochi viu (reflex pupilar la lumină)',
+      startLabel: 'Fă testul „Ochi viu”',
       empty: 'Încă nu ai făcut testul „Ochi viu”. După el, aici vezi cum a reacționat pupila ta la lumină.',
       metrics: [
         { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0 },
@@ -56,6 +59,7 @@
     if (t) return t.id;
     if (/ochi|pupil/i.test(name)) return 'iris';
     if (/abur/i.test(name)) return 'breath';
+    if (/ritm/i.test(name)) return 'rhythm';
     if (/newton|tactil|atinge/i.test(name)) return 'newton';
     return null;
   }
@@ -112,6 +116,11 @@
       };
     }
 
+    // culoarea ochilor măsurată la „Ochi viu” (laptop: profile.eyeColor, telefon: ultimul rezultat cu ochi)
+    const phoneEye = phone.filter((r) => r.eye && r.eye.name).sort((a, b) => b.t - a.t)[0];
+    const eyeCands = [p && p.eyeColor, phoneEye && { ...phoneEye.eye, t: phoneEye.t }].filter(Boolean).sort((a, b) => (b.t || 0) - (a.t || 0));
+    if (eyeCands[0]) zones.eyes.eyeColor = eyeCands[0];
+
     const rep = p ? p.rep || 0 : Math.min(100, avg(phone.slice(-10).map((r) => r.score)) * phone.length * 8);
     const tested = ZONES.map((z) => zones[z.id]).filter((z) => z.has);
     // Încrederea: 60% scorurile pe zone, 40% reputația. Fără niciun test: manechin neutru (0,5).
@@ -135,7 +144,7 @@
       const j = (Math.sin(i * 7.3) + 1) / 2;
       res.push(mk('breath', i, s(0.78 + 0.15 * j, 0.18 + 0.12 * j), null, []));
       res.push(mk('iris', i, mixed ? 0.3 + 0.1 * j : s(0.8 + 0.12 * j, 0.15 + 0.1 * j), null, []));
-      res.push(mk('newton', i, mixed ? 0.82 : s(0.74 + 0.2 * j, 0.1 + 0.1 * j), null, []));
+      res.push(mk('rhythm', i, mixed ? 0.82 : s(0.74 + 0.2 * j, 0.1 + 0.1 * j), null, []));
     }
     res.push(mk('breath', 7, s(0.91, 0.22), s({ exhaleS: 2.8, tauS: 1.9, dropPct: 46, brightPct: 112 }, { exhaleS: 0, tauS: 0, dropPct: 4, brightPct: 98 }), [
       F('Scăderea clarității', s('−46%', '−4%'), s(1, 0.1), s('Lentila s-a aburit vizibil.', 'Imaginea nu s-a aburit.')),
@@ -148,14 +157,15 @@
       F('Latența reflexului', mixed || !good ? '—' : '280 ms', mixed || !good ? 0.1 : 1, mixed || !good ? 'Fără reflex.' : 'Latență fiziologică (200–450 ms).'),
       F('Dilatarea la întuneric', mixed || !good ? '2%' : '22%', mixed || !good ? 0.15 : 0.95, mixed || !good ? 'Nicio revenire.' : 'Pupila se lărgește la loc.'),
     ]));
-    res.push(mk('newton', 7, mixed ? 0.84 : s(0.88, 0.12), s({ joltPct: 100, joltMs: 34, tremorHz: 9.4, contact: 38 }, { joltPct: 0, joltMs: 0, tremorHz: 0, contact: 0 }), [
-      F('Atingeri cu recul fizic', s('5 / 5', '0 / 5'), s(1, 0), s('Fiecare atingere a mișcat telefonul.', 'Atingeri fără niciun șoc (injectate).')),
-      F('Latența șocului', s('34 ms', '—'), s(0.95, 0.1), s('Șocul vine imediat după touch.', 'Niciun șoc.')),
-      F('Frecvența tremurului', s('9,4 Hz', '0 Hz'), s(1, 0), s('Tremur fiziologic (8–12 Hz).', 'Senzor perfect nemișcat.')),
-      F('Suprafața de contact', s('variază 38%', 'fixă'), s(0.9, 0.2), s('Degetul se turtește la apăsare.', 'Arie constantă, tipic software.')),
+    res.push(mk('rhythm', 7, mixed ? 0.84 : s(0.88, 0.12), s({ pullPct: 38, alpha: 0.52, joltPct: 92, asyncSdMs: 21 }, { pullPct: 0, alpha: null, joltPct: 0, asyncSdMs: 0 }), [
+      F('Simplificarea ritmului', s('38% · 83% intervale', '0% · 0% intervale'), s(0.95, 0.1), s('Ai reprodus ritmul „mai muzical” decât era.', 'Proporții reproduse exact ca în stimul.')),
+      F('Corecția după perturbare (α)', s('0,52', 'instantă'), s(1, 0.05), s('Ai corectat treptat, pe câteva bătăi.', 'Corecție instantă, ca un bot.')),
+      F('Șoc fizic la atingere', s('11 / 12', '0 / 12'), s(1, 0), s('Fiecare atingere a mișcat puțin telefonul.', 'Atingeri fără niciun șoc fizic (injectate).')),
+      F('Variabilitatea sincronizării', s('±21 ms', '±0 ms'), s(1, 0.05), s('Variație naturală de la o bătaie la alta.', 'Atingeri perfect egale cu bătaia.')),
     ]));
     const rep = mixed ? 48 : good ? 96 : 4;
-    return { user: 'demo', profile: { rep, history: [] }, bodyResults: res };
+    const eyeColor = good ? { r: 92, g: 118, b: 78, hue: 98, sat: 0.22, lum: 0.4, name: 'verde', t: now } : null;
+    return { user: 'demo', profile: { rep, history: [], eyeColor }, bodyResults: res };
   }
 
   root.BodyData = { ZONES, zoneOfTest, collect, demoAccount, toneOf, testIdFromName };

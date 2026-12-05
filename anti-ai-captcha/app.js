@@ -176,14 +176,14 @@ function saveProfile() {
 const isAdmin = () => !!currentUser && Auth.isAdmin(currentUser);
 // Acțiuni pornite din panoul de admin: index.html#admin=bot|farm|takeover|nophone
 let pendingAdminAction = (location.hash.match(/admin=([a-z0-9-]+)/) || [])[1] || null;
-let adminForcedTest = null; // testul ales de admin din panou pentru următoarea verificare
+let adminForcedTest = null; // testul ales (din panoul de admin sau din manechin) pentru următoarea verificare
 if (pendingAdminAction) history.replaceState(null, '', location.pathname + location.search);
 
 function runAdminAction(action) {
   if (!isAdmin()) return;
   if (action.startsWith('test-')) {
     const t = CC.testById(action.slice(5));
-    if (t && t.ready) { adminForcedTest = t; skipLink = true; renderChrome(); startTest(); }
+    if (t && t.ready) { adminForcedTest = t; renderChrome(); startTest(); }
     else setNotice('Testul ales nu are încă implementare în fluxul modular.', 'warn');
     return;
   }
@@ -200,7 +200,7 @@ function runAdminAction(action) {
 
 function enterAccount(user) {
   currentUser = user;
-  skipLink = false;
+  skipLink = false; // legarea telefonului e obligatorie la intrare
   pairCtx = null;
   const acc = Auth.get(user);
   profile = acc && acc.profile && acc.profile.v === 1
@@ -404,6 +404,7 @@ const STEP_OF = { type: 1, quick: 1, integrity: 2, dilemma: 1, ball: 1, phone: 1
 const STEP_ALIASES = { prep: [], test: ['breath', 'ball', 'phone', 'type', 'dilemma'], confirm: ['confirm'], result: [] };
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
+  document.body.classList.toggle('home-full', name === 'intro' && !$('#home-ready').hidden);
   const screen = name === 'breath' && state.attempts && state.attempts.length > 0 ? 'confirm' : name;
   const inTest = screen in STEP_OF || screen === 'confirm';
   $('#steps').classList.toggle('off', !inTest || screen === 'result' && state.simulated);
@@ -425,8 +426,9 @@ function setNotice(text, kind = 'warn') {
   n.className = 'notice ' + kind;
 }
 
-// ---------- Flux modular: 1 singur test din ciclul activ (momentan doar Testul aburirii) ----------
-function startTest(forcedId) {
+// ---------- Flux modular: 1 singur test din ciclul activ ----------
+function startTest() {
+  // Testele se fac doar cu telefonul legat (adminii pot porni teste din panou pentru demonstrații).
   if (!profile.phone && !isAdmin()) {
     toProfile();
     setNotice('Leagă-ți întâi telefonul: verificarea nu poate fi făcută fără el.', 'bad');
@@ -443,10 +445,8 @@ function startTest(forcedId) {
   applyDecay(profile, clock());
   saveProfile();
 
-  const forced = typeof forcedId === 'string' ? CC.testById(forcedId) : null;
-  const picked = (forced && forced.ready ? forced : null) || adminForcedTest;
-  const chosen = picked || pickTestForAccount();
-  state.forcedTestId = picked ? picked.id : null; // testul ales rămâne și la confirmare
+  const chosen = adminForcedTest || pickTestForAccount();
+  state.forcedTestId = adminForcedTest ? adminForcedTest.id : null; // testul ales rămâne și la confirmare
   adminForcedTest = null;
   state.activeTest = chosen;
   setNotice(profile.watch > 0
@@ -455,6 +455,11 @@ function startTest(forcedId) {
   state.queue = [chosen.id];
   state.planned = new Set([chosen.id]);
   next();
+}
+function startRandomTest() {
+  const prevId = (state.lastReport && state.lastReport.testId) || (state.activeTest && state.activeTest.id) || null;
+  adminForcedTest = CC.pickRandomTest(prevId);
+  startTest();
 }
 
 function next() {
@@ -1039,79 +1044,45 @@ function normTel(attempt) {
   return { ...tel, tauS: tel.tauS ? tel.tauS / mult : tel.tauS };
 }
 
-const PERSONAL = { minSamples: 3, window: 10, zStrong: 3, meanZ: 2.2, weight: 0.2 };
-const PERSONAL_METRICS = {
-  breath: [
-    { k: 'exhaleS', label: 'Durata expirației', unit: ' s', d: 1, rel: 0.3, abs: 0.6 },
-    { k: 'tauS', label: 'Constanta de evaporare τ (normalizată la temperatură)', unit: ' s', d: 1, rel: 0.35, abs: 0.3 },
-    { k: 'dropPct', label: 'Scăderea clarității', unit: '%', d: 0, abs: 12 },
-    { k: 'brightPct', label: 'Luminozitatea în abur', unit: '%', d: 0, abs: 12 },
-  ],
-  iris: [
-    { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0, rel: 0.35, abs: 6 },
-    { k: 'latencyMs', label: 'Latența reflexului', unit: ' ms', d: 0, rel: 0.25, abs: 120 },
-    { k: 'dilatePct', label: 'Dilatarea la întuneric', unit: '%', d: 0, rel: 0.5, abs: 6 },
-    { k: 'irisHue', label: 'Nuanța irisului', unit: '°', d: 0, abs: 25, circular: true },
-    { k: 'irisLum', label: 'Luminozitatea irisului', unit: '%', d: 0, abs: 10 },
-    { k: 'eyeContrast', label: 'Contrastul pupilă–iris', unit: '', d: 0, rel: 0.35, abs: 8 },
-  ],
-};
-// Diferența pe cerc (pentru nuanțe: 355° și 5° sunt la 10° distanță, nu 350°).
-const circDiff = (a, b) => ((a - b + 540) % 360) - 180;
-function circStats(vals) {
-  const r = Math.PI / 180;
-  const mean = (Math.atan2(avg(vals.map((v) => Math.sin(v * r))), avg(vals.map((v) => Math.cos(v * r)))) / r + 360) % 360;
-  const sd = Math.sqrt(avg(vals.map((v) => circDiff(v, mean) ** 2)));
-  return { mean, sd };
-}
+const PERSONAL = { minSamples: 1, window: 10, zStrong: 3, meanZ: 2.5, weight: 0.2 };
 const sourceKind = (attempt) => (/telefon/i.test(attempt.source || '') ? 'phone' : 'laptop');
-const personalSamples = (testId, kind) => ((profile.testStats || {})[testId] || []).filter((x) => x.kind === kind).slice(-PERSONAL.window);
+const personalSamples = (testId, kind) => {
+  const all = (profile.testStats || {})[testId] || [];
+  const same = all.filter((x) => x.kind === kind);
+  return (same.length ? same : all).slice(-PERSONAL.window);
+};
+
+function mergeAttemptTel(attempt) {
+  const tel = normTel(attempt) || {};
+  if (attempt.eye) {
+    return {
+      ...tel,
+      irisHue: tel.irisHue ?? attempt.eye.hue,
+      irisSat: tel.irisSat ?? Math.round((attempt.eye.sat || 0) * 100),
+      irisLum: tel.irisLum ?? Math.round((attempt.eye.lum || 0) * 100),
+      irisCx: tel.irisCx ?? attempt.eye.cx,
+      irisCy: tel.irisCy ?? attempt.eye.cy,
+      irisR: tel.irisR ?? attempt.eye.r,
+      irisG: tel.irisG ?? attempt.eye.g,
+      irisB: tel.irisB ?? attempt.eye.b,
+      eyeName: tel.eyeName ?? attempt.eye.name,
+      eyeContrast: tel.eyeContrast ?? attempt.eye.contrast,
+    };
+  }
+  return Object.keys(tel).length ? tel : null;
+}
 
 function comparePersonal(attempt) {
-  const defs = PERSONAL_METRICS[attempt.testId];
-  const tel = normTel(attempt);
-  if (!defs || !tel) return null;
+  const tel = mergeAttemptTel(attempt);
+  if (!tel || !CC.compareTestHistory) return null;
   const kind = sourceKind(attempt);
   const hist = personalSamples(attempt.testId, kind);
-  if (hist.length < PERSONAL.minSamples) return { ready: false, n: hist.length, kind };
-  const rows = [];
-  for (const d of defs) {
-    const vals = hist.map((h) => h[d.k]).filter((v) => v != null && v > 0);
-    const cur = tel[d.k];
-    if (cur == null || !(cur > 0) || vals.length < PERSONAL.minSamples) continue;
-    const st = d.circular ? circStats(vals) : stats(vals);
-    const floor = Math.max(d.abs || 0, (d.rel || 0) * Math.abs(st.mean));
-    const diff = d.circular ? circDiff(cur, st.mean) : cur - st.mean;
-    rows.push({ ...d, cur, mean: st.mean, z: diff / Math.max(st.sd, floor) });
-  }
-  const strong = rows.filter((r) => Math.abs(r.z) > PERSONAL.zStrong).length;
-  const meanZ = avg(rows.map((r) => Math.min(Math.abs(r.z), 5)));
-  // Suspect: două abateri puternice, o abatere medie mare, sau o abatere puternică pe fondul unei abateri medii ridicate.
-  const suspicious = rows.length >= 2 && (strong >= 2 || meanZ > PERSONAL.meanZ || (strong >= 1 && meanZ > 1.6));
-  // O culoare a irisului foarte diferită (ex. căprui → albastru) e aproape sigur alt om, nu altă lumină.
-  const eyeMismatch = rows.some((r) => r.circular && Math.abs(r.z) > PERSONAL.zStrong);
-  const suspiciousAll = suspicious || eyeMismatch;
-  return { ready: true, n: hist.length, kind, rows, strong, meanZ, suspicious: suspiciousAll, eyeMismatch };
-}
-function personalFeature(cmp) {
-  const where = cmp.kind === 'phone' ? 'pe telefon' : 'pe laptop';
-  if (!cmp.ready) {
-    return feature('Comparație cu testele tale', `${cmp.n}/${PERSONAL.minSamples} teste`, 0.5,
-      `Profilul personal ${where} se construiește: după ${PERSONAL.minSamples} teste reușite fiecare rezultat e comparat cu cele anterioare.`);
-  }
-  const dev = cmp.rows.filter((r) => Math.abs(r.z) > 2).map((r) => `${r.label.toLowerCase()} ${fmt(r.cur, r.d)}${r.unit} (de obicei ${fmt(r.mean, r.d)}${r.unit})`);
-  const score = cmp.suspicious ? 0.15 : cmp.meanZ < 1.2 ? 1 : 0.75;
-  const note = cmp.suspicious
-    ? `Diferă mult de ultimele ${cmp.n} teste ${where}: ${dev.join(', ')}.`
-    : dev.length
-      ? `În general consecvent cu ultimele ${cmp.n} teste ${where}; abateri ușoare: ${dev.join(', ')}.`
-      : `Consecvent cu ultimele ${cmp.n} teste ${where} (abatere medie ${fmt(cmp.meanZ, 1)}σ).`;
-  return feature('Comparație cu testele tale', `${fmt(cmp.meanZ, 1)}σ`, score, note);
+  return CC.compareTestHistory(attempt.testId, tel, hist, kind);
 }
 // Parametri personalizați: minimul de expirație cerut crește odată cu obiceiul contului (2–4 s).
 function personalMinExhale(kind) {
   const hist = personalSamples('breath', kind).map((h) => h.exhaleS).filter((v) => v > 0);
-  if (hist.length < PERSONAL.minSamples) return CC.BREATH.minExhaleMs;
+  if (hist.length < 3) return CC.BREATH.minExhaleMs;
   return Math.round(clamp(0.7 * median(hist) * 1000, CC.BREATH.minExhaleMs, 4000) / 100) * 100;
 }
 // Alegerea testului pentru cont: întâi construim profilul pe fiecare test activ, apoi variem.
@@ -1119,30 +1090,56 @@ function pickTestForAccount(excludeId) {
   const list = CC.activeTests();
   if (list.length <= 1) return list[0] || CC.TESTS[0];
   const st = profile.testStats || {};
-  const need = list.filter((t) => (st[t.id] || []).length < PERSONAL.minSamples && t.id !== excludeId);
+  const need = list.filter((t) => (st[t.id] || []).length < 2 && t.id !== excludeId);
   if (need.length) return need[(profile.testCursor || 0) % need.length];
   const lastId = excludeId || (profile.history.slice(-1)[0] || {}).test;
   const others = list.filter((t) => t.id !== lastId);
   return others[Math.floor(Math.random() * others.length)] || list[0];
 }
 function rememberTestResult(attempt) {
-  if (!attempt.tel || !PERSONAL_METRICS[attempt.testId]) return;
-  const tel = normTel(attempt);
+  const tel = mergeAttemptTel(attempt);
+  const defs = CC.HIST_METRICS && CC.HIST_METRICS[attempt.testId];
+  if (!tel || !defs) return;
   profile.testStats = profile.testStats || {};
   const list = profile.testStats[attempt.testId] || [];
   const snap = { t: clock(), kind: sourceKind(attempt) };
-  for (const d of PERSONAL_METRICS[attempt.testId]) snap[d.k] = tel[d.k] ?? null;
+  for (const d of defs) snap[d.k] = tel[d.k] ?? null;
+  if (attempt.testId === 'iris') {
+    for (const k of ['irisSat', 'irisCx', 'irisCy', 'irisR', 'irisG', 'irisB', 'eyeName']) {
+      if (tel[k] != null) snap[k] = tel[k];
+    }
+  }
   list.push(snap);
   profile.testStats[attempt.testId] = list.slice(-20);
 }
 
-function featuresFromTel(tel, score) {
-  if (!tel || isIrisTest()) {
-    const name = (state.activeTest && state.activeTest.short) || 'Test';
+function featuresFromTel(tel, score, testId = 'breath') {
+  const name = (state.activeTest && state.activeTest.short) || 'Test';
+  if (!tel) {
     return [feature(`${name} (telefon)`, `${Math.round(score * 100)}/100`, score,
       'Analizat pe telefon; scorul a ajuns aici semnat HMAC, legat de această sesiune.')];
   }
-  // Codul de 12 caractere aduce scorul calculat pe telefon + măsurătorile esențiale.
+  if (testId === 'iris') {
+    return [
+      feature('Scor „Ochi viu” (calculat pe telefon)', `${Math.round(score * 100)}/100`, score,
+        'Reflexul pupilar și culoarea irisului au fost măsurate pe telefon și semnate HMAC.'),
+      feature('Contracția pupilei', tel.constrictPct ? `−${tel.constrictPct}%` : 'redusă', tel.constrictPct >= 10 ? 1 : 0.4,
+        'Contracție raportată în codul semnat de telefon.'),
+      feature('Culoarea irisului (telefon)', `${tel.eyeName || 'detectată'} · ${tel.irisHue ?? 0}°`, 1,
+        'Nuanța irisului transmisă semnat de telefon pentru compararea cu istoricul tău.'),
+    ];
+  }
+  if (testId === 'rhythm') {
+    return [
+      feature('Scor ritm (calculat pe telefon)', `${Math.round(score * 100)}/100`, score,
+        'Sincronizarea, reproducerea și șocul fizic au fost analizate pe telefon și semnate HMAC.'),
+      feature('Simplificarea ritmului', `${tel.pullPct ?? 0}%`, (tel.pullPct ?? 0) >= 10 ? 1 : 0.6,
+        'Tragerea spre proporții muzicale simple raportată de telefon.'),
+      feature('Corecția după perturbare (α)', `${fmt(tel.alpha ?? 0, 2)}`, (tel.alpha ?? 0) >= 0.1 && (tel.alpha ?? 0) <= 1.2 ? 1 : 0.5,
+        `Variabilitatea sincronizării: ±${tel.asyncSdMs ?? 0} ms.`),
+    ];
+  }
+  // Codul de 12 caractere aduce scorul calculat pe telefon + măsurătorile esențiale ale aburirii.
   const tau = tel.tauS ?? 0;
   return [
     feature('Scor senzori (calculat pe telefon)', `${Math.round(score * 100)}/100`, score,
@@ -1156,9 +1153,15 @@ function featuresFromTel(tel, score) {
 
 // Textele ecranului de test, în funcție de testul activ (aburire / ochi viu / teste viitoare).
 const isIrisTest = () => !!(state.activeTest && state.activeTest.id === 'iris');
+const isRhythmTest = () => !!(state.activeTest && state.activeTest.id === 'rhythm');
+// Teste la care codul de pe telefon aduce doar scorul (fără telemetria aburirii).
+const scoreOnlyTest = () => isIrisTest() || isRhythmTest();
 function applyTestUi(round, thrPct) {
   const iris = isIrisTest();
-  $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
+  const rhythm = isRhythmTest();
+  const testId = (state.activeTest && state.activeTest.id) || 'breath';
+  if (CC.renderTestGuide) CC.renderTestGuide($('#b-guide'), testId, { device: rhythm ? 'phone' : 'laptop' });
+  $('#b-title').textContent = round === 1 ? (iris ? 'Testul „Ochi viu”' : rhythm ? 'Testul cu ritm' : 'Testul aburirii camerei') : 'Test suplimentar de confirmare';
   $('#b-tip').innerHTML = iris
     ? '<b>Instrucțiune (~12 s):</b> apropie <b>un ochi</b> de cameră (~15–20 cm), în centrul imaginii, și privește drept în lentilă. La un moment aleatoriu ecranul se face <b>alb</b>, apoi <b>negru</b>: nu clipi și nu te mișca. Pupila unui ochi viu se strânge la lumină și se lărgește la întuneric. Merge cel mai bine într-o cameră nu foarte luminoasă.'
     : '<b>Instrucțiune critică (~15 s):</b> la semnalul „Haaa!”, apropie-te la ~5 cm de lentilă și <b>suflă aer CALD cu gura deschisă (ca atunci când aburești ochelarii)</b> — nu cu buzele țuguiate — <b>continuu, cel puțin 2 secunde</b> (aplicația măsoară singură cât expiri). Apoi îndepărtează-te și lasă aburul să se evapore singur.';
@@ -1178,6 +1181,20 @@ function applyTestUi(round, thrPct) {
       ? `Prag de convingere pentru nivelul tău: ${thrPct}/100. După test primești raportul complet pe laptop.`
       : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești raportul complet.`)
     : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
+  // Testul cu ritm: doar pe telefon (vibrație / sunet + senzori de mișcare)
+  const optA = $('#b-go').closest('.breath-card');
+  if (optA) optA.hidden = rhythm;
+  if (rhythm) {
+    $('#b-title').textContent = round === 1 ? 'Testul cu ritm' : 'Test suplimentar de confirmare';
+    $('#b-tip').innerHTML = '<b>Instrucțiune (~25 s, pe telefon):</b> telefonul îți transmite un ritm, prin <b>vibrație</b> pe Android sau prin <b>sunet</b> pe iPhone. Întâi bați pe ecran <b>odată cu</b> ritmul, apoi <b>repeți din memorie</b> două ritmuri scurte. Nu contează cât de bine ții ritmul: un AI îl bate perfect, un om îl greșește în moduri foarte specifice.';
+    $('#b-amb-row').hidden = true;
+    $('#b-amb-fine').hidden = true;
+    $('#b-optB-text').textContent = 'Scanează cu telefonul, fă testul cu ritm și scrie codul de 12 caractere.';
+    $('#b-sim-human').textContent = 'Simulează Om (ritm uman)';
+    $('#b-sim-unsure').textContent = 'Simulează bot cu zgomot (incert)';
+    $('#b-sim-finger').textContent = 'Simulează atingeri injectate (respins)';
+    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Testul se face doar pe telefon; raportul îl primești aici.`;
+  } else $('#b-sim-unsure').textContent = 'Simulează Incert (cere al 2-lea test)';
 }
 
 function renderBreathQr() {
@@ -1219,13 +1236,23 @@ function startBreathStep() {
 
 async function verifyBreathCode() {
   if (!breathQrCtx) return;
-  const r = await CC.verifyCode(breathQrCtx.secret, breathQrCtx.nonce, $('#b-code').value);
+  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  const r = await CC.verifyCode(breathQrCtx.secret, breathQrCtx.nonce, $('#b-code').value, { testId: testMeta.id });
   if (!r.ok) {
     setMsg($('#b-qr-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod invalid. Scanează din nou codul QR.', 'bad');
     return;
   }
-  const cp = capsProblem(r.caps);
+  // Testul cu ritm nu folosește camera: nu o cerem.
+  const cp = isRhythmTest() ? null : capsProblem(r.caps);
   if (cp) { setMsg($('#b-qr-msg'), cp, 'bad'); return; }
+  // Testul contează doar dacă vine de pe telefonul legat (aceeași amprentă hardware).
+  const linkedDev = profile.phone && profile.phone.dev;
+  if (!breathQrCtx.pairing && linkedDev && linkedDev.hw !== r.dev.hw) {
+    profile.deviceLog = (profile.deviceLog || []).concat({ t: clock(), kind: 'test', change: 'refuzat', hw: r.dev.hw, id: r.dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
+    saveProfile();
+    setMsg($('#b-qr-msg'), 'Codul vine de pe alt telefon decât cel legat de cont, deci testul nu e acceptat. Fă testul pe telefonul legat sau, din profil, dezleagă telefonul și leagă-l pe acesta.', 'bad');
+    return;
+  }
   const d = recordDevice(r, breathQrCtx.pairing ? 'link' : 'test');
   if (breathQrCtx.pairing && r.score >= PHONE.pairMinScore) {
     profile.phone = { secret: breathQrCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
@@ -1235,7 +1262,11 @@ async function verifyBreathCode() {
   saveProfile();
   if (d.msg) setNotice(d.msg, 'bad');
   state.phoneProof = { ok: true, score: r.score };
-  const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
+  const feats = featuresFromTel(r.tel, r.score, testMeta.id);
+  if (testMeta.id === 'breath') {
+    feats.push(feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
+      `Trimise telefonului prin QR; evaporare așteptată ×${fmt(CC.ambientFactors(ambient, false).tauMult, 1)}.`));
+  }
   onAttemptDone({
     round: state.attempts.length + 1,
     testId: testMeta.id,
@@ -1243,9 +1274,8 @@ async function verifyBreathCode() {
     source: 'Telefon legat (cod HMAC)',
     score: r.score,
     env: ambient,
-    features: isIrisTest() ? featuresFromTel(null, r.score) : [...featuresFromTel(r.tel, r.score), feature('Condiții ambientale', CC.describeEnv(ambient, false).text, 1,
-      `Trimise telefonului prin QR; evaporare așteptată ×${fmt(CC.ambientFactors(ambient, false).tauMult, 1)}.`)],
-    tel: isIrisTest() ? null : r.tel,
+    features: feats,
+    tel: r.tel || null,
     breath: null,
     at: clock(),
   });
@@ -1315,6 +1345,7 @@ async function launchDesktopPupil() {
 }
 
 async function launchDesktopBreath() {
+  if (isRhythmTest()) return; // doar pe telefon
   if (isIrisTest()) return launchDesktopPupil();
   stopDesktopBreath();
   $('#b-ready').hidden = true;
@@ -1390,6 +1421,19 @@ async function launchDesktopBreath() {
 }
 
 function runSimBreath(kind) {
+  if (isRhythmTest()) {
+    // Ritm: om sintetic / bot cu zgomot (incert) / atingeri injectate fără șoc fizic
+    const botKind = kind === 'human' ? 'simhuman' : kind === 'finger' ? 'injectedTaps' : 'noisy';
+    const rec = Ritm.simulate(botKind, 'adm-' + CC.randomToken(6));
+    const sum = Ritm.summarize(rec);
+    const testMeta = state.activeTest;
+    onAttemptDone({
+      round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
+      source: `Simulare Admin (${{ simhuman: 'om', injectedTaps: 'atingeri injectate', noisy: 'bot cu zgomot' }[botKind]})`, score: sum.score,
+      env: ambient, features: sum.features, tel: sum.tel, breath: null, rhythm: sum, diag: sum.diag, at: clock(),
+    });
+    return;
+  }
   if (isIrisTest()) {
     const pupil = kind === 'human' ? CC.synthPupilHuman() : kind === 'finger' ? CC.synthPupilStatic() : CC.synthPupilUnsure();
     const sum = CC.summarizePupil(pupil);
@@ -1445,13 +1489,14 @@ function onAttemptDone(attempt) {
       score: attempt.score, features: attempt.features, diag: attempt.diag, env: attempt.env, eye: attempt.eye,
       raw: attempt.breath || attempt.pupil });
   }
-  // Comparăm rezultatul cu testele anterioare ale contului (același test, aceeași sursă).
+  // Comparăm rezultatul cu testele anterioare ale contului (inclusiv culoarea irisului la Ochi viu).
   const cmp = comparePersonal(attempt);
   attempt.personal = cmp;
   if (cmp) {
-    const pf = personalFeature(cmp);
-    attempt.features = [...attempt.features, pf];
-    if (cmp.ready) attempt.score = clamp01((1 - PERSONAL.weight) * attempt.score + PERSONAL.weight * pf.score);
+    const extra = [cmp.feature];
+    if (cmp.eyeCmp) extra.push(cmp.eyeCmp.feature);
+    attempt.features = [...attempt.features, ...extra];
+    if (cmp.ready) attempt.score = clamp01((1 - PERSONAL.weight) * attempt.score + PERSONAL.weight * cmp.feature.score);
   }
   state.attempts.push(attempt);
   profile.testCursor = (profile.testCursor || 0) + 1;
@@ -1519,8 +1564,11 @@ function finalizeVerification() {
     })),
     chartBreath: lastAttempt.breath || null,
     chartPupil: lastAttempt.pupil || null,
+    chartRhythm: lastAttempt.rhythm || null,
+    testId: lastAttempt.testId,
     diag: state.attempts.map((a) => ({ runda: a.round, test: a.testId, sursa: a.source, scor: Math.round(a.score * 100), diag: a.diag || null })),
-    chartTel: lastAttempt.pupil ? null : (lastAttempt.tel || null),
+    chartTel: lastAttempt.pupil || lastAttempt.testId === 'rhythm' || lastAttempt.testId === 'iris' ? null : (lastAttempt.tel || null),
+    personal: lastAttempt.personal || null,
     rep: {
       before: repSummary.before, after: repSummary.after, delta: repSummary.delta,
       tierBefore: repSummary.tierBefore.name, tierAfter: repSummary.tierAfter.name, reasons: repSummary.reasons,
@@ -1529,11 +1577,13 @@ function finalizeVerification() {
   };
   state.lastReport = report;
   if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
-  profile.lastReport = { ...report, chartBreath: null, chartPupil: null }; // păstrăm telemetria compactă în localStorage
+  profile.lastReport = { ...report, chartBreath: null, chartPupil: null, chartRhythm: null }; // păstrăm telemetria compactă în localStorage
   // Ultimul rezultat pe fiecare test, pentru zonele manechinului 3D (ochi, gură, palmă).
   profile.zoneLast = profile.zoneLast || {};
+  // culoarea irisului măsurată la „Ochi viu” → ochii manechinului
+  if (lastAttempt.eye && lastAttempt.eye.name && tone !== 'bot') profile.eyeColor = { ...lastAttempt.eye, t: clock() };
   profile.zoneLast[lastAttempt.testId] = {
-    t: clock(), score: finalScore, tone, source: lastAttempt.source, tel: lastAttempt.tel || null,
+    t: clock(), score: finalScore, tone, source: lastAttempt.source, tel: lastAttempt.tel || null, eye: lastAttempt.eye || null,
     features: (lastAttempt.features || []).map((f) => ({ name: f.name, value: f.value, score: f.score, note: f.note })),
   };
   profile.history.push({
@@ -1619,9 +1669,11 @@ function renderReport(rpt, repObj) {
   const sub = {
     human: rpt.rounds.length > 1
       ? 'Primul test a fost la limită, dar al doilea test a confirmat prezența fizică umană. Reputația a fost ajustată.'
-      : (rpt.chartPupil ? 'Reacția pupilei la lumină a confirmat un ochi viu din prima încercare. Acces permis.' : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.'),
+      : (rpt.chartPupil ? 'Reacția pupilei la lumină a confirmat un ochi viu din prima încercare. Acces permis.'
+        : rpt.testId === 'rhythm' ? 'Felul în care ai greșit ritmul (simplificare, corecție treptată, șoc fizic la atingere) e tipic uman. Acces permis.'
+        : 'Semnătura termodinamică și optică a confirmat un om real din prima încercare. Acces permis.'),
     unsure: 'Nici după al doilea test semnalul nu a atins pragul de convingere. Reputația a scăzut ușor.',
-    bot: rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
+    bot: rpt.testId === 'rhythm' ? 'Semnal respins: ritm reprodus prea perfect, fără corecție umană sau fără șoc fizic la atingeri. Reputația a fost penalizată.' : rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
   }[tone];
 
   $('#r-eyebrow').textContent = `Raport de verificare pe laptop · ${rpt.id}`;
@@ -1659,7 +1711,13 @@ function renderReport(rpt, repObj) {
   }
   $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
   $('#r-foot').textContent = `Raport generat local pe laptop. Sistemul rulează 1 test per verificare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
-  if (pupilPlot) {
+  if (rpt.chartRhythm && window.Ritm) {
+    chartCard.hidden = false;
+    $('#r-chart-title').textContent = 'Ritmul: asincronia pe bătăi și proporțiile reproduse';
+    $('#r-chart-src').textContent = 'Sus: atingerea față de bătaie (zona marcată = după perturbare). Jos: ritmul primit (gri) și cum l-ai repetat.';
+    requestAnimationFrame(() => Ritm.drawChart(chartCanvas, rpt.chartRhythm));
+    plot = null;
+  } else if (pupilPlot) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = 'Primul marcaj = ecranul devine alb, al doilea = negru. O pupilă vie se micșorează după flash și crește la întuneric.';
     requestAnimationFrame(() => CC.drawPupilChart(chartCanvas, pupilPlot.frames, pupilPlot.flashAt, pupilPlot.darkAt, pupilPlot.p0));
@@ -1674,7 +1732,7 @@ function renderReport(rpt, repObj) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = plot.src;
     requestAnimationFrame(() => CC.drawBreathChart(chartCanvas, plot.frames, plot.calEnd, plot.promptAt, plot.S0, plot.B0));
-  } else if (!pupilPlot) {
+  } else if (!pupilPlot && !(rpt.chartRhythm && window.Ritm)) {
     chartCard.hidden = true;
   }
 
@@ -1697,7 +1755,7 @@ function renderReport(rpt, repObj) {
     tierAfter: { name: rpt.rep.tierAfter, min: 0, plan: '' },
   };
   renderRepChange(repRender);
-  $('#integrity').hidden = true;
+  renderPersonalComparison(rpt.personal);
 
   // Parametri fizici
   const box = $('#layers');
@@ -1934,14 +1992,15 @@ function renderChrome() {
   chip.style.color = profile.watch > 0 ? 'var(--bot)' : tierColor(tier);
 
   // Fără telefon legat, ecranul principal e doar codul QR de legare.
-  const adminSkip = skipLink && isAdmin();
+  const adminSkip = false; // nu se mai poate sări peste legare (cerința: telefonul legat = telefonul testelor)
   const needLink = !profile.phone && !adminSkip;
   const needCheck = !needLink && phoneCheckDue() && !adminSkip;
   $('#home-link').hidden = !needLink;
   $('#home-check').hidden = !needCheck;
   $('#home-ready').hidden = needLink || needCheck;
-  $('#skip-wrap').hidden = !isAdmin();
-  $('#check-skip-wrap').hidden = !isAdmin();
+  // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
+  $('#skip-wrap').hidden = true;
+  $('#check-skip-wrap').hidden = true;
   // Pe rețeaua locală (https://IP:8443), pagina de certificat stă pe http://IP:8080.
   const onLan = location.protocol === 'https:' && /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
   $('#cert-wrap').hidden = !onLan;
@@ -1992,7 +2051,107 @@ function renderChrome() {
 
   const openLast = $('#open-last-report');
   if (openLast) openLast.hidden = !profile.lastReport;
+  // Profilul stă acum pe laterale, peste scena 3D pe tot ecranul (cardul de sub manechin e ascuns).
+  $('#home-ready').classList.add('full-home');
+  $('#body-stage').classList.add('full');
+  document.body.classList.toggle('home-full', $('#s-intro').classList.contains('active'));
   renderBody();
+}
+
+// Sexul manechinului: ales din scenă, salvat pe cont.
+const accountSex = () => profile.sex || ((currentUser && Auth.get(currentUser)) || {}).sex || 'm';
+
+// ---------- Panourile laterale ale profilului (HUD) ----------
+function renderDocks() {
+  if (!body3d || !body3d.docks) return;
+  const { left, right } = body3d.docks;
+  const tier = tierOf(profile.rep);
+  const fmtDate = (t) => new Date(t).toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', year: 'numeric' });
+  const row = (k, v, cls = '') => h('div', { class: 'cy-row' }, h('span', {}, k), h('b', { class: cls }, v));
+  const hist = profile.history.slice(-24);
+  const last = hist[hist.length - 1];
+
+  // stânga: identitate, reputație, zonele scanate
+  const scale = h('div', { class: 'cy-scale' });
+  TIERS.forEach((t) => scale.append(h('span', { class: t === tier ? 'on' : '' }, t.name)));
+  const bar = h('div', { class: 'cy-bar' }, h('i', { style: `width:${Math.round(profile.rep)}%` }),
+    ...TIERS.slice(1).map((t) => h('u', { style: `left:${t.min}%` })));
+  const zones = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Zone scanate', h('i', {}, 'click = detalii')));
+  const data = bodyData();
+  for (const z of BodyData.ZONES) {
+    const zd = data.zones[z.id];
+    const sc = zd && zd.has ? Math.round(zd.score * 100) : null;
+    const col = sc == null ? 'rgba(255,255,255,.2)' : sc >= 65 ? 'var(--h)' : sc >= 40 ? 'var(--u)' : 'var(--b)';
+    const it = h('div', { class: 'cy-zone', role: 'button', tabindex: '0', title: `${z.name}: ${sc == null ? 'netestat' : sc + '/100'}` },
+      h('span', {}, z.name), h('b', {}, sc == null ? '—' : String(sc)), h('i', { style: `--w:${sc || 0}%;--zc:${col}` }));
+    it.addEventListener('click', () => body3d.focus(z.id));
+    it.addEventListener('keydown', (e) => { if (e.key === 'Enter') body3d.focus(z.id); });
+    zones.append(it);
+  }
+  left.replaceChildren(
+    h('div', { class: 'cy' },
+      h('div', { class: 'cy-k' }, 'Operator // ID', h('i', {}, isAdmin() ? 'admin' : 'cont')),
+      h('div', { class: 'cy-name' }, profile.id),
+      h('div', { class: 'cy-sub' }, `Cont creat ${fmtDate(profile.created || Date.now())}`),
+      h('span', { class: 'cy-tier', style: `color:${tierColor(tier)}` }, tier.name)),
+    h('div', { class: 'cy' },
+      h('div', { class: 'cy-k' }, 'Reputație', h('i', {}, `nivel ${TIERS.indexOf(tier) + 1}/${TIERS.length}`)),
+      h('div', { class: 'cy-big' }, h('b', {}, String(Math.round(profile.rep))), h('span', {}, '/ 100')),
+      bar, scale,
+      h('div', { class: 'cy-rows' },
+        row('Teste făcute', String(profile.history.length)),
+        row('Ultimul rezultat', last ? `${last.score}/100` : '—', last ? (last.tone === 'human' ? 'ok' : last.tone === 'unsure' ? 'warn' : 'bad') : ''),
+        row('Stare', profile.watch > 0 ? `în observație (${profile.watch})` : 'normal', profile.watch > 0 ? 'bad' : 'ok'))),
+    zones,
+  );
+
+  // dreapta: următoarea verificare, istoric, dispozitiv
+  const nextTest = CC.pickNextTest(profile.testCursor || 0);
+  const next = h('div', { class: 'cy' },
+    h('div', { class: 'cy-k' }, 'Următoarea verificare', h('i', {}, `1/${CC.activeTests().length} în ciclu`)),
+    h('div', { class: 'cy-name', style: 'font-size:18px' }, nextTest.short),
+    h('div', { class: 'cy-sub' }, `${nextTest.name} · ${nextTest.duration}`),
+    h('div', { class: 'cy-rows' },
+      row('Prag de convingere', `${Math.round(convictionThreshold(profile) * 100)}/100`, profile.watch > 0 ? 'warn' : ''),
+      row('Unde', nextTest.where || '—')));
+  const randDock = h('button', { class: 'cy-btn', type: 'button' }, '🎲 Test aleatoriu');
+  randDock.addEventListener('click', () => startRandomTest());
+  next.append(randDock);
+  if (profile.lastReport) {
+    const b = h('button', { class: 'cy-btn', type: 'button' }, 'Vezi ultimul raport');
+    b.addEventListener('click', () => $('#open-last-report').click());
+    next.append(b);
+  }
+  const histBox = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Istoric', h('i', {}, `${hist.length} sesiuni`)));
+  if (hist.length) {
+    const bars = h('div', { class: 'cy-hist' });
+    for (const e of hist) {
+      const tone = e.integrity === 'fail' ? 'unsure' : e.tone;
+      bars.append(h('i', { class: tone, style: `height:${Math.max(6, e.score)}%`, title: `${new Date(e.t).toLocaleString('ro-RO')} · scor ${e.score} · ${signed(e.gain)}` }));
+    }
+    histBox.append(bars);
+  } else histBox.append(h('div', { class: 'cy-sub', style: 'margin-top:8px' }, 'Nicio verificare încă.'));
+  const dev = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Dispozitiv legat', h('i', {}, profile.phone ? 'online' : 'lipsă')));
+  if (profile.phone) {
+    const changes = recentPhoneChanges();
+    dev.append(h('div', { class: 'cy-rows' },
+      row('Telefon', profile.phone.simulated ? 'simulat' : 'legat', 'ok'),
+      row('Verificat acum', `${daysSince(lastCheckAt())} ${daysSince(lastCheckAt()) === 1 ? 'zi' : 'zile'}`),
+      row('Următoarea verificare', `în ${daysUntilCheck()} ${daysUntilCheck() === 1 ? 'zi' : 'zile'}`),
+      changes ? row('Schimbări (30 zile)', String(changes), 'warn') : null));
+    const un = h('button', { class: 'cy-btn danger', type: 'button' }, 'Dezleagă telefonul');
+    let armed = false;
+    un.addEventListener('click', () => {
+      if (!armed) { armed = true; un.textContent = 'Sigur? Apasă din nou'; setTimeout(() => { armed = false; un.textContent = 'Dezleagă telefonul'; }, 3000); return; }
+      profile.phone = null; pairCtx = null; saveProfile(); renderChrome();
+    });
+    dev.append(un);
+  } else {
+    const ln = h('button', { class: 'cy-btn', type: 'button' }, 'Leagă telefonul');
+    ln.addEventListener('click', openPair);
+    dev.append(ln);
+  }
+  right.replaceChildren(next, histBox, dev);
 }
 
 // ---------- Manechinul 3D (body3d.js): profilul arătat pe corp ----------
@@ -2009,11 +2168,25 @@ function renderBody(focusZone) {
   const go = () => {
     const data = bodyData();
     if (body3d) body3d.update(data);
-    else body3d = Body3D.mount(host, data, { onStartTest: (zid) => startTest(zid === 'eyes' ? 'iris' : null) });
+    else {
+      body3d = Body3D.mount(host, data, {
+        onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(),
+        primary: { label: '▶ Începe verificarea', onClick: () => startTest() },
+        onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
+      });
+    }
+    body3d.setSex(accountSex(), true);
+    renderDocks();
     if (focusZone) setTimeout(() => body3d && body3d.focus(focusZone), 700);
   };
   if (window.Body3D) go();
   else window.addEventListener('body3d-ready', go, { once: true });
+}
+// Din manechin: pornește exact testul zonei apăsate (ochi → Ochi viu, gură → aburire, palmă → ritm).
+function startZoneTest(zid, testId) {
+  const t = CC.testById(testId || '');
+  if (t && t.ready) adminForcedTest = t; // testul ales rămâne și la runda de confirmare
+  startTest();
 }
 function openBodyFromReport() {
   const rpt = state.lastReport || profile.lastReport;
@@ -2128,6 +2301,49 @@ function renderRepChange(rep) {
   if (state.escalated) ul.append(h('li', { class: 'warn' }, 'Testul a fost extins pentru că rezultatul inițial era la limită.'));
   for (const r of rep.reasons) ul.append(h('li', { class: r.kind }, r.text));
   box.append(ul);
+}
+
+function renderPersonalComparison(cmp) {
+  const box = $('#integrity');
+  box.replaceChildren();
+  if (!cmp) { box.hidden = true; return; }
+  box.hidden = false;
+  const where = cmp.kind === 'phone' ? 'pe telefon' : 'pe laptop';
+  if (!cmp.hasPast) {
+    box.append(
+      h('div', { class: 'rc-head' },
+        h('span', { class: 'rc-title' }, 'Comparație cu testele tale anterioare'),
+        h('span', { class: 'pill', style: 'color:var(--muted)' }, 'primul test')),
+      h('p', { class: 'muted small' }, `Acesta este primul tău test de acest tip ${where}. Datele (inclusiv culoarea irisului la Ochi viu) au fost salvate pentru compararea rezultatelor viitoare.`));
+    return;
+  }
+  const pill = cmp.eyeMismatch ? ['bot', 'culoare iris diferită'] : cmp.suspicious ? ['bot', 'schimbare suspectă'] : ['human', 'consecvent cu istoricul'];
+  box.append(h('div', { class: 'rc-head' },
+    h('span', { class: 'rc-title' }, 'Comparație cu testele tale anterioare'),
+    h('span', { class: 'pill', style: `color:var(--${pill[0]})` }, pill[1])));
+  if (cmp.eyeCmp) {
+    const ec = cmp.eyeCmp;
+    const swStyle = ec.cur.r != null ? `background:rgb(${ec.cur.r},${ec.cur.g},${ec.cur.b})` : `background:hsl(${ec.cur.hue},${Math.round(ec.cur.sat * 100)}%,${Math.round(ec.cur.lum * 100)}%)`;
+    box.append(h('p', { class: 'small' },
+      h('span', { class: 'eye-swatch', style: swStyle }),
+      h('b', {}, 'Culoarea ochiului: '),
+      ec.feature.note));
+  }
+  box.append(h('p', { class: 'muted small' },
+    `Comparat cu ${cmp.n} ${cmp.n === 1 ? 'test anterior' : 'teste anterioare'} ${where}. Abatere medie: ${fmt(cmp.meanZ, 1)}σ.`));
+  if (cmp.rows && cmp.rows.length) {
+    const table = h('div', { class: 'itable' },
+      h('span', { class: 'ih' }, 'Parametru'), h('span', { class: 'ih r' }, 'Acum'),
+      h('span', { class: 'ih r' }, 'În trecut'), h('span', { class: 'ih r' }, 'Abatere'));
+    for (const r of cmp.rows) {
+      table.append(
+        h('span', {}, h('span', { class: 'dot ' + zTone(r.z) }), r.label),
+        h('span', { class: 'r num' }, fmt(r.cur, r.d) + (r.unit || '')),
+        h('span', { class: 'r num muted' }, fmt(r.mean, r.d) + (r.unit || '')),
+        h('span', { class: 'r num ' + zTone(r.z) }, (r.z >= 0 ? '+' : '−') + fmt(Math.abs(r.z)) + 'σ'));
+    }
+    box.append(table);
+  }
 }
 
 function renderIntegrity(integrity) {
@@ -2335,7 +2551,9 @@ function runFarm() {
 //  Pornire
 // ============================================================
 $('#start').addEventListener('click', startTest);
+$('#start-random').addEventListener('click', startRandomTest);
 $('#again').addEventListener('click', startTest);
+$('#again-random').addEventListener('click', startRandomTest);
 $('#farm-again').addEventListener('click', runFarm);
 const toProfile = () => { cancelAnimationFrame(raf); stopDesktopBreath(); setNotice(null); renderChrome(); show('intro'); };
 $('#farm-back').addEventListener('click', toProfile);

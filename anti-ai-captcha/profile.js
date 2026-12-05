@@ -66,7 +66,15 @@
     const mountIt = () => {
       const host = $('#pf-stage');
       if (ctl) ctl.update(data);
-      else ctl = Body3D.mount(host, data, { onStartTest: (zid) => { location.href = zid === 'eyes' ? 'phone.html#x=iris' : 'phone.html'; } });
+      else ctl = Body3D.mount(host, data, {
+        sex: DEMO ? 'm' : ((Auth.get(user) || {}).sex || ((Auth.get(user) || {}).profile || {}).sex || 'm'),
+        onSexChange: (sx) => { if (!DEMO && user) Auth.update(user, { sex: sx }); },
+        onStartTest: (zid, testId) => { location.href = testId ? `phone.html#x=${encodeURIComponent(testId)}` : 'phone.html'; },
+        onRandomTest: () => {
+          const t = window.CC && CC.pickRandomTest ? CC.pickRandomTest() : { id: 'breath' };
+          location.href = `phone.html#x=${encodeURIComponent(t.id)}`;
+        },
+      });
       if (focus) setTimeout(() => ctl.focus(focus), 1200);
     };
     if (window.Body3D) mountIt();
@@ -123,7 +131,7 @@
     const list = (acc.bodyResults || []).filter((x) => x.code !== raw);
     list.push({
       t: Date.now(), test, score: r.score, tone: BodyData.toneOf(r.score),
-      features: match ? detail.features : [], tel: (match && detail.tel) || r.tel || null,
+      features: match ? detail.features : [], tel: (match && detail.tel) || r.tel || null, eye: (match && detail.eye) || null,
       source: 'Telefon legat (cod verificat)', code: raw,
     });
     Auth.update(user, { bodyResults: list.slice(-40) });
@@ -140,6 +148,13 @@
 
   function enter(u) {
     user = u;
+    // Profilul 3D se vede doar pe telefonul legat de cont (legarea se face scanând QR-ul de pe laptop).
+    if (!DEMO && !loadLinks()[u]) {
+      $('#pf-who').textContent = u;
+      $('#pf-who').hidden = false;
+      $('#pf-logout').hidden = false;
+      return fail('Leagă întâi telefonul', `Contul „${u}” nu e legat de acest telefon. Pe laptop, conectează-te cu „${u}”, scanează codul QR de legare cu acest telefon și fă testul. Apoi profilul 3D apare aici.`);
+    }
     const who = $('#pf-who');
     who.textContent = u;
     who.hidden = false;
