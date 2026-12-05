@@ -3,6 +3,40 @@
 > CAPTCHA-urile clasice testau dacă **vezi** ca un om. AI-ul le rezolvă azi mai bine decât noi.
 > Noi testăm dacă **decizi și exiști** ca un om și dacă ești **același om** care folosește de obicei contul.
 
+## Pe scurt
+
+### Cum se verifică
+
+| # | Verificare | Întrebarea la care răspunde | Ce semnale folosește |
+|---|---|---|---|
+| 1 | **Prezență** | Se mișcă și tastează ca un om? | Ritmul neregulat al tastării, curbura și accelerațiile mouse-ului, textul lipit |
+| 2 | **Valori** | Decide ca un om sau ca un model aliniat? | Micro-dileme morale: ezitare mai mare la cele grele, poziții clare (nu „50/50”), consecvență imperfectă la o întrebare reformulată |
+| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefonul legat: tremurul fiziologic al mâinii, reacții umane la 3 comenzi aleatorii, giroscop consecvent cu orientarea. Fără telefon: tremurul mâinii într-un labirint |
+| 4 | **Reputație** | Contul s-a comportat uman în timp? | Istoricul testelor. Testul se scurtează de la complet la un singur click; protecții anti-farmare |
+| 5 | **Integritate** | E același om care folosește de obicei contul? | Amprenta comportamentală din ultimele 8 sesiuni (scor z pe 11 metrici). La abateri, teste suplimentare și cererea telefonului legat |
+
+Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot**). Fiecare semnal e explicat, deci verdictul nu e o cutie neagră.
+
+### De ce funcționează combinate
+
+- **Fiecare strat țintește altă slăbiciune a AI-ului.** Un LLM imită bine textul, dar are un profil moral previzibil (stratul 2). Un script imită clicuri, dar nu are mână care tremură (straturile 1 și 3). Un AI nu are corp deloc, iar telefonul cere fizică reală, nu doar date plauzibile (stratul 3).
+- **Atacatorul trebuie să le păcălească pe toate deodată și consecvent în timp.** Un singur strat poate fi imitat, dar toate împreună, sesiune după sesiune, la fel ca proprietarul contului, costă mult mai mult.
+- **Timpul e un strat în sine.** Reputația se câștigă încet (spațiere, plafon zilnic, randament descrescător) și se pierde repede (−25 la un verdict „bot”). Farmarea nu e profitabilă: în simulare, un bot rămâne la 0, un cont vândut unui bot ajunge la 0 în 3 teste, iar un cont preluat de alt om scade la 0 în câteva zile.
+- **Imprevizibilul blochează scripturile.** Comenzile de pe telefon, verificările aleatorii și testele extinse la scoruri incerte nu pot fi pregătite dinainte.
+- **Fricțiunea scade pentru oamenii reali.** Un om obișnuit ajunge la un singur click, iar efortul se concentrează pe conturile noi sau suspecte.
+
+### Limitări
+
+- **Pragurile sunt euristice.** Sunt calibrate pe date sintetice, nu pe oameni reali. Rezultatele din simulare (de exemplu 100% detectare la preluarea contului) sunt optimiste.
+- **Orice test comportamental poate fi imitat** de un atacator suficient de motivat, cu modele antrenate pe date umane sau cu oameni plătiți să rezolve testul (inclusiv să țină telefonul).
+- **Telefonul dovedește un corp, nu intenția lui.** Secretul ajunge pe telefon printr-un cod QR (poate fi fotografiat). În producție ar trebui passkey / WebAuthn cu atestare hardware.
+- **Totul e local.** Profilul stă în `localStorage`, fără server, deci poate fi șters, copiat sau resetat. În producție e nevoie de un backend și de proof of personhood.
+- **Confidențialitate.** Amprenta comportamentală și datele senzorilor sunt date biometrice. Cer consimțământ explicit, stocare criptată și GDPR.
+- **Accesibilitate și variație legitimă.** Persoanele cu dizabilități, dispozitivele diferite sau oboseala pot produce alarme false. E nevoie de căi alternative de verificare.
+- **Senzorii merg doar prin HTTPS** și diferă între telefoane (iOS și Android, unități de măsură, giroscop lipsă).
+
+---
+
 Prototip de sistem anti-AI care combină trei idei:
 
 1. **Alinierea valorilor.** Modelele aliniate au un profil moral previzibil: echilibrat, prudent, consecvent. Oamenii sunt rapizi, inconsecvenți, ezită la dilemele grele și iau poziții clare.
