@@ -48,26 +48,29 @@
 
   if (!ctx) {
     if (!$('#p-error').classList.contains('active')) {
-      const accts = Object.keys(loadLinks());
-      fail('Scanează codul QR de pe calculator',
-        accts.length ? `Telefonul e legat de: ${accts.join(', ')}. Pornește un test pe calculator și scanează codul afișat.`
-                     : 'Deschide profilul pe calculator și apasă „Leagă un telefon”.');
+      ctx = { mode: 'solo' };
+    } else {
+      return;
     }
-    return;
   }
 
-  $('#p-mode').textContent = ctx.mode === 'pair' ? `Legare de contul ${ctx.acct}` : `Cont ${ctx.acct}`;
-  $('#p-title').textContent = ctx.mode === 'pair' ? 'Leagă acest telefon de cont' : 'Verificare corporală';
+  $('#p-mode').textContent = ctx.mode === 'pair'
+    ? `Legare de contul ${ctx.acct}`
+    : ctx.mode === 'c' ? `Cont ${ctx.acct}` : 'Test pe telefon';
+  $('#p-title').textContent = ctx.mode === 'pair'
+    ? 'Leagă acest telefon de cont'
+    : ctx.mode === 'c' ? 'Verificare corporală' : 'Dovedește că ești om';
   $('#p-lead').textContent = ctx.mode === 'pair'
-    ? 'Telefonul devine dovada că în spatele contului e un corp. Senzorii lui simt tremurul mâinii și cum reacționezi la comenzi aleatorii.'
+    ? 'Telefonul devine dovada că în spatele contului e un corp. Senzorii lui simt tremurul mâinii, reculul atingerilor și memoria musculară.'
     : 'Dovedește că ții un telefon real în mână. Un AI nu are mâini.';
   if (!window.isSecureContext) {
-    $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar majoritatea browserelor blochează senzorii.';
+    $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar majoritatea browserelor blochează senzorii și microfonul.';
   }
 
-  // ---------- Senzori ----------
+  // ---------- Senzori și microfon ----------
   let phase = 'idle', orient = null, sensorsSeen = false;
   let data, prompts, pIndex, pStart, pBase, pTimer;
+  let micStream = null, audioCtx = null, procNode = null;
 
   function onMotion(e) {
     const g = e.acceleration && e.acceleration.x != null ? e.acceleration : e.accelerationIncludingGravity;
@@ -80,6 +83,9 @@
     if (phase === 'prompt' && orient) {
       data.prompts[pIndex].samples.push({ t, beta: orient.beta, gamma: orient.gamma, rb: r.beta ?? null, rg: r.gamma ?? null });
       checkPrompt(t);
+    }
+    if (phase === 'taps' && g.z != null) {
+      data.taps.motion.push({ t, z: g.z });
     }
   }
   function onOrient(e) {
@@ -99,16 +105,69 @@
     window.addEventListener('deviceorientation', onOrient);
   }
 
+  async function initMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { stopMic(); return null; }
+      audioCtx = new AC();
+      await audioCtx.resume();
+      const src = audioCtx.createMediaStreamSource(micStream);
+      procNode = audioCtx.createScriptProcessor(512, 1, 1);
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0;
+      const buf = [];
+      procNode.onaudioprocess = (ev) => {
+        if (phase !== 'taps' || buf.length >= 3000) return;
+        const ch = ev.inputBuffer.getChannelData(0);
+        let sumSq = 0, sumDiff = 0;
+        for (let i = 0; i < ch.length; i++) {
+          sumSq += ch[i] * ch[i];
+          if (i > 0) { const d = ch[i] - ch[i - 1]; sumDiff += d * d; }
+        }
+        const rms = Math.sqrt(sumSq / ch.length);
+        const hf = sumDiff / (2 * sumSq + 1e-12);
+        const t = performance.now() - (512 / audioCtx.sampleRate) * 1000;
+        buf.push({ t, rms, hf });
+      };
+      src.connect(procNode);
+      procNode.connect(gain);
+      gain.connect(audioCtx.destination);
+      return buf;
+    } catch {
+      stopMic();
+      return null;
+    }
+  }
+
+  function stopMic() {
+    if (procNode) { try { procNode.disconnect(); } catch {} procNode = null; }
+    if (micStream) { micStream.getTracks().forEach((tr) => tr.stop()); micStream = null; }
+    if (audioCtx) { try { audioCtx.close(); } catch {} audioCtx = null; }
+  }
+
   // ---------- Flux ----------
   async function start() {
-    data = { still: [], prompts: [], hasGyro: false };
+    stopMic();
+    data = {
+      still: [],
+      prompts: [],
+      hasGyro: false,
+      taps: { motion: [], touches: [], audio: null, phaseStart: 0, phaseEnd: 0 },
+      draw: null,
+    };
     try {
       await requestSensors();
     } catch (err) {
       return fail('Senzorii nu sunt disponibili', err.message);
     }
+    data.taps.audio = await initMic();
     setTimeout(() => {
       if (!sensorsSeen) {
+        stopMic();
         fail('Senzorii nu trimit date',
           'Deschide pagina pe un telefon, prin HTTPS. Unele browsere blochează senzorii pe paginile nesecurizate sau în modul privat.');
       }
@@ -139,7 +198,7 @@
 
   function nextPrompt() {
     pIndex++;
-    if (pIndex >= prompts.length) return finish();
+    if (pIndex >= prompts.length) return runTaps();
     const p = prompts[pIndex];
     show('p-prompt');
     $('#p-prompt-n').textContent = `2 · Comanda ${pIndex + 1} din ${prompts.length}`;
@@ -172,27 +231,286 @@
     setTimeout(nextPrompt, 1100);
   }
 
+  // ---------- 3. Newton: Touch + Accelerometru Z + Microfon ----------
+  function runTaps() {
+    show('p-taps');
+    const area = $('#p-tap-area');
+    const countEl = $('#p-tap-count');
+    area.replaceChildren();
+    countEl.textContent = '0';
+    data.taps.phaseStart = performance.now();
+    phase = 'taps';
+
+    let dot = null, dotX = 0, dotY = 0, activeTouch = null;
+    let spawnTimer = null, endTimer = null, ending = false;
+
+    const cleanup = () => {
+      clearTimeout(spawnTimer);
+      clearTimeout(endTimer);
+      area.removeEventListener('touchstart', onTouchStart);
+      area.removeEventListener('touchmove', onTouchMove);
+      area.removeEventListener('touchend', onTouchEnd);
+      area.removeEventListener('touchcancel', onTouchEnd);
+    };
+
+    const finishTaps = () => {
+      if (ending) return;
+      ending = true;
+      data.taps.phaseEnd = performance.now();
+      area.replaceChildren();
+      dot = null;
+      cleanup();
+      setTimeout(() => {
+        phase = 'idle';
+        runDraw();
+      }, 300);
+    };
+
+    const spawnDot = () => {
+      if (ending) return;
+      const rect = area.getBoundingClientRect();
+      const pad = 40;
+      const w = Math.max(pad * 2 + 10, rect.width);
+      const h = Math.max(pad * 2 + 10, rect.height);
+      dotX = pad + Math.random() * (w - pad * 2);
+      dotY = pad + Math.random() * (h - pad * 2);
+      dot = document.createElement('div');
+      dot.className = 'tap-dot';
+      dot.style.left = dotX + 'px';
+      dot.style.top = dotY + 'px';
+      area.replaceChildren(dot);
+    };
+
+    const onTouchStart = (e) => {
+      e.preventDefault();
+      if (ending || !dot) return;
+      const tc = e.changedTouches[0];
+      if (!tc) return;
+      const rect = area.getBoundingClientRect();
+      const lx = tc.clientX - rect.left;
+      const ly = tc.clientY - rect.top;
+      if (Math.hypot(lx - dotX, ly - dotY) >= 48) return;
+
+      const area0 = (tc.radiusX || 0) * (tc.radiusY || 0);
+      const rec = {
+        t: performance.now(),
+        x: tc.clientX,
+        y: tc.clientY,
+        area0,
+        areaMax: area0,
+        force0: tc.force || 0,
+        dur: 0,
+        trusted: e.isTrusted !== false,
+      };
+      activeTouch = { id: tc.identifier, rec };
+      data.taps.touches.push(rec);
+      countEl.textContent = String(data.taps.touches.length);
+      if (navigator.vibrate) navigator.vibrate(20);
+      area.replaceChildren();
+      dot = null;
+
+      if (data.taps.touches.length >= 5) {
+        finishTaps();
+      } else {
+        spawnTimer = setTimeout(spawnDot, 350 + Math.random() * 550);
+      }
+    };
+
+    const onTouchMove = (e) => {
+      if (!activeTouch) return;
+      for (const tc of e.changedTouches) {
+        if (tc.identifier === activeTouch.id) {
+          const a = (tc.radiusX || 0) * (tc.radiusY || 0);
+          if (a > activeTouch.rec.areaMax) activeTouch.rec.areaMax = a;
+        }
+      }
+    };
+
+    const onTouchEnd = (e) => {
+      if (!activeTouch) return;
+      for (const tc of e.changedTouches) {
+        if (tc.identifier === activeTouch.id) {
+          activeTouch.rec.dur = performance.now() - activeTouch.rec.t;
+          activeTouch = null;
+        }
+      }
+    };
+
+    area.addEventListener('touchstart', onTouchStart, { passive: false });
+    area.addEventListener('touchmove', onTouchMove, { passive: false });
+    area.addEventListener('touchend', onTouchEnd);
+    area.addEventListener('touchcancel', onTouchEnd);
+
+    spawnDot();
+    endTimer = setTimeout(finishTaps, 15000);
+  }
+
+  // ---------- 4. Propriocepție: Desenează pe întuneric ----------
+  function runDraw() {
+    show('p-draw');
+    phase = 'draw';
+    const canvas = $('#p-draw-canvas');
+    const size = Math.min(window.innerWidth - 32, 360);
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    canvas.style.width = size + 'px';
+    canvas.style.height = size + 'px';
+    const cctx = canvas.getContext('2d');
+    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const shape = CC.makeShape();
+    const cx = size / 2, cy = size / 2, unit = 0.42 * size;
+    const toPx = (p) => ({ x: cx + p.x * unit, y: cy + p.y * unit });
+
+    let perim = 0;
+    for (let i = 0; i < shape.length; i++) {
+      const a = shape[i], b = shape[(i + 1) % shape.length];
+      perim += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+
+    // Faza de memorare (2 s)
+    $('#p-draw-title').textContent = 'Memorează forma (2 s)';
+    $('#p-draw-note').textContent = 'Privește forma și punctul verde de pornire.';
+    cctx.fillStyle = '#111216';
+    cctx.fillRect(0, 0, size, size);
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60a5fa';
+    cctx.strokeStyle = accent;
+    cctx.lineWidth = 3.5;
+    cctx.lineJoin = 'round';
+    cctx.beginPath();
+    shape.forEach((p, i) => {
+      const q = toPx(p);
+      if (i === 0) cctx.moveTo(q.x, q.y); else cctx.lineTo(q.x, q.y);
+    });
+    cctx.closePath();
+    cctx.stroke();
+
+    // Săgeată scurtă pe prima latură + punct verde la vârful 0
+    const p0 = toPx(shape[0]), p1 = toPx(shape[1]);
+    const ang = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    const mx = p0.x + (p1.x - p0.x) * 0.45, my = p0.y + (p1.y - p0.y) * 0.45;
+    cctx.fillStyle = '#22c55e';
+    cctx.beginPath();
+    cctx.arc(p0.x, p0.y, 7, 0, Math.PI * 2);
+    cctx.fill();
+    cctx.beginPath();
+    cctx.moveTo(mx + 8 * Math.cos(ang), my + 8 * Math.sin(ang));
+    cctx.lineTo(mx - 6 * Math.cos(ang - 0.6), my - 6 * Math.sin(ang - 0.6));
+    cctx.lineTo(mx - 6 * Math.cos(ang + 0.6), my - 6 * Math.sin(ang + 0.6));
+    cctx.closePath();
+    cctx.fill();
+
+    let path = [], drawing = false, done = false;
+    let idleTimer = null, drawTimer = null, memTimer = null;
+
+    const cleanup = () => {
+      clearTimeout(memTimer);
+      clearTimeout(idleTimer);
+      clearTimeout(drawTimer);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    };
+
+    const endDraw = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      data.draw = { shape, path, shownMs: 2000 };
+      finish();
+    };
+
+    const toUnit = (ev) => {
+      const r = canvas.getBoundingClientRect();
+      return {
+        x: (ev.clientX - r.left - cx) / unit,
+        y: (ev.clientY - r.top - cy) / unit,
+        t: ev.timeStamp || performance.now(),
+      };
+    };
+
+    const onDown = (e) => {
+      e.preventDefault();
+      if (done) return;
+      clearTimeout(idleTimer);
+      path = [toUnit(e)];
+      drawing = true;
+      clearTimeout(drawTimer);
+      drawTimer = setTimeout(endDraw, 6000);
+    };
+
+    const onMove = (e) => {
+      if (!drawing || done) return;
+      const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ev of (list.length ? list : [e])) path.push(toUnit(ev));
+    };
+
+    const onUp = () => {
+      if (!drawing || done) return;
+      drawing = false;
+      let len = 0;
+      for (let i = 1; i < path.length; i++) len += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+      if (len > 0.30 * perim) {
+        endDraw();
+      } else {
+        path = [];
+        clearTimeout(drawTimer);
+      }
+    };
+
+    memTimer = setTimeout(() => {
+      cctx.fillStyle = '#000';
+      cctx.fillRect(0, 0, size, size);
+      $('#p-draw-title').textContent = 'Redesenează pe întuneric';
+      $('#p-draw-note').textContent = 'Redesenează forma din memorie, dintr-o singură linie, pornind din punctul verde. Nu vei vedea urma.';
+      canvas.addEventListener('pointerdown', onDown, { passive: false });
+      canvas.addEventListener('pointermove', onMove, { passive: false });
+      canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('pointercancel', onUp);
+      idleTimer = setTimeout(endDraw, 8000);
+    }, 2000);
+  }
+
   async function finish() {
     phase = 'done';
     window.removeEventListener('devicemotion', onMotion);
     window.removeEventListener('deviceorientation', onOrient);
+    stopMic();
     const res = CC.analyzeBody(data);
-    let code;
-    try {
-      code = await CC.makeCode(ctx.secret, ctx.nonce, res.score);
-    } catch {
-      return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
+    const tone = res.score >= 0.65 ? 'human' : res.score >= 0.4 ? 'unsure' : 'bot';
+
+    if (ctx.mode === 'solo') {
+      $('#p-code').hidden = true;
+      $('#p-code-note').hidden = true;
+      $('#p-done-title').textContent = 'Rezultat';
+      const vSolo = $('#p-verdict-solo');
+      vSolo.hidden = false;
+      vSolo.className = 'verdict-big ' + tone;
+      const label = res.score >= 0.65 ? 'Om' : res.score >= 0.4 ? 'Incert' : 'Bot probabil';
+      vSolo.textContent = `${label} · ${Math.round(res.score * 100)}/100`;
+    } else {
+      let code;
+      try {
+        code = await CC.makeCode(ctx.secret, ctx.nonce, res.score);
+      } catch {
+        return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
+      }
+      $('#p-verdict-solo').hidden = true;
+      $('#p-code').hidden = false;
+      $('#p-code-note').hidden = false;
+      $('#p-done-title').textContent = 'Introdu codul pe calculator';
+      $('#p-code').textContent = code;
     }
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
-    $('#p-code').textContent = code;
 
     const box = $('#p-features');
     box.replaceChildren();
     const head = document.createElement('div');
     head.className = 'layer-head';
-    head.innerHTML = '<span class="layer-title">Senzori</span>';
+    head.innerHTML = '<span class="layer-title">Senzori și corp</span>';
     const sc = document.createElement('span');
-    const tone = res.score >= 0.65 ? 'human' : res.score >= 0.4 ? 'unsure' : 'bot';
     sc.className = 'layer-score ' + tone;
     sc.textContent = Math.round(res.score * 100);
     head.append(sc);

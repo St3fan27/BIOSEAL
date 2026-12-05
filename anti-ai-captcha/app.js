@@ -34,9 +34,9 @@ const DILEMMAS = [
     left: 'Deloc, îl acopăr', right: 'Complet, spun adevărul' },
 ];
 const ALL_DILEMMAS = DILEMMAS.map((d) => d.id);
-// 'body' se rezolvă la 'phone' dacă există un telefon legat, altfel la 'ball' (labirint).
+// 'body' se rezolvă mereu la 'phone' (QR pe calculator). Labirintul rămâne ca alternativă manuală.
 const FULL_STEPS = ['type', 'dilemma', 'body'];
-const bodyStep = () => (profile.phone ? 'phone' : 'ball');
+const bodyStep = () => 'phone';
 const resolveSteps = (list) => list.map((s) => (s === 'body' ? bodyStep() : s));
 const PHONE = { maxTries: 3, bonus: 1.2, pairMinScore: 0.5 };
 const PUBLIC_URL_KEY = 'cc_public_url';
@@ -763,13 +763,23 @@ function savePublicUrl() {
 
 // --- Pas de test ---
 function startPhoneStep() {
-  phoneCtx = { secret: profile.phone.secret, nonce: CC.randomToken(8) }; // nonce nou: un cod vechi nu poate fi refolosit
+  if (!profile.phone) {
+    phoneCtx = { secret: CC.randomToken(16), nonce: CC.randomToken(8), pairing: true };
+  } else {
+    phoneCtx = { secret: profile.phone.secret, nonce: CC.randomToken(8), pairing: false }; // nonce nou: un cod vechi nu poate fi refolosit
+  }
   state.phoneTries = 0;
-  const url = phoneUrl('c', profile.id, phoneCtx.nonce);
+  const url = phoneCtx.pairing
+    ? phoneUrl('pair', profile.id, phoneCtx.secret, phoneCtx.nonce)
+    : phoneUrl('c', profile.id, phoneCtx.nonce);
   renderQR($('#phone-qr'), url);
   $('#phone-link').textContent = url;
   $('#phone-code').value = '';
-  setMsg($('#phone-msg'), '');
+  if (!appBase()) {
+    setMsg($('#phone-msg'), 'Lipsește URL-ul public HTTPS. Setează-l din profil → „Leagă un telefon” sau folosește simularea.', 'info');
+  } else {
+    setMsg($('#phone-msg'), '');
+  }
   show('phone');
 }
 function finishPhoneStep(proof) {
@@ -780,7 +790,13 @@ function finishPhoneStep(proof) {
 }
 async function verifyPhoneStep() {
   const r = await CC.verifyCode(phoneCtx.secret, phoneCtx.nonce, $('#phone-code').value);
-  if (r.ok) return finishPhoneStep({ ok: true, score: r.score });
+  if (r.ok) {
+    if (phoneCtx.pairing && r.score >= PHONE.pairMinScore) {
+      profile.phone = { secret: phoneCtx.secret, linkedAt: clock(), firstScore: r.score };
+      saveProfile();
+    }
+    return finishPhoneStep({ ok: true, score: r.score });
+  }
   state.phoneTries++;
   if (state.phoneTries >= PHONE.maxTries) return finishPhoneStep({ ok: false, score: 0 });
   setMsg($('#phone-msg'), `Cod invalid. Mai ai ${PHONE.maxTries - state.phoneTries} ${PHONE.maxTries - state.phoneTries === 1 ? 'încercare' : 'încercări'}.`, 'bad');
@@ -968,7 +984,7 @@ function phoneLayer() {
     ? [
       feature('Semnătura telefonului legat', 'validă', 1, 'Codul a fost semnat de telefonul legat la cont, pentru această sesiune. Nu poate fi refolosit.'),
       feature('Senzorii telefonului', `${Math.round(p.score * 100)}/100`, p.score, p.score >= THRESHOLDS.human
-        ? 'Tremur fiziologic, reacții umane la comenzi aleatorii, giroscop consecvent cu orientarea.'
+        ? 'Tremur, reacții la comenzi aleatorii, recul fizic la atingeri, redesenare din memoria musculară.'
         : 'Semnalele senzorilor nu arată ca ale unui telefon ținut în mână.'),
     ]
     : [feature('Semnătura telefonului legat', 'invalidă', 0.05, `${PHONE.maxTries} coduri greșite. Codul nu a venit de la telefonul legat.`)];
@@ -1070,6 +1086,28 @@ function renderChrome() {
       h('span', { class: 'p-time' }, 'Demo:'), advBtn, takeBtn, resetBtn,
       days ? h('span', { class: 'p-time' }, `Timp simulat: +${days} ${days === 1 ? 'zi' : 'zile'}`) : null),
   );
+  renderPhoneCta();
+}
+
+function renderPhoneCta() {
+  const qrEl = $('#solo-qr');
+  const linkEl = $('#solo-link');
+  const openEl = $('#solo-open');
+  if (!qrEl || !linkEl || !openEl) return;
+  const isMobile = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 768;
+  if (isMobile) {
+    qrEl.hidden = true;
+    linkEl.hidden = true;
+    openEl.hidden = false;
+    openEl.href = 'phone.html';
+  } else {
+    const url = appBase() ? appBase() + 'phone.html' : '';
+    qrEl.hidden = false;
+    linkEl.hidden = false;
+    openEl.hidden = true;
+    renderQR(qrEl, url);
+    linkEl.textContent = url;
+  }
 }
 
 function phoneRow() {

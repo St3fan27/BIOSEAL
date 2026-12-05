@@ -37,7 +37,16 @@
       <div class="cards">
         <div class="card"><div class="card-k">01 · Prezență</div><p>Ritmul tastării și traiectoria mouse-ului. Semnale pasive, colectate în fundal.</p></div>
         <div class="card"><div class="card-k">02 · Valori</div><p>Micro-dileme morale. Contează ezitarea, polarizarea și consecvența, nu răspunsul.</p></div>
-        <div class="card"><div class="card-k">03 · Corp</div><p>Senzorii telefonului legat (tremur, reacții la comenzi aleatorii) sau, fără telefon, o bilă printr-un labirint.</p></div>
+        <div class="card"><div class="card-k">03 · Corp</div><p>Senzorii telefonului: tremur, 3 comenzi, reculul atingerilor (Newton) + microfon palmă/masă și desen pe întuneric (propriocepție).</p></div>
+      </div>
+      <div class="phone-cta" id="phone-cta">
+        <div class="qr-box" id="solo-qr"></div>
+        <div>
+          <div class="card-k">Fă testul pe telefon</div>
+          <p class="muted small">Scanează codul: tremur, comenzi, atingeri (Legea a III-a a lui Newton) și desen pe întuneric.</p>
+          <p class="mono small muted" id="solo-link"></p>
+          <a id="solo-open" class="btn-link" hidden>Începe testul pe acest telefon</a>
+        </div>
       </div>
       <p class="fine">Totul rulează local în browser. Profilul e pseudonim și e salvat doar pe acest dispozitiv.</p>
     </section>
@@ -125,10 +134,12 @@
       <h2>Dovedește că ții telefonul în mână</h2>
       <div class="pair-grid">
         <div class="qr-box" id="phone-qr"></div>
-        <ol class="pair-steps">
-          <li>Scanează codul QR cu telefonul legat.</li>
-          <li>Ține-l nemișcat 4 secunde, apoi execută cele 3 comenzi.</li>
-          <li>Introdu codul de pe telefon.</li>
+        <ol class="pair-steps" id="phone-steps">
+          <li>Scanează codul QR cu telefonul.</li>
+          <li>Ține telefonul nemișcat 4 secunde și execută cele 3 comenzi.</li>
+          <li>Atinge 5 puncte pe ecran cu telefonul ținut în palmă.</li>
+          <li>Memorează forma 2 s și redeseneaz-o pe întuneric.</li>
+          <li>Introdu codul afișat pe telefon.</li>
         </ol>
       </div>
       <p class="mono small muted" id="phone-link"></p>

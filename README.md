@@ -1,5 +1,6 @@
 # DB-Hackathon: Consciousness CAPTCHA
 
+> Hackathon 2080 · *Ești uman? CAPTCHA a murit, dovedește-o altfel.*
 > CAPTCHA-urile clasice testau dacă **vezi** ca un om. AI-ul le rezolvă azi mai bine decât noi.
 > Noi testăm dacă **decizi și exiști** ca un om și dacă ești **același om** care folosește de obicei contul.
 
@@ -11,11 +12,11 @@
 |---|---|---|---|
 | 1 | **Prezență** | Se mișcă și tastează ca un om? | Ritmul neregulat al tastării, curbura și accelerațiile mouse-ului, textul lipit |
 | 2 | **Valori** | Decide ca un om sau ca un model aliniat? | Micro-dileme morale: ezitare mai mare la cele grele, poziții clare (nu „50/50”), consecvență imperfectă la o întrebare reformulată |
-| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefonul legat: tremurul fiziologic al mâinii, reacții umane la 3 comenzi aleatorii, giroscop consecvent cu orientarea. Fără telefon: tremurul mâinii într-un labirint |
+| 3 | **Corp** | Există un corp fizic în spatele ecranului? | Telefon: tremur, 3 comenzi, recul la atingeri (Newton) + microfon palmă/masă, redesenare pe întuneric (propriocepție). Fără telefon: labirint |
 | 4 | **Reputație** | Contul s-a comportat uman în timp? | Istoricul testelor. Testul se scurtează de la complet la un singur click; protecții anti-farmare |
 | 5 | **Integritate** | E același om care folosește de obicei contul? | Amprenta comportamentală din ultimele 8 sesiuni (scor z pe 11 metrici). La abateri, teste suplimentare și cererea telefonului legat |
 
-Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot**). Fiecare semnal e explicat, deci verdictul nu e o cutie neagră.
+Fiecare sesiune primește un scor (≥ 65 **om**, 40–64 **incert**, < 40 **bot**). Fiecare semnal e explicat, deci verdictul nu e o cutie neagră. Fluxul principal este **calculator → cod QR → test pe telefon** (inclusiv legare automată la prima scanare), iar `phone.html` poate fi rulat și în **mod solo**, direct pe telefon, fără cod de pairing.
 
 ### Verificări propuse (din cercetare, încă neimplementate)
 
@@ -62,6 +63,39 @@ Detalii și clasamentul complet sunt în secțiunea [Cercetare](#cercetare-alte-
 Sinteza completă e în secțiunea [Cercetare](#cercetare-alte-teste-fizice-cu-telefonul--nfc). Concluzia pe scurt:
 - **cel mai mare câștig** vine din a lega telefonul de **calculatorul sesiunii**: comenzile afișate pe laptop, ritmul de atingeri sincronizat, consecvența fizică;
 - urmează **înlocuirea secretului din QR cu un passkey**, pentru că azi scorul poate fi falsificat de cine are secretul.
+
+## Testele de pe telefon
+
+Testul complet de pe telefon (~25 s) combină tremurul și comenzile de înclinare cu două probe noi de fizică și memorie musculară:
+
+### Legea a III-a a lui Newton (Touch + Accelerometru pe axa Z)
+- **Ce face utilizatorul:** atinge 5 puncte care apar la poziții și intervale aleatorii pe ecranul telefonului ținut în palmă.
+- **Ce măsurăm:** la fiecare `touchstart` (și `touchmove` / `touchend`), citim simultan `DeviceMotion` pe axa Z și suprafața de contact (`radiusX × radiusY`). Un deget real transmite un recul fizic în 0–100 ms; măsurăm raportul semnal/zgomot (SNR) între fereastra post-atingere `[0, 100] ms` și fereastra pre-atingere `[-200, -20] ms`, comparat cu percentila 90 a 20 de ferestre de control aleatorii din aceeași fază. Verificăm și `isTrusted`, variația ariei între atingeri și aplatizarea perniței degetului (`areaMax / area0`).
+- **De ce blochează AI-ul:** un script sau click injectat software are recul zero, suprafață constantă și adesea `isTrusted = false`.
+
+### Microfon: palmă vs. masă
+- **De ce funcționează:** când telefonul e ținut în palmă, carnea amortizează impactul atingerii (energie înaltă mică, ecou scurt). Când e sprijinit pe o masă sau pe un suport rigid, atingerea produce un „clic” dur cu energie înaltă și reverberație mai lungă, iar tremurul pre-atingere scade sub `0,004 m/s²`.
+- **Confidențialitate:** sunetul este procesat în timp real în `AudioContext` (doar RMS și energie de înaltă frecvență); nu se înregistrează și nu se trimite nimic.
+
+### Adaptare la vehicule (mașină, tren, mers)
+- În faza de nemișcare (4 s), sistemul calculează vibrația de înaltă frecvență și balansul lent; dacă depășesc pragurile (`vib > 0,15` sau `sway > 0,35 m/s²`), mediul este marcat ca **vehicul / mers detectat**.
+- Ponderea tremurului scade la 30% (scor neutru 0,5), reculul și microfonul se raportează dinamic la zgomotul local din ferestrele de control, iar benzile de eroare la desen se lărgesc cu `+0,10`.
+
+### Propriocepție („Desenează pe întuneric”)
+- **Ce face utilizatorul:** aplicația afișează 2 secunde o formă abstractă cu 6–7 colțuri (inclusiv colțuri concave) și un punct verde de pornire, apoi ecranul devine complet negru și utilizatorul redesenează forma din memoria musculară, fără să vadă urma.
+- **Ce măsurăm (aliniere Procrustes):**
+  - **Asemănarea cu forma:** un om real are o derivă naturală în **banda umană** de eroare `0,08–0,40` (`0,08–0,50` în vehicul). Prea perfect (`< 0,03`) trădează un bot care a copiat coordonatele; prea diferit (`> 0,65`) trădează zgomot aleatoriu.
+  - **Închiderea formei:** fără feedback vizual, oamenii ratează punctul de pornire cu `6–35%` din diagonală.
+  - **Încetinirea în colțuri:** conform legii puterii 2/3 a mișcării umane, mâna încetinește în colțurile cu curbură mare; un bot cu viteză constantă și zgomot random pică acest raport.
+
+### Ponderile testului de pe telefon
+
+| Semnal | Pondere |
+|---|---|
+| Tremur fiziologic + frecvență (scade ×0,3 în vehicul) | 20% (15% + 5%) |
+| 3 comenzi aleatorii (reacție, execuție, giroscop ↔ orientare) | 30% (10% + 10% + 10%) |
+| Newton: recul axa Z (15%) + suprafață contact (7%) + microfon palmă/masă (8%) | 30% |
+| Propriocepție: asemănare (8%) + închidere (6%) + încetinire în colțuri (6%) | 20% |
 
 ---
 
@@ -131,9 +165,9 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 2. Telefonul scanează codul, salvează secretul și face primul test de senzori.
 3. Telefonul afișează un cod de 8 caractere (`XXXX-XXXX`), care se introduce pe calculator. Legarea reușește doar dacă semnătura e validă și senzorii arată o mână reală (scor ≥ 50).
 
-**La fiecare test,** pasul „Corp” se face cu telefonul în loc de labirint:
+**La fiecare test,** pasul „Corp” se face cu telefonul (inclusiv cu legare automată la prima scanare, dacă nu există deja un telefon legat):
 1. Calculatorul afișează un cod QR cu un **nonce nou** (un număr de unică folosință).
-2. Pe telefon, utilizatorul **ține telefonul nemișcat 4 secunde** (tremur), apoi execută **3 comenzi aleatorii**: înclină stânga/dreapta, ridică vertical, culcă orizontal.
+2. Pe telefon, utilizatorul **ține telefonul nemișcat 4 secunde** (tremur + calibrare mediu), execută **3 comenzi aleatorii**, atinge **5 puncte** (Newton + microfon palmă/masă) și **redesenează pe întuneric** o formă memorată 2 s.
 3. Telefonul analizează local datele și trimite doar **scorul, semnat**: `cod = scor (7 biți) + HMAC-SHA256(secret, nonce|scor)` trunchiat la 33 de biți, scris în base32 Crockford.
 4. Calculatorul verifică semnătura. Un cod nu poate fi falsificat fără secret și nu poate fi refolosit, pentru că nonce-ul se schimbă.
 
@@ -144,6 +178,9 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 | Timp de reacție la comenzi | Reacții instantanee (< 120 ms), imposibile pentru un om |
 | Comenzi aleatorii executate | Scripturi care nu pot ști ce urmează |
 | Consecvență giroscop ↔ orientare | Orientare schimbată fără rotație fizică, tipic pentru emulatoare și date falsificate |
+| Recul fizic pe axa Z + suprafață de contact (`radiusX × radiusY`) | Click-uri injectate software (`isTrusted = false`, recul 0, arie fixă) |
+| Microfon palmă vs. masă | Telefon sprijinit pe o suprafață rigidă în loc să fie ținut în palmă |
+| Propriocepție (Procrustes, închidere, încetinire în colțuri) | Boți care copiază coordonatele exacte sau adaugă zgomot artificial |
 
 **Efecte asupra contului:**
 - reputația crește ×1,2 cu un corp verificat;
@@ -169,7 +206,7 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 - **Poate cineva să-și crească reputația pe nedrept?:** grafic cu 5 conturi simulate pe 20 de teste.
 - **Avansează timpul cu o zi:** arată urcarea de nivel fără să aștepți.
 - **Preia contul altcuiva:** încarcă un cont cu istoricul altei persoane. Faceți un test și sistemul ar trebui să ceară verificare de integritate.
-- **Simulează un telefon / telefon real / emulator:** generează date de senzori sintetice și un cod semnat real, ca fluxul cu telefon să poată fi arătat și fără hosting.
+- **Simulează un telefon / telefon real / emulator:** generează date de senzori sintetice (inclusiv atingeri Newton, microfon și desen pe întuneric) și un cod semnat real, ca fluxul cu telefon să poată fi arătat și fără hosting.
 
 ## Structura
 
@@ -177,9 +214,9 @@ Scorul final dă trei verdicte: **Om** (≥ 65), **Incert** (40–64, care cere 
 anti-ai-captcha/
 ├── index.html         # calculator: profil, tastare, dileme, labirint/telefon, verdict, simulare
 ├── app.js             # straturi, scoruri, reputație, integritate, legarea telefonului
-├── phone.html         # pagina de telefon: tremur + comenzi aleatorii → cod semnat
-├── phone.js
-├── shared.js          # comun: HMAC/coduri, analiza senzorilor, date sintetice
+├── phone.html         # pagina de telefon: tremur + comenzi + atingeri Newton + desen pe întuneric → cod/verdict
+├── phone.js           # senzori, microfon (palmă vs. masă), touch, canvas propriocepție
+├── shared.js          # comun: HMAC/coduri, analiza senzorilor/Newton/Procrustes, date sintetice
 ├── style.css          # temă luminoasă/întunecată, responsive
 └── vendor/qrcode.min.js   # qrcode-generator 1.4.4 (MIT), inclus local ca să meargă offline
 ```
@@ -193,7 +230,7 @@ Tot ce ține de configurare e la începutul fișierului `app.js`: `DILEMMAS`, `W
 - **Profilul e salvat doar în browser** (`localStorage`). În producție e nevoie de un server, de legarea de dispozitiv (passkeys / attestation) și de proof of personhood.
 - **Amprenta comportamentală e o dată biometrică.** Cere consimțământ explicit, stocare criptată și conformitate GDPR.
 - **Accesibilitatea:** persoanele cu dizabilități motorii nu trebuie blocate de stratul „Corp”. Ar fi nevoie de o alternativă.
-- **Telefon:** secretul ajunge pe telefon prin QR (oricine fotografiază codul îl poate copia) și stă în `localStorage`. În producție, telefonul ar trebui să genereze o cheie proprie (WebAuthn / passkey, cu atestare hardware), iar rezultatul să ajungă la server direct, nu printr-un cod tastat. Un atacator cu un telefon real ținut de un om trece testul. Telefonul dovedește un corp, nu intenția lui.
+- **Telefon, microfon și senzori:** secretul ajunge pe telefon prin QR (oricine fotografiază codul îl poate copia) și stă în `localStorage`. Microfonul cere permisiune explicită de la utilizator, iar `Touch.radiusX` / `radiusY` pot lipsi pe unele iPhone-uri sau browsere. Pragurile pentru palmă/masă și detectarea vehiculelor sunt euristice, calibrate pe date sintetice. În producție, telefonul ar trebui să genereze o cheie proprie (WebAuthn / passkey, cu atestare hardware), iar rezultatul să ajungă la server direct. Un atacator cu un telefon real ținut de un om plătit trece în continuare testele fizice. Telefonul dovedește un corp, nu intenția lui.
 
 ## Cercetare: alte teste fizice cu telefonul / NFC
 
