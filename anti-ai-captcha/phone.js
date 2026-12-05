@@ -76,50 +76,91 @@
   }
 
   const activeList = CC.activeTests();
-  // Testul ales de laptop (sau de admin) vine în QR (&x=); altfel primul test activ.
+  // Testul ales de laptop (sau din profil) vine în QR (&x=); altfel primul test activ.
   const chosen = CC.testById(params.get('x') || '');
-  const currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
-  $('#p-test-badge').innerHTML = '';
-  $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
-    `${chosen ? (ctx.mode === 'solo' ? 'Test ales' : 'Test cerut de laptop') : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
+  let currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
+  let activeTestId = currentTest.id;
+  let soloAttempts = [];
 
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
     : ctx.mode === 'test' ? `Verificare · ${ctx.acct}` : 'Verificare pe telefon';
-  // Titlurile urmează testul ales (aburire / ochi viu / ritm), nu sunt fixe.
-  const isIris = currentTest.id === 'iris';
-  const isRhythm = currentTest.id === 'rhythm';
-  const shortTitle = isIris ? 'Ochi viu' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii';
-  const testTitle = isIris ? 'Testul „Ochi viu”' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii camerei';
-  $('#p-title').textContent = ctx.mode === 'pair' ? `Leagă telefonul · ${shortTitle}` : testTitle;
-  $('#p-breath-title').textContent = testTitle;
-  document.title = `Verificare corporală · ${shortTitle}`;
-  if (isIris) $('#p-code-note').textContent = 'Codul conține semnate scorul, reacția pupilei și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
-  if (isRhythm) {
-    $('#p-code-note').textContent = 'Codul conține semnate scorul testului cu ritm și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
-    const tl = document.querySelector('#p-intro .timeline');
-    if (tl) tl.innerHTML = '<li><span class="n">1</span><span>Bate pe ecran <b>odată</b> cu ritmul (vibrație sau sunet)</span><span class="s">~9 s</span></li>'
-      + '<li><span class="n">2</span><span>Ascultă un ritm scurt de două ori, apoi <b>repetă-l din memorie</b></span><span class="s">2 ritmuri</span></li>'
-      + '<li><span class="n">3</span><span>Ține telefonul în mână tot timpul</span><span class="s">~25 s</span></li>';
-    $('#p-start').textContent = 'Începe testul (~25 s)';
-    $('#p-note').textContent = Ritm.canVibrate()
-      ? 'Ritmul vine prin vibrație. Atingerile și senzorii de mișcare sunt analizați local pe telefon.'
-      : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Atingerile și senzorii de mișcare sunt analizați local.';
-  }
-  $('#p-lead').textContent = isRhythm
-    ? 'Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: noi măsurăm CUM greșești ritmul, nu cât de bine îl ții.'
-    : currentTest.id === 'iris'
-    ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
-    : ctx.mode === 'pair'
-      ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
-      : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
-  if (!window.isSecureContext) {
-    $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar browserul blochează camera și microfonul.';
+
+  function applyPhoneIntroUi(testId, noticeText = null) {
+    const t = CC.testById(testId) || CC.TESTS[0];
+    currentTest = t;
+    activeTestId = t.id;
+    const isIris = t.id === 'iris';
+    const isRhythm = t.id === 'rhythm';
+    const shortTitle = isIris ? 'Ochi viu' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii';
+    const testTitle = isIris ? 'Testul „Ochi viu”' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii camerei';
+    $('#p-title').textContent = ctx.mode === 'pair' ? `Leagă telefonul · ${shortTitle}` : testTitle;
+    $('#p-breath-title').textContent = testTitle;
+    document.title = `Verificare corporală · ${shortTitle}`;
+    $('#p-test-badge').innerHTML = '';
+    $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
+      `${chosen || ctx.mode === 'solo' ? (ctx.mode === 'solo' ? 'Test ales' : 'Test cerut de laptop') : `Test activ (1/${activeList.length} în ciclu)`}: ${t.short} · ${t.duration}`);
+    $('#p-code-note').textContent = isIris
+      ? 'Codul conține semnate scorul, reacția pupilei, culoarea irisului și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.'
+      : isRhythm
+        ? 'Codul conține semnate scorul, parametrii ritmului și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.'
+        : 'Codul conține semnate scorul, telemetria aburirii și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
+    $('#p-start').textContent = `Începe testul (${t.duration})`;
+    $('#p-lead').textContent = isRhythm
+      ? 'Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: noi măsurăm CUM greșești ritmul, nu cât de bine îl ții.'
+      : isIris
+        ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
+        : ctx.mode === 'pair'
+          ? 'Faci un singur test (~15 s): aburești lentila frontală cu aer cald. Codul rezultat leagă telefonul și trimite raportul pe laptop.'
+          : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
+    if (isRhythm) {
+      $('#p-note').textContent = Ritm.canVibrate()
+        ? 'Ritmul vine prin vibrație. Atingerile și senzorii de mișcare sunt analizați local pe telefon; nimic nu se trimite pe server fără confirmarea ta.'
+        : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Analiza e locală; nimic nu se trimite pe server fără confirmarea ta.';
+    } else {
+      $('#p-note').textContent = 'Camera și microfonul sunt analizate local pe telefon; nimic nu e trimis pe server fără confirmarea ta.';
+    }
+    if (!window.isSecureContext) {
+      $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar browserul blochează camera și microfonul.';
+    }
+    if (CC.renderTestGuide) CC.renderTestGuide($('#p-guide'), activeTestId, { device: 'phone' });
+    const nEl = $('#p-intro-notice');
+    if (nEl) { nEl.hidden = !noticeText; nEl.textContent = noticeText || ''; }
+    renderPhoneZonePicker();
   }
 
-  // ---------- Stare sesiune telefon ----------
-  let soloAttempts = [];
-  let activeTestId = currentTest.id;
+  function renderPhoneZonePicker() {
+    const picker = $('#p-zone-picker');
+    if (!picker) return;
+    if (ctx.mode !== 'solo') { picker.hidden = true; return; }
+    picker.hidden = false;
+    picker.replaceChildren();
+    const zones = [
+      { id: 'breath', label: '👄 Gură · Aburire' },
+      { id: 'iris', label: '👁 Ochi · Iris' },
+      { id: 'rhythm', label: '✋ Palmă · Ritm' },
+    ];
+    for (const z of zones) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'seg-btn' + (activeTestId === z.id ? ' on' : '');
+      b.textContent = z.label;
+      b.addEventListener('click', () => { soloAttempts = []; applyPhoneIntroUi(z.id); });
+      picker.append(b);
+    }
+    const rndBtn = document.createElement('button');
+    rndBtn.type = 'button';
+    rndBtn.className = 'seg-btn';
+    rndBtn.textContent = '🎲 Test aleatoriu';
+    rndBtn.addEventListener('click', () => {
+      soloAttempts = [];
+      const nextT = CC.pickRandomTest(activeTestId);
+      applyPhoneIntroUi(nextT.id, `Test ales aleatoriu: ${nextT.short}. Citește pașii de mai jos și apasă Începe.`);
+    });
+    picker.append(rndBtn);
+  }
+
+  applyPhoneIntroUi(activeTestId);
 
   // ---------- Modul 1 (ACTIV): Testul aburirii ----------
   async function runBreathTest(noticeText = null) {
@@ -267,7 +308,7 @@
       CC.renderDatasetPanel($('#p-err-ds'), dsId, { prefix: `set-date-telefon-${user || 'solo'}` });
       return;
     }
-    finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: null, title: 'Ochi viu', retry: runPupilTest, raw: out.pupil });
+    finishTest(sum, { hasCam: (out.pupil.frames || []).length >= 20, hasMic: false, tel: sum.tel, eye: sum.eye, title: 'Ochi viu', retry: runPupilTest, raw: out.pupil });
   }
 
   // ---------- Modul: Ritm tactil (vibrație / sunet + atingeri), vezi rhythm.js ----------
@@ -347,7 +388,7 @@
       recordPhone({ test: 'rhythm', title: 'Ritm tactil', result: 'reluare', sum, raw: out.rec, message: sum.message });
       return runRhythmTest(sum.message);
     }
-    finishTest(sum, { hasCam: false, hasMic: false, hasMotion: out.rec.hasMotion, tel: null, title: 'Ritm tactil', retry: runRhythmTest, raw: out.rec, rhythm: sum });
+    finishTest(sum, { hasCam: false, hasMic: false, hasMotion: out.rec.hasMotion, tel: sum.tel, title: 'Ritm tactil', retry: runRhythmTest, raw: out.rec, rhythm: sum });
   }
 
   // Hartă modulară de teste: când se activează teste noi în CC.TESTS, ele se leagă aici.
@@ -366,17 +407,53 @@
     });
   }
 
-  // Finalul comun al oricărui test: confirmare în modul solo, verdict sau cod semnat pentru laptop.
+  // Finalul comun al oricărui test: comparație cu istoricul contului, confirmare în modul solo, verdict sau cod semnat.
+  function phonePastSamples(testId) {
+    if (!user) return [];
+    const acc = Auth.get(user);
+    if (!acc) return [];
+    const fromBody = (acc.bodyResults || [])
+      .filter((x) => x.test === testId && x.tone === 'human' && (x.tel || x.eye))
+      .map((x) => ({ ...(x.tel || {}), ...(x.eye ? { irisHue: x.eye.hue, irisSat: Math.round((x.eye.sat || 0) * 100), irisLum: Math.round((x.eye.lum || 0) * 100), irisCx: x.eye.cx, irisCy: x.eye.cy, eyeName: x.eye.name, eyeContrast: x.eye.contrast } : {}) }));
+    if (fromBody.length) return fromBody;
+    return ((acc.profile && acc.profile.testStats && acc.profile.testStats[testId]) || []);
+  }
+
   async function finishTest(sum, o) {
     const dsId = recordPhone({ test: activeTestId, title: o.title, result: 'verdict', sum, raw: o.raw });
-    // În modul solo, dacă primul test nu e convingător (< 65/100), cerem automat al doilea test.
-    if (ctx.mode === 'solo' && soloAttempts.length === 0 && sum.score < 0.65) {
-      soloAttempts.push(sum);
-      return o.retry(`Scor la primul test: ${Math.round(sum.score * 100)}/100. Nu suntem încă convinși că ești om — mai fă un test de confirmare.`);
+    const mergedTel = {
+      ...(o.tel || sum.tel || {}),
+      ...(o.eye ? {
+        irisHue: o.eye.hue, irisSat: Math.round((o.eye.sat || 0) * 100), irisLum: Math.round((o.eye.lum || 0) * 100),
+        irisCx: o.eye.cx, irisCy: o.eye.cy, irisR: o.eye.r, irisG: o.eye.g, irisB: o.eye.b,
+        eyeName: o.eye.name, eyeContrast: o.eye.contrast,
+      } : {}),
+    };
+    const cmp = Object.keys(mergedTel).length && CC.compareTestHistory
+      ? CC.compareTestHistory(activeTestId, mergedTel, phonePastSamples(activeTestId), 'phone')
+      : null;
+    const feats = [...(sum.features || [])];
+    let adjScore = sum.score;
+    if (cmp) {
+      feats.push(cmp.feature);
+      if (cmp.eyeCmp) feats.push(cmp.eyeCmp.feature);
+      if (cmp.ready) adjScore = Math.max(0, Math.min(1, 0.8 * adjScore + 0.2 * cmp.feature.score));
+    }
+    const evalSum = { ...sum, score: adjScore, features: feats, tel: Object.keys(mergedTel).length ? mergedTel : sum.tel, eye: o.eye || sum.eye || null, personal: cmp };
+
+    // În modul solo, dacă primul test nu e convingător (< 65/100 sau diferă suspect de istoric), afișăm ghidul pentru al 2-lea test.
+    if (ctx.mode === 'solo' && soloAttempts.length === 0 && (evalSum.score < 0.65 || (cmp && cmp.suspicious))) {
+      soloAttempts.push(evalSum);
+      const nextT = CC.pickRandomTest(activeTestId);
+      applyPhoneIntroUi(nextT.id, cmp && cmp.eyeMismatch
+        ? `Culoarea irisului diferă de istoricul tău. Fă un test suplimentar (${nextT.short}) — citește pașii de mai jos.`
+        : `Scor la primul test: ${Math.round(evalSum.score * 100)}/100. Mai fă un test de confirmare (${nextT.short}) — citește pașii de mai jos.`);
+      show('p-intro');
+      return;
     }
 
-    soloAttempts.push(sum);
-    let finalScore = sum.score;
+    soloAttempts.push(evalSum);
+    let finalScore = evalSum.score;
     if (ctx.mode === 'solo' && soloAttempts.length === 2) {
       const s1 = soloAttempts[0].score, s2 = soloAttempts[1].score;
       finalScore = s2 >= 0.65 ? Math.max(0.65, 0.35 * s1 + 0.65 * s2) : 0.5 * s1 + 0.5 * s2;
@@ -401,12 +478,13 @@
       $('#p-verdict-sub').textContent = soloAttempts.length > 1
         ? `Runda 1: ${Math.round(soloAttempts[0].score * 100)}/100 · Runda 2: ${Math.round(soloAttempts[1].score * 100)}/100`
         : 'Validat din prima încercare.';
+      if ($('#p-random-again')) $('#p-random-again').hidden = false;
       if (user) {
         const acc = Auth.get(user);
         const hist = ((acc && acc.soloHistory) || []).concat({ t: Date.now(), score: pct, test: activeTestId }).slice(-30);
         const body = ((acc && acc.bodyResults) || []).concat({
-          t: Date.now(), test: activeTestId, score: finalScore, tone, features: compactFeatures(sum.features),
-          tel: sum.tel || null, source: 'Telefon (fără laptop)',
+          t: Date.now(), test: activeTestId, score: finalScore, tone, features: compactFeatures(evalSum.features),
+          tel: evalSum.tel || null, eye: evalSum.eye || null, source: 'Telefon (fără laptop)',
         }).slice(-40);
         Auth.update(user, { soloHistory: hist, bodyResults: body });
       }
@@ -414,20 +492,21 @@
       let code;
       try {
         const caps = (o.hasCam ? 32 : 0) | (o.hasMic ? 8 : 0) | (o.hasMotion ? 1 : 0);
-        code = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps, dev: CC.deviceTag(), tel: o.tel || undefined });
+        code = await CC.makeCode(ctx.secret, ctx.nonce, evalSum.score, { caps, dev: CC.deviceTag(), tel: evalSum.tel || undefined, testId: activeTestId });
       } catch {
         return fail('Nu am putut semna rezultatul', 'Browserul nu permite criptografia (WebCrypto) pe această pagină. Folosește HTTPS.');
       }
       $('#p-verdict-solo').hidden = true;
       $('#p-code').hidden = false;
       $('#p-code-note').hidden = false;
+      if ($('#p-random-again')) $('#p-random-again').hidden = true;
       $('#p-done-title').textContent = 'Introdu codul pe laptop';
       $('#p-code').textContent = code;
       lastCode = code;
       try {
         sessionStorage.setItem('cc_phone_last', JSON.stringify({
-          nonce: ctx.nonce, acct: ctx.acct, test: activeTestId, score: Math.round(sum.score * 100) / 100,
-          features: compactFeatures(sum.features), tel: sum.tel || null, t: Date.now(),
+          nonce: ctx.nonce, acct: ctx.acct, test: activeTestId, score: Math.round(evalSum.score * 100) / 100,
+          features: compactFeatures(evalSum.features), tel: evalSum.tel || null, eye: evalSum.eye || null, t: Date.now(),
         }));
       } catch { /* ignorat */ }
     }
@@ -445,7 +524,7 @@
     sc.textContent = String(pct);
     head.append(sc);
     box.append(head);
-    for (const f of sum.features) {
+    for (const f of evalSum.features) {
       const row = document.createElement('div');
       row.className = 'feat';
       const ft = f.score >= 0.65 ? 'human' : f.score >= 0.4 ? 'unsure' : 'bot';
@@ -492,7 +571,6 @@
 
   function start() {
     lastCode = null;
-    soloAttempts = [];
     const runner = RUNNERS[activeTestId] || runBreathTest;
     runner();
   }
@@ -553,7 +631,15 @@
 
   $('#p-start').addEventListener('click', start);
   $('#p-breath-retry').addEventListener('click', () => (RUNNERS[activeTestId] || runBreathTest)());
-  $('#p-retry').addEventListener('click', start);
+  $('#p-retry').addEventListener('click', () => { soloAttempts = []; applyPhoneIntroUi(activeTestId); show('p-intro'); });
+  if ($('#p-random-again')) {
+    $('#p-random-again').addEventListener('click', () => {
+      soloAttempts = [];
+      const nextT = CC.pickRandomTest(activeTestId);
+      applyPhoneIntroUi(nextT.id, `Test ales aleatoriu: ${nextT.short}. Citește pașii de mai jos și apasă Începe.`);
+      show('p-intro');
+    });
+  }
   $('#p-profile').addEventListener('click', openProfile);
   $('#p-err-retry').addEventListener('click', gate);
   gate();

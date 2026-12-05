@@ -513,7 +513,7 @@ function mount(host, data, opts = {}) {
   const back = el('button', 'b3-back', '← Înapoi la corp');
   back.type = 'button';
   back.hidden = true;
-  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe o zonă');
+  const hint = el('div', 'b3-hint', 'Trage pentru a roti · apasă pe ochi, gură sau palmă pentru testul acelei zone');
   const ctaWrap = el('div', 'b3-cta');
   ctaWrap.hidden = true;
   const panel = el('aside', 'b3-panel');
@@ -521,7 +521,13 @@ function mount(host, data, opts = {}) {
   const zoneToggle = el('button', 'b3-toggle on', 'Zone');
   zoneToggle.type = 'button';
   zoneToggle.title = 'Arată sau ascunde etichetele zonelor';
-  host.append(canvas, eyeCanvas, tagLayer, hud, zoneToggle, back, hint, ctaWrap, panel);
+  let randBtn = null;
+  if (opts.onRandomTest) {
+    randBtn = el('button', 'b3-rand', '🎲 Test aleatoriu');
+    randBtn.type = 'button';
+    randBtn.addEventListener('click', () => opts.onRandomTest());
+  }
+  host.append(canvas, eyeCanvas, tagLayer, hud, zoneToggle, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
 
   let renderer;
   try {
