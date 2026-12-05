@@ -795,6 +795,28 @@ function phoneUrl(kind, ...parts) {
   const acc = kind === 'pair' && currentUser ? '&acc=' + Auth.exportCreds(currentUser) : '';
   return `${base}phone.html#${kind}=${parts.join('.')}${acc}`;
 }
+// Testul pe care îl face telefonul la legare / verificarea periodică merge în QR, ca laptopul să știe ce a primit.
+const withTest = (url, testId) => (url && testId ? `${url}&x=${encodeURIComponent(testId)}` : url);
+
+// Testul făcut pe telefon la legare sau la verificarea periodică e un test real: îl salvăm în istoric
+// și la zona lui de pe manechin (abur → gură, ochi viu → ochi, ritm → palmă). Reputația nu se schimbă aici.
+function recordPhoneTest(r, testId, source) {
+  const t = CC.testById(testId || '');
+  if (!t) return;
+  const tone = r.score >= THRESHOLDS.human ? 'human' : r.score >= THRESHOLDS.unsure ? 'unsure' : 'bot';
+  const eye = t.id === 'iris' && window.BodyData ? BodyData.eyeFromTel(r.tel) : null;
+  profile.zoneLast = profile.zoneLast || {};
+  profile.zoneLast[t.id] = {
+    t: clock(), score: r.score, tone, source, tel: r.tel || null, eye,
+    features: featuresFromTel(r.tel, r.score, t.id).map((f) => ({ name: f.name, value: f.value, score: f.score, note: f.note })),
+  };
+  if (eye && eye.name && tone !== 'bot') profile.eyeColor = { ...eye, t: clock() };
+  profile.history.push({
+    t: clock(), score: Math.round(r.score * 100), tone, gain: 0, fp: {}, integrity: 'n/a', phone: Math.round(r.score * 100),
+    escalated: false, spot: false, integrityRun: false, test: t.id, link: true,
+  });
+  if (profile.history.length > 60) profile.history.shift();
+}
 function renderQR(el, url) {
   el.replaceChildren();
   if (!url) {
@@ -876,8 +898,9 @@ function recordDevice(r, kind) {
 let checkCtx = null;
 function prepareCheck(force) {
   if (!force && checkCtx && checkCtx.user === currentUser) return;
-  checkCtx = { user: currentUser, secret: profile.phone.secret, nonce: CC.randomToken(8) };
-  renderQR($('#check-qr'), phoneUrl('c', profile.id, checkCtx.nonce));
+  const lt = CC.pickNextTest(0);
+  checkCtx = { user: currentUser, secret: profile.phone.secret, nonce: CC.randomToken(8), testId: lt.id };
+  renderQR($('#check-qr'), withTest(phoneUrl('c', profile.id, checkCtx.nonce), lt.id));
   $('#check-code').value = '';
   setMsg($('#check-msg'), '');
   $('#check-admin').hidden = !isAdmin();
@@ -886,7 +909,7 @@ function prepareCheck(force) {
     + (p.caps != null ? ` · Senzori data trecută: ${capsSummary(p.caps)}` : '');
 }
 async function verifyCheck() {
-  const r = await CC.verifyCode(checkCtx.secret, checkCtx.nonce, $('#check-code').value);
+  const r = await CC.verifyCode(checkCtx.secret, checkCtx.nonce, $('#check-code').value, { testId: checkCtx.testId });
   if (!r.ok) { setMsg($('#check-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod greșit. Scanează din nou codul de pe ecran.', 'bad'); return; }
   if (r.score < PHONE.checkMinScore) {
     profile.rep = clamp(profile.rep + PHONE.failPenalty, 0, 100);
@@ -900,6 +923,7 @@ async function verifyCheck() {
   if (cp) { prepareCheck(true); setMsg($('#check-msg'), cp, 'bad'); return; }
   const d = recordDevice(r, 'check');
   Object.assign(profile.phone, { lastCheck: clock(), dev: r.dev, caps: r.caps });
+  recordPhoneTest(r, checkCtx.testId, 'Telefon legat (verificare periodică)');
   saveProfile();
   checkCtx = null;
   setNotice(d.msg ? `Verificarea telefonului e gata. ${d.msg}` : 'Verificarea telefonului e gata ✓ Același telefon, iar senzorii necesari funcționează.', d.delta < 0 ? 'bad' : 'info');
@@ -916,8 +940,9 @@ function preparePair(force) {
     return;
   }
   if (!force && pairCtx && pairCtx.user === currentUser) return;
-  pairCtx = { user: currentUser, secret: CC.randomToken(16), nonce: CC.randomToken(8) };
-  const url = phoneUrl('pair', profile.id, pairCtx.secret, pairCtx.nonce);
+  const lt = CC.pickNextTest(0);
+  pairCtx = { user: currentUser, secret: CC.randomToken(16), nonce: CC.randomToken(8), testId: lt.id };
+  const url = withTest(phoneUrl('pair', profile.id, pairCtx.secret, pairCtx.nonce), lt.id);
   renderQR($('#pair-qr'), url);
   $('#pair-link').textContent = url;
   $('#pair-url-box').hidden = location.protocol === 'https:';
@@ -931,7 +956,7 @@ function openPair() {
   toProfile();
 }
 async function verifyPair() {
-  const r = await CC.verifyCode(pairCtx.secret, pairCtx.nonce, $('#pair-code').value);
+  const r = await CC.verifyCode(pairCtx.secret, pairCtx.nonce, $('#pair-code').value, { testId: pairCtx.testId });
   if (!r.ok) {
     setMsg($('#pair-msg'), r.reason === 'format' ? codeFormatMsg : 'Cod greșit. Verifică literele sau scanează din nou codul.', 'bad');
     return;
@@ -945,6 +970,7 @@ async function verifyPair() {
   if (cp) { preparePair(true); setMsg($('#pair-msg'), cp, 'bad'); return; }
   const d = recordDevice(r, 'link');
   profile.phone = { secret: pairCtx.secret, linkedAt: clock(), firstScore: r.score, dev: r.dev, caps: r.caps, lastCheck: clock() };
+  recordPhoneTest(r, pairCtx.testId, 'Telefon legat (testul de legare)');
   saveProfile();
   setMsg($('#pair-msg'), `Telefon legat ✓ (senzori ${Math.round(r.score * 100)}/100)${d.msg ? ' · ' + d.msg : ''}`, d.delta < 0 ? 'bad' : 'ok');
   setTimeout(renderChrome, 1000);
