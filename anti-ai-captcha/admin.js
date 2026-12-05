@@ -138,10 +138,12 @@
       const root = Auth.isRootAdmin(a.user);
       const admin = Auth.isAdmin(a.user);
       const self = a.user === me;
+      const viewOnly = !!(Auth.viewOnly && Auth.viewOnly(a.user)); // robot / om: protejate, nu se pot șterge sau modifica
 
       const badges = h('span', { class: 'a-badges' },
         root ? h('span', { class: 'admin-tag' }, 'Admin principal') : admin ? h('span', { class: 'admin-tag' }, 'Admin') : null,
         self ? h('span', { class: 'a-badge' }, 'tu') : null,
+        viewOnly ? h('span', { class: 'a-badge' }, 'Protejat · doar vizualizare') : null,
         p && p.watch > 0 ? h('span', { class: 'a-badge bad' }, 'în observație') : null);
 
       const now = Date.now() + ((p && p.timeOffset) || 0);
@@ -157,14 +159,18 @@
       ].filter(Boolean).join(' · ');
 
       const actions = h('div', { class: 'a-actions' });
+      // Conturile doar de vizualizare (robot / om) nu au acțiuni: nici adminii nu le pot șterge sau modifica.
+      if (viewOnly) {
+        actions.append(h('span', { class: 'muted small' }, 'Cont demo protejat: arată doar manechinul, nu poate fi șters, făcut admin sau modificat.'));
+      }
       // Rol
-      if (!root) {
+      if (!root && !viewOnly) {
         actions.append(admin
           ? h('button', { class: 'ghost sm', onclick: () => { Auth.setAdmin(a.user, false); notice(`„${a.user}” nu mai e admin.`); if (self) { gate(); } else renderUsers(); } }, 'Retrage admin')
           : h('button', { class: 'sm', onclick: () => { Auth.setAdmin(a.user, true); notice(`„${a.user}” e acum admin.`); renderUsers(); } }, 'Fă admin'));
       }
       // Telefon
-      actions.append(p && p.phone
+      if (!viewOnly) actions.append(p && p.phone
         ? h('button', { class: 'ghost sm', onclick: () => { setProfile(a.user, (q) => { q.phone = null; }); notice(`Telefonul lui „${a.user}” a fost dezlegat.`); } }, 'Dezleagă telefonul')
         : h('button', { class: 'ghost sm', onclick: () => {
           setProfile(a.user, (q) => {
@@ -175,18 +181,18 @@
           });
           notice(`„${a.user}” are acum un telefon simulat legat și poate face testul.`);
         } }, 'Leagă telefon simulat'));
-      if (p && p.phone) {
+      if (p && p.phone && !viewOnly) {
         actions.append(h('button', { class: 'ghost sm', title: 'La următoarea deschidere, contul trebuie să-și verifice telefonul', onclick: () => {
           setProfile(a.user, (q) => { q.phone.lastCheck = 1; });
           notice(`„${a.user}” trebuie să-și verifice telefonul la următoarea deschidere.`);
         } }, 'Cere verificarea acum'));
       }
       // Timp și profil
-      actions.append(
+      if (!viewOnly) actions.append(
         h('button', { class: 'ghost sm', title: 'Avansează timpul pentru acest cont (reputația se erodează după 7 zile)', onclick: () => setProfile(a.user, (q) => { q.timeOffset = (q.timeOffset || 0) + DAY; }) }, '+1 zi'),
         confirmBtn('Resetează profilul', () => { setProfile(a.user, (q) => { const ph = q.phone; Object.assign(q, ensureProfile({ user: a.user }), { phone: ph }); }); notice(`Profilul lui „${a.user}” a fost resetat (telefonul rămâne legat).`); }),
       );
-      if (!root && !self) {
+      if (!root && !self && !viewOnly) {
         actions.append(confirmBtn('Șterge contul', () => { Auth.remove(a.user); notice(`Contul „${a.user}” a fost șters de pe acest dispozitiv.`); renderUsers(); }));
       }
 
