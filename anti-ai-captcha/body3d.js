@@ -8,7 +8,7 @@
    Expune window.Body3D = { mount(el, data, opts) } și emite evenimentul „body3d-ready”.
    ============================================================ */
 import * as THREE from './vendor/three.module.min.js';
-import { buildBodyGeometry, JOINTS, PARTS } from './bodymesh.js';
+import { buildBodyGeometry, PARTS } from './bodymesh.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -127,12 +127,37 @@ function skinnedGlowMaterial() {
 // ============================================================
 //  Construcția manechinului: o singură suprafață netedă, cu schelet
 // ============================================================
-let BODY_CACHE = null;
-function buildMannequin() {
-  if (!BODY_CACHE) BODY_CACHE = buildBodyGeometry(THREE);
-  const B = BODY_CACHE;
-  const J = JOINTS;
+// Hainele omului: suprafețe separate peste corp. La nivelul uman 0 stau ascunse în corp
+// (împinse înăuntru pe normală) și „ies” pe măsură ce partea devine umană.
+function clothMaterial(color, shoe) {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color().setRGB(color[0], color[1], color[2], THREE.SRGBColorSpace),
+    roughness: shoe ? 0.45 : 0.88, metalness: 0, sheen: shoe ? 0 : 1, sheenRoughness: 0.55,
+    sheenColor: new THREE.Color().setRGB(Math.min(1, color[0] + 0.25), Math.min(1, color[1] + 0.25), Math.min(1, color[2] + 0.3), THREE.SRGBColorSpace),
+    clearcoat: shoe ? 0.4 : 0, clearcoatRoughness: 0.35,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aLevel;\nvarying float vLevel;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLevel = aLevel;\ntransformed -= normal * 0.014 * (1.0 - aLevel);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vLevel;')
+      .replace('void main() {', 'void main() {\n  if (vLevel < 0.02) discard;');
+  };
+  return m;
+}
+
+// ============================================================
+//  Construcția manechinului: o singură suprafață netedă, cu schelet (masculin sau feminin)
+// ============================================================
+const BODY_CACHE = {};
+function buildMannequin(sex = 'm') {
+  if (!BODY_CACHE[sex]) BODY_CACHE[sex] = buildBodyGeometry(THREE, sex);
+  const B = BODY_CACHE[sex];
+  const J = B.joints;
+  const fem = sex === 'f';
   const root = new THREE.Group();
+  root.scale.setScalar(B.scale);
   const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
   const mir = (p, s) => [s * p[0], p[1], p[2]];
 
@@ -169,6 +194,15 @@ function buildMannequin() {
   shell.frustumCulled = false;
   shell.renderOrder = 5;
   root.add(shell);
+  // hainele (tricou, pantaloni, pantofi), pe același schelet
+  const clothes = [];
+  for (const [name, c] of Object.entries(B.clothes)) {
+    const cm = new THREE.SkinnedMesh(c.geo, clothMaterial(c.color, name === 'shoes'));
+    cm.bind(skeleton, body.bindMatrix);
+    cm.frustumCulled = false;
+    root.add(cm);
+    clothes.push({ mesh: cm, data: c, attr: c.geo.attributes.aLevel });
+  }
 
   // obiecte atașate de oase, date în coordonate „lume” de repaus
   const onBone = (b, obj, world) => { obj.position.copy(V(world).sub(boneWorld.get(b))); b.add(obj); return obj; };
@@ -196,7 +230,7 @@ function buildMannequin() {
   acc('torso', bChest, torus(1, 0.012), accMat(CYAN, 0.8), [0, 1.18, 0], { rot: RING, scale: [0.129, 0.093, 0.4] });
   acc('torso', bChest, torus(1, 0.012), accMat(CYAN, 0.8), [0, 1.27, 0], { rot: RING, scale: [0.137, 0.096, 0.4] });
   // cap: vizieră roșie, discuri la urechi, cusătură
-  const visor = acc('head', bHead, new THREE.CylinderGeometry(0.1, 0.1, 0.022, 48, 1, true, -0.95, 1.9), accMat('#ff3347', 2.2), [0, 1.708, 0.0], { scale: [0.86, 1, 1.0] });
+  const visor = acc('head', bHead, new THREE.CylinderGeometry(0.1, 0.1, 0.022, 48, 1, true, -0.95, 1.9), accMat('#ff3347', 2.2), [0, 1.708, 0.0], { scale: fem ? [0.83, 1, 0.97] : [0.86, 1, 1.0] });
   visor.material.side = THREE.DoubleSide;
   for (const s of [-1, 1]) {
     acc('head', bHead, new THREE.CylinderGeometry(0.024, 0.024, 0.012, 28), metalMat(), [s * 0.086, 1.7, 0], { rot: [0, 0, Math.PI / 2] });
@@ -206,18 +240,19 @@ function buildMannequin() {
   // brațe
   for (const [id, A] of Object.entries(arms)) {
     const s = A.s;
-    acc(id, A.sh, torus(0.047, 0.005), accMat(), mir([0.205, 1.39, -0.012], s), { rot: RING });
-    acc(id, A.elbow, torus(0.04, 0.0055), accMat(), mir(J.elbow, s), { rot: RING });
-    acc(id, A.elbow, torus(0.036, 0.0045), accMat(), mir([0.272, 1.05, -0.013], s), { rot: RING });
-    acc(id, A.wrist, torus(0.028, 0.005), accMat(), mir(J.wrist, s), { rot: RING });
-    acc(id, A.elbow, new THREE.CylinderGeometry(0.007, 0.007, 0.19, 12), metalMat(), mir([0.27, 1.045, 0.022], s), { rot: [0, 0, s * 0.15] });
+    const fa = (k, dz = 0) => [J.elbow[0] + (J.wrist[0] - J.elbow[0]) * k, J.elbow[1] + (J.wrist[1] - J.elbow[1]) * k, J.elbow[2] + (J.wrist[2] - J.elbow[2]) * k + dz];
+    acc(id, A.sh, torus(fem ? 0.038 : 0.047, 0.005), accMat(), mir([J.shoulder[0] + 0.005, J.shoulder[1] - 0.04, J.shoulder[2]], s), { rot: RING });
+    acc(id, A.elbow, torus(fem ? 0.033 : 0.04, 0.0055), accMat(), mir(J.elbow, s), { rot: RING });
+    acc(id, A.elbow, torus(fem ? 0.029 : 0.036, 0.0045), accMat(), mir(fa(0.48), s), { rot: RING });
+    acc(id, A.wrist, torus(fem ? 0.024 : 0.028, 0.005), accMat(), mir(J.wrist, s), { rot: RING });
+    acc(id, A.elbow, new THREE.CylinderGeometry(0.007, 0.007, 0.19, 12), metalMat(), mir(fa(0.5, fem ? 0.04 : 0.047), s), { rot: [0, 0, s * 0.15] });
   }
   // picioare (oasele lor sunt fixe)
   for (const [id, s] of [['legR', -1], ['legL', 1]]) {
-    acc(id, bRoot, torus(0.082, 0.006), accMat(), [s * 0.094, 0.86, 0], { rot: RING });
-    acc(id, bRoot, torus(0.053, 0.006), accMat(), [s * 0.1, 0.51, 0.012], { rot: RING });
-    acc(id, bRoot, torus(0.047, 0.005), accMat(), [s * 0.103, 0.3, -0.006], { rot: RING });
-    acc(id, bRoot, torus(0.035, 0.005), accMat(), [s * 0.106, 0.1, -0.006], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.086 : 0.082, 0.006), accMat(), [s * J.hip[0], 0.86, 0], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.049 : 0.053, 0.006), accMat(), [s * J.knee[0], 0.51, 0.012], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.043 : 0.047, 0.005), accMat(), [s * (J.knee[0] + 0.003), 0.3, -0.006], { rot: RING });
+    acc(id, bRoot, torus(fem ? 0.032 : 0.035, 0.005), accMat(), [s * J.ankle[0], 0.1, -0.006], { rot: RING });
     acc(id, bRoot, new THREE.CylinderGeometry(0.008, 0.008, 0.3, 12), metalMat(), [s * 0.135, 0.3, 0.03]);
   }
 
@@ -228,7 +263,7 @@ function buildMannequin() {
   const eyes = [];
   for (const s of [-1, 1]) {
     const g = onBone(bHead, new THREE.Group(), [s * J.eye[0], J.eye[1], J.eye[2]]);
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 24, 16), eyeMat);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(fem ? 0.0132 : 0.0135, 24, 16), eyeMat);
     g.add(ball);
     const iris = new THREE.Mesh(new THREE.CircleGeometry(0.0062, 32), irisMat);
     iris.position.z = 0.0134;
@@ -239,8 +274,8 @@ function buildMannequin() {
     eyes.push({ group: g, ball, iris, pupil });
   }
   // buze (apar doar la stadiul uman; animate la expirație)
-  const lipMat = new THREE.MeshStandardMaterial({ color: '#b5675c', roughness: 0.45, transparent: true, opacity: 0 });
-  const lips = onBone(bHead, new THREE.Mesh(new THREE.TorusGeometry(0.0145, 0.0042, 10, 32), lipMat), [0, 1.652, 0.084]);
+  const lipMat = new THREE.MeshStandardMaterial({ color: fem ? '#b9505c' : '#b5675c', roughness: 0.4, transparent: true, opacity: 0 });
+  const lips = onBone(bHead, new THREE.Mesh(new THREE.TorusGeometry(fem ? 0.0135 : 0.0145, fem ? 0.0048 : 0.0042, 10, 32), lipMat), [0, J.mouth[1], J.mouth[2] - 0.004]);
   lips.scale.set(1, 0.42, 0.55);
   // sprâncene
   const browMat = new THREE.MeshStandardMaterial({ color: '#3a2a20', roughness: 0.9, transparent: true, opacity: 0 });
@@ -250,7 +285,7 @@ function buildMannequin() {
     return b;
   });
   // păr
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#3b2a1f', roughness: 0.85, transparent: true, opacity: 0 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: fem ? '#4a2c1d' : '#3b2a1f', roughness: 0.8, transparent: true, opacity: 0, side: THREE.DoubleSide });
   const hair = onBone(bHead, new THREE.Group(), [0, 1.712, -0.008]);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat);
   cap.scale.set(0.085, 0.112, 0.1);
@@ -260,6 +295,21 @@ function buildMannequin() {
   back.scale.set(0.084, 0.108, 0.098);
   back.position.y = -0.006;
   hair.add(back);
+  if (fem) {
+    // păr lung: cade pe spate până sub umeri, plus șuvițe laterale
+    cap.scale.set(0.083, 0.11, 0.098);
+    const long = new THREE.Mesh(new THREE.CapsuleGeometry(1, 1, 8, 24), hairMat);
+    long.scale.set(0.088, 0.1, 0.05);
+    long.position.set(0, -0.1, -0.055);
+    hair.add(long);
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.CapsuleGeometry(1, 1, 6, 16), hairMat);
+      side.scale.set(0.022, 0.075, 0.035);
+      side.position.set(sx * 0.07, -0.07, -0.012);
+      side.rotation.z = sx * -0.08;
+      hair.add(side);
+    }
+  }
   hair.visible = false;
 
   // ținte invizibile pentru click / hover
@@ -279,23 +329,22 @@ function buildMannequin() {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     proxy(A.elbow, 'hand', new THREE.CapsuleGeometry(0.058, len - 0.05, 4, 10), e.clone().lerp(f, 0.5).toArray(), { quat: q });
   }
-  proxy(bHead, 'mouth', new THREE.SphereGeometry(0.03, 12, 8), [0, 1.65, 0.085]);
+  proxy(bHead, 'mouth', new THREE.SphereGeometry(0.03, 12, 8), [0, J.mouth[1], 0.085]);
   proxy(bHead, 'eyes', new THREE.SphereGeometry(1, 12, 8), [0, 1.707, 0.085], { scale: [0.068, 0.024, 0.03] });
 
   // ancore pentru etichete și cameră
   const anchors = {
     eyes: onBone(bHead, new THREE.Object3D(), [0, 1.71, 0.1]),
-    mouth: onBone(bHead, new THREE.Object3D(), [0, 1.652, 0.095]),
+    mouth: onBone(bHead, new THREE.Object3D(), [0, J.mouth[1], J.mouth[2] + 0.007]),
     eyeR: eyes[0].group,
-    hand: onBone(arms.armR.wrist, new THREE.Object3D(), mir([0.3, 0.86, 0.008], -1)),
-    forearm: onBone(arms.armR.elbow, new THREE.Object3D(), mir([0.272, 1.05, -0.012], -1)),
+    hand: onBone(arms.armR.wrist, new THREE.Object3D(), mir([J.wrist[0] + 0.008, J.wrist[1] - 0.065, J.wrist[2] + 0.008], -1)),
+    forearm: onBone(arms.armR.elbow, new THREE.Object3D(), mir([(J.elbow[0] + J.wrist[0]) / 2, (J.elbow[1] + J.wrist[1]) / 2, (J.elbow[2] + J.wrist[2]) / 2], -1)),
   };
 
   // ---------- transformarea pe vârfuri ----------
   const col = B.geo.attributes.color, mr = B.geo.attributes.aMR;
-  const lin = (x) => Math.pow(x, 2.2);
-  const HL = new Float32Array(B.N * 3);
-  for (let i = 0; i < B.human.length; i++) HL[i] = lin(B.human[i]);
+  // la om, corpul e piele (hainele sunt piese separate deasupra)
+  const SK = new THREE.Color().setRGB(0.85, 0.63, 0.5, THREE.SRGBColorSpace);
   const nC = NEUTRAL, rC = ROBOT, dC = ROBOT_DARK;
   let lastKey = '';
   function applyLevels(lv) {
@@ -313,14 +362,25 @@ function buildMannequin() {
           const n = c === 0 ? nC.r : c === 1 ? nC.g : nC.b;
           const rb = (c === 0 ? rC.r : c === 1 ? rC.g : rC.b) * (1 - dk) + (c === 0 ? dC.r : c === 1 ? dC.g : dC.b) * dk;
           let x = n + (rb - n) * r;
-          x += (HL[v * 3 + c] - x) * h;
+          x += ((c === 0 ? SK.r : c === 1 ? SK.g : SK.b) - x) * h;
           C[v * 3 + c] = x;
         }
         R[v * 2] = 0.88 * r;
-        R[v * 2 + 1] = 0.6 + (0.26 - 0.6) * r + (B.roleRough[v] - 0.6) * h;
+        R[v * 2 + 1] = 0.6 + (0.26 - 0.6) * r + (0.5 - 0.6) * h;
       }
       col.needsUpdate = true;
       mr.needsUpdate = true;
+      // hainele ies treptat pe părțile care devin umane
+      for (const cl of clothes) {
+        const d = cl.data, L = cl.attr.array;
+        for (let v = 0; v < d.N; v++) {
+          // haina apare dacă oricare dintre cele două părți vecine e umană (fără goluri la îmbinări)
+          const val = d.partW[v] > 0.3 ? Math.max(pv[d.partA[v]], pv[d.partB[v]]) : pv[d.partA[v]];
+          const t = clamp01((val - 0.15) / 0.6);
+          L[v] = t * t * (3 - 2 * t);
+        }
+        cl.attr.needsUpdate = true;
+      }
     }
     for (const id of PARTS) {
       const r = clamp01(-(lv[id] || 0));
@@ -352,7 +412,7 @@ function buildMannequin() {
   const setGlow = (zid, o) => { glowMat.uniforms.uZoneOp.value[ZI[zid]] = o; };
 
   return {
-    root, proxies, anchors, eyes, lips, applyLevels, setGlow,
+    root, proxies, anchors, eyes, lips, applyLevels, setGlow, sex,
     joints: { chest: bChest, head: bHead, arms },
   };
 }
@@ -521,7 +581,43 @@ function mount(host, data, opts = {}) {
   const zoneToggle = el('button', 'b3-toggle on', 'Zone');
   zoneToggle.type = 'button';
   zoneToggle.title = 'Arată sau ascunde etichetele zonelor';
-  host.append(canvas, eyeCanvas, tagLayer, hud, zoneToggle, back, hint, ctaWrap, panel);
+  // masculin / feminin (salvat pe cont de pagina care montează scena)
+  const sexToggle = el('div', 'b3-sex');
+  sexToggle.setAttribute('role', 'group');
+  sexToggle.setAttribute('aria-label', 'Manechin masculin sau feminin');
+  const sexBtns = {};
+  for (const [k, label, title] of [['m', '♂', 'Masculin'], ['f', '♀', 'Feminin']]) {
+    const b = el('button', 'b3-sex-b', label);
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.addEventListener('click', () => setSex(k));
+    sexBtns[k] = b;
+    sexToggle.append(b);
+  }
+  // panourile laterale (date de profil), umplute de pagină
+  const dockL = el('div', 'b3-dock b3-dock-l');
+  const dockR = el('div', 'b3-dock b3-dock-r');
+  const slotR = el('div', 'b3-slot');
+  if (!opts.docks) dockL.hidden = dockR.hidden = true;
+  else { host.classList.add('b3-full'); dockR.append(slotR); }
+  // acțiunea principală (ex. „Începe verificarea”), jos pe centru
+  const go = el('button', 'b3-go');
+  go.type = 'button';
+  go.hidden = !opts.primary;
+  if (opts.primary) { go.textContent = opts.primary.label; go.addEventListener('click', () => opts.primary.onClick()); }
+  // pe ecrane înguste panourile laterale se deschid peste scenă
+  const dockBtn = el('button', 'b3-dockbtn', 'Profil');
+  dockBtn.type = 'button';
+  dockBtn.hidden = !opts.docks;
+  // pe telefon, „Profil” arată ambele panouri într-o singură coloană care se derulează
+  dockBtn.addEventListener('click', () => {
+    const open = !host.classList.contains('docks-open');
+    host.classList.toggle('docks-open', open);
+    dockBtn.textContent = open ? '× Închide' : 'Profil';
+    if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
+  });
+  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, back, hint, ctaWrap, panel);
 
   let renderer;
   try {
@@ -573,7 +669,8 @@ function mount(host, data, opts = {}) {
   scanRing.rotation.x = Math.PI / 2;
   scene.add(scanRing);
 
-  const M = buildMannequin();
+  let sex = opts.sex === 'f' ? 'f' : 'm';
+  let M = buildMannequin(sex);
   scene.add(M.root);
 
   // contururi pentru zone (pe același corp, prin shader)
@@ -645,7 +742,7 @@ function mount(host, data, opts = {}) {
   }
 
   // ---------- Tag-uri ----------
-  const TAG_ANCHOR = { eyes: M.anchors.eyes, mouth: M.anchors.mouth, hand: M.anchors.hand };
+  const TAG_ANCHOR = { get eyes() { return M.anchors.eyes; }, get mouth() { return M.anchors.mouth; }, get hand() { return M.anchors.hand; } };
   const TAG_NORMAL = { eyes: new THREE.Vector3(0, 0, 1), mouth: new THREE.Vector3(0, 0, 1), hand: new THREE.Vector3(-0.7, 0, 0.7) };
   const tags = {};
   function renderTags() {
@@ -790,7 +887,7 @@ function mount(host, data, opts = {}) {
     return tweens.add(dur, (k) => { S.rotY = lerp(from, target, k); });
   }
   // poza cu brațul ridicat în față (pentru zoom-ul pe antebraț)
-  const ARM = M.joints.arms.armR;
+  let ARM = M.joints.arms.armR;
   function setArm(k) {
     ARM.sh.rotation.x = lerp(0, -1.05, k);
     ARM.sh.rotation.z = lerp(0, -0.06, k);
@@ -1301,6 +1398,26 @@ function mount(host, data, opts = {}) {
   }
   back.addEventListener('click', () => goBack());
 
+  // ---------- Masculin / feminin ----------
+  function markSex() { for (const [k, b] of Object.entries(sexBtns)) { b.classList.toggle('on', k === sex); b.setAttribute('aria-pressed', String(k === sex)); } }
+  function setSex(k, silent) {
+    if (k !== 'm' && k !== 'f') return;
+    if (k === sex && M.sex === k) { markSex(); return; }
+    if (S.focus) goBack();
+    sex = k;
+    markSex();
+    scene.remove(M.root);
+    M = buildMannequin(sex);
+    ARM = M.joints.arms.armR;
+    M.root.rotation.y = S.rotY;
+    scene.add(M.root);
+    applyTrust(S.trustShown);
+    // scurtă revenire la manechinul neutru, apoi transformarea în starea contului
+    if (!REDUCED) { tweens.clear(); const t = S.data.trust; S.trustShown = 0.5; applyTrust(0.5); morphTo(t, 1.6); }
+    if (!silent && opts.onSexChange) opts.onSexChange(sex);
+  }
+  markSex();
+
   // ---------- Bucla de randare ----------
   let last = performance.now(), running = true, visible = true, raf = 0;
   const io = new IntersectionObserver((ents) => { visible = ents.some((e) => e.isIntersecting); if (visible && running) loop(); });
@@ -1369,6 +1486,7 @@ function mount(host, data, opts = {}) {
   }
 
   // ---------- Start ----------
+  if (opts.docks) dockR.append(hud); // factorul de încredere devine ultimul card din dreapta
   renderHud();
   renderTags();
   applyTrust(0.5);
@@ -1378,6 +1496,9 @@ function mount(host, data, opts = {}) {
   morphTo(S.data.trust, REDUCED ? 0.6 : 3.2);
 
   return {
+    get docks() { return { left: dockL, right: opts.docks ? slotR : dockR }; },
+    setPrimary(p) { go.hidden = !p; if (p) { go.textContent = p.label; go.onclick = () => p.onClick(); } },
+    setSex,
     update(nd) {
       S.data = nd;
       renderHud();

@@ -404,6 +404,7 @@ const STEP_OF = { type: 1, quick: 1, integrity: 2, dilemma: 1, ball: 1, phone: 1
 const STEP_ALIASES = { prep: [], test: ['breath', 'ball', 'phone', 'type', 'dilemma'], confirm: ['confirm'], result: [] };
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
+  document.body.classList.toggle('home-full', name === 'intro' && !$('#home-ready').hidden);
   const screen = name === 'breath' && state.attempts && state.attempts.length > 0 ? 'confirm' : name;
   const inTest = screen in STEP_OF || screen === 'confirm';
   $('#steps').classList.toggle('off', !inTest || screen === 'result' && state.simulated);
@@ -2038,7 +2039,104 @@ function renderChrome() {
 
   const openLast = $('#open-last-report');
   if (openLast) openLast.hidden = !profile.lastReport;
+  // Profilul stă acum pe laterale, peste scena 3D pe tot ecranul (cardul de sub manechin e ascuns).
+  $('#home-ready').classList.add('full-home');
+  $('#body-stage').classList.add('full');
+  document.body.classList.toggle('home-full', $('#s-intro').classList.contains('active'));
   renderBody();
+}
+
+// Sexul manechinului: ales din scenă, salvat pe cont.
+const accountSex = () => profile.sex || ((currentUser && Auth.get(currentUser)) || {}).sex || 'm';
+
+// ---------- Panourile laterale ale profilului (HUD) ----------
+function renderDocks() {
+  if (!body3d || !body3d.docks) return;
+  const { left, right } = body3d.docks;
+  const tier = tierOf(profile.rep);
+  const fmtDate = (t) => new Date(t).toLocaleDateString('ro-RO', { day: 'numeric', month: 'short', year: 'numeric' });
+  const row = (k, v, cls = '') => h('div', { class: 'cy-row' }, h('span', {}, k), h('b', { class: cls }, v));
+  const hist = profile.history.slice(-24);
+  const last = hist[hist.length - 1];
+
+  // stânga: identitate, reputație, zonele scanate
+  const scale = h('div', { class: 'cy-scale' });
+  TIERS.forEach((t) => scale.append(h('span', { class: t === tier ? 'on' : '' }, t.name)));
+  const bar = h('div', { class: 'cy-bar' }, h('i', { style: `width:${Math.round(profile.rep)}%` }),
+    ...TIERS.slice(1).map((t) => h('u', { style: `left:${t.min}%` })));
+  const zones = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Zone scanate', h('i', {}, 'click = detalii')));
+  const data = bodyData();
+  for (const z of BodyData.ZONES) {
+    const zd = data.zones[z.id];
+    const sc = zd && zd.has ? Math.round(zd.score * 100) : null;
+    const col = sc == null ? 'rgba(255,255,255,.2)' : sc >= 65 ? 'var(--h)' : sc >= 40 ? 'var(--u)' : 'var(--b)';
+    const it = h('div', { class: 'cy-zone', role: 'button', tabindex: '0', title: `${z.name}: ${sc == null ? 'netestat' : sc + '/100'}` },
+      h('span', {}, z.name), h('b', {}, sc == null ? '—' : String(sc)), h('i', { style: `--w:${sc || 0}%;--zc:${col}` }));
+    it.addEventListener('click', () => body3d.focus(z.id));
+    it.addEventListener('keydown', (e) => { if (e.key === 'Enter') body3d.focus(z.id); });
+    zones.append(it);
+  }
+  left.replaceChildren(
+    h('div', { class: 'cy' },
+      h('div', { class: 'cy-k' }, 'Operator // ID', h('i', {}, isAdmin() ? 'admin' : 'cont')),
+      h('div', { class: 'cy-name' }, profile.id),
+      h('div', { class: 'cy-sub' }, `Cont creat ${fmtDate(profile.created || Date.now())}`),
+      h('span', { class: 'cy-tier', style: `color:${tierColor(tier)}` }, tier.name)),
+    h('div', { class: 'cy' },
+      h('div', { class: 'cy-k' }, 'Reputație', h('i', {}, `nivel ${TIERS.indexOf(tier) + 1}/${TIERS.length}`)),
+      h('div', { class: 'cy-big' }, h('b', {}, String(Math.round(profile.rep))), h('span', {}, '/ 100')),
+      bar, scale,
+      h('div', { class: 'cy-rows' },
+        row('Teste făcute', String(profile.history.length)),
+        row('Ultimul rezultat', last ? `${last.score}/100` : '—', last ? (last.tone === 'human' ? 'ok' : last.tone === 'unsure' ? 'warn' : 'bad') : ''),
+        row('Stare', profile.watch > 0 ? `în observație (${profile.watch})` : 'normal', profile.watch > 0 ? 'bad' : 'ok'))),
+    zones,
+  );
+
+  // dreapta: următoarea verificare, istoric, dispozitiv
+  const nextTest = CC.pickNextTest(profile.testCursor || 0);
+  const next = h('div', { class: 'cy' },
+    h('div', { class: 'cy-k' }, 'Următoarea verificare', h('i', {}, `1/${CC.activeTests().length} în ciclu`)),
+    h('div', { class: 'cy-name', style: 'font-size:18px' }, nextTest.short),
+    h('div', { class: 'cy-sub' }, `${nextTest.name} · ${nextTest.duration}`),
+    h('div', { class: 'cy-rows' },
+      row('Prag de convingere', `${Math.round(convictionThreshold(profile) * 100)}/100`, profile.watch > 0 ? 'warn' : ''),
+      row('Unde', nextTest.where || '—')));
+  if (profile.lastReport) {
+    const b = h('button', { class: 'cy-btn', type: 'button' }, 'Vezi ultimul raport');
+    b.addEventListener('click', () => $('#open-last-report').click());
+    next.append(b);
+  }
+  const histBox = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Istoric', h('i', {}, `${hist.length} sesiuni`)));
+  if (hist.length) {
+    const bars = h('div', { class: 'cy-hist' });
+    for (const e of hist) {
+      const tone = e.integrity === 'fail' ? 'unsure' : e.tone;
+      bars.append(h('i', { class: tone, style: `height:${Math.max(6, e.score)}%`, title: `${new Date(e.t).toLocaleString('ro-RO')} · scor ${e.score} · ${signed(e.gain)}` }));
+    }
+    histBox.append(bars);
+  } else histBox.append(h('div', { class: 'cy-sub', style: 'margin-top:8px' }, 'Nicio verificare încă.'));
+  const dev = h('div', { class: 'cy' }, h('div', { class: 'cy-k' }, 'Dispozitiv legat', h('i', {}, profile.phone ? 'online' : 'lipsă')));
+  if (profile.phone) {
+    const changes = recentPhoneChanges();
+    dev.append(h('div', { class: 'cy-rows' },
+      row('Telefon', profile.phone.simulated ? 'simulat' : 'legat', 'ok'),
+      row('Verificat acum', `${daysSince(lastCheckAt())} ${daysSince(lastCheckAt()) === 1 ? 'zi' : 'zile'}`),
+      row('Următoarea verificare', `în ${daysUntilCheck()} ${daysUntilCheck() === 1 ? 'zi' : 'zile'}`),
+      changes ? row('Schimbări (30 zile)', String(changes), 'warn') : null));
+    const un = h('button', { class: 'cy-btn danger', type: 'button' }, 'Dezleagă telefonul');
+    let armed = false;
+    un.addEventListener('click', () => {
+      if (!armed) { armed = true; un.textContent = 'Sigur? Apasă din nou'; setTimeout(() => { armed = false; un.textContent = 'Dezleagă telefonul'; }, 3000); return; }
+      profile.phone = null; pairCtx = null; saveProfile(); renderChrome();
+    });
+    dev.append(un);
+  } else {
+    const ln = h('button', { class: 'cy-btn', type: 'button' }, 'Leagă telefonul');
+    ln.addEventListener('click', openPair);
+    dev.append(ln);
+  }
+  right.replaceChildren(next, histBox, dev);
 }
 
 // ---------- Manechinul 3D (body3d.js): profilul arătat pe corp ----------
@@ -2055,7 +2153,15 @@ function renderBody(focusZone) {
   const go = () => {
     const data = bodyData();
     if (body3d) body3d.update(data);
-    else body3d = Body3D.mount(host, data, { onStartTest: startZoneTest });
+    else {
+      body3d = Body3D.mount(host, data, {
+        onStartTest: startZoneTest, docks: true, sex: accountSex(),
+        primary: { label: '▶ Începe verificarea', onClick: () => startTest() },
+        onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
+      });
+    }
+    body3d.setSex(accountSex(), true);
+    renderDocks();
     if (focusZone) setTimeout(() => body3d && body3d.focus(focusZone), 700);
   };
   if (window.Body3D) go();
