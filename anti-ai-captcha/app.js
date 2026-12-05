@@ -175,11 +175,18 @@ function saveProfile() {
 // Conectare la un cont: încarcă profilul lui (reputație, istoric, telefon legat).
 const isAdmin = () => !!currentUser && Auth.isAdmin(currentUser);
 // Acțiuni pornite din panoul de admin: index.html#admin=bot|farm|takeover|nophone
-let pendingAdminAction = (location.hash.match(/admin=([a-z]+)/) || [])[1] || null;
+let pendingAdminAction = (location.hash.match(/admin=([a-z0-9-]+)/) || [])[1] || null;
+let adminForcedTest = null; // testul ales de admin din panou pentru următoarea verificare
 if (pendingAdminAction) history.replaceState(null, '', location.pathname + location.search);
 
 function runAdminAction(action) {
   if (!isAdmin()) return;
+  if (action.startsWith('test-')) {
+    const t = CC.testById(action.slice(5));
+    if (t && t.ready) { adminForcedTest = t; skipLink = true; renderChrome(); startTest(); }
+    else setNotice('Testul ales nu are încă implementare în fluxul modular.', 'warn');
+    return;
+  }
   if (action === 'bot') runBot();
   else if (action === 'farm') runFarm();
   else if (action === 'nophone') { skipLink = true; renderChrome(); }
@@ -436,7 +443,8 @@ function startTest() {
   applyDecay(profile, clock());
   saveProfile();
 
-  const chosen = pickTestForAccount();
+  const chosen = adminForcedTest || pickTestForAccount();
+  adminForcedTest = null;
   state.activeTest = chosen;
   setNotice(profile.watch > 0
     ? `Cont în observație: pragul de convingere este ridicat la ${Math.round(convictionThreshold(profile) * 100)}/100.`
@@ -814,7 +822,7 @@ const daysSince = (t) => Math.max(0, Math.floor((clock() - t) / DAY));
 const daysUntilCheck = () => Math.max(0, Math.ceil((lastCheckAt() + PHONE.checkEveryDays * DAY - clock()) / DAY));
 const recentPhoneChanges = () => (profile.deviceLog || [])
   .filter((e) => e.change === 'new' && clock() - e.t < PHONE.repeatWindowDays * DAY).length;
-const codeFormatMsg = 'Codul are 16 caractere, de forma XXXX-XXXX-XXXX-XXXX.';
+const codeFormatMsg = 'Codul are 12 caractere, de forma XXXX-XXXX-XXXX.';
 
 function capsProblem(caps) {
   const miss = CC.missingRequired(caps);
@@ -1108,22 +1116,15 @@ function featuresFromTel(tel, score) {
   if (!tel) {
     return [feature('Testul aburirii (telefon)', `${Math.round(score * 100)}/100`, score, 'Rezultat semnat HMAC primit de pe telefon.')];
   }
-  const tau = tel.tauS ?? tel.evapS ?? 0;
-  const sDrop = tel.anomaly ? 0.10 : clamp01(tel.dropPct >= 45 ? 1 : tel.dropPct / 45);
-  const sBright = tel.brightPct < 42 ? 0.05 : clamp01(0.3 + 0.7 * ramp(tel.brightPct, 42, 65));
-  const sEx = !tel.exhaleS ? 0.2 : tel.shortExhale ? 0.4 : 1;
-  const sCurve = tau < 0.3 ? 0.05 : clamp01(0.35 + 0.6 * ramp(tel.r2 ?? 0.8, 0.55, 0.92));
+  // Codul de 12 caractere aduce scorul calculat pe telefon + măsurătorile esențiale.
+  const tau = tel.tauS ?? 0;
   return [
-    feature('Condens la semnal (claritate)', `−${tel.dropPct}% claritate`, sDrop,
-      tel.anomaly ? 'Scădere atipică detectată pe telefon.' : 'Claritatea a scăzut după semnal, tipic condensului.'),
-    feature('Stabilitatea luminozității', `${tel.brightPct}% din B₀`, sBright,
-      tel.brightPct < 42 ? 'Luminozitatea s-a prăbușit — posibil lentila acoperită.' : 'Imagine luminoasă/lăptoasă în timpul aburirii.'),
-    feature('Durata expirației', tel.exhaleS ? `${fmt(tel.exhaleS, 1)} s` : 'nedetectată', sEx,
+    feature('Scor senzori (calculat pe telefon)', `${Math.round(score * 100)}/100`, score,
+      tel.anomaly ? 'Telefonul a semnalat o anomalie (lentilă acoperită sau revenire bruscă).' : 'Condens, luminozitate și curbă analizate pe telefon; rezultat semnat.'),
+    feature('Durata expirației', tel.exhaleS ? `${fmt(tel.exhaleS, 1)} s` : 'nedetectată', !tel.exhaleS ? 0.2 : tel.shortExhale ? 0.4 : 1,
       !tel.exhaleS ? 'Nu s-a detectat o expirație continuă.' : tel.shortExhale ? 'Expirație sub minimul cerut.' : 'Expirație continuă, peste minimul cerut (măsurată automat pe telefon).'),
-    feature('Curba de revenire', `τ = ${fmt(tau, 1)} s · R² ${fmt(tel.r2 ?? 0, 2)}`, sCurve,
-      tau < 0.3 ? 'Revenire bruscă — obiect îndepărtat, nu evaporare.' : (tel.r2 ?? 0) < 0.55 ? 'Revenirea nu urmează o evaporare exponențială.' : 'Evaporare exponențială continuă.'),
-    feature('Sincronizare audio → optic', tel.audioSync ? 'confirmată' : 'neconfirmată / fără mic', tel.audioSync ? 1 : 0.5,
-      tel.audioSync ? 'Turbulența aerului a precedat aburirea pe cameră.' : 'Validat optic pe telefon.'),
+    feature('Curba de revenire', tau ? `τ ≈ ${fmt(tau, 1)} s` : 'lipsă', tau && tau >= 0.4 ? 1 : 0.1,
+      tau && tau >= 0.4 ? 'Evaporare treptată a condensului.' : 'Fără evaporare treptată (revenire bruscă sau lipsă de condens).'),
   ];
 }
 
@@ -1133,7 +1134,8 @@ function renderBreathQr() {
     : phoneUrl('c', profile.id, breathQrCtx.nonce);
   // Testul e adaptat contului (minimul de expirație) și condițiilor (temperatură, umiditate, loc).
   const env = `&t=${fmt(ambient.tAir, 1)}&h=${Math.round(ambient.rh * 100)}&p=${ambient.place}`;
-  const url = baseUrl ? `${baseUrl}&m=${personalMinExhale('phone')}${env}` : '';
+  const testId = (state.activeTest || pickTestForAccount()).id;
+  const url = baseUrl ? `${baseUrl}&x=${testId}&m=${personalMinExhale('phone')}${env}` : '';
   renderQR($('#b-qr'), url);
 }
 
@@ -2138,12 +2140,12 @@ $('#phone-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') ver
 $('#phone-sim').addEventListener('click', () => simulatePhone('human', $('#phone-code'), $('#phone-msg')));
 $('#phone-sim-emu').addEventListener('click', () => simulatePhone('emulator', $('#phone-code'), $('#phone-msg')));
 $('#phone-skip').addEventListener('click', skipPhone);
-// Câmpurile de cod: majuscule și cratimă automată după fiecare 4 caractere (XXXX-XXXX-XXXX-XXXX).
+// Câmpurile de cod: majuscule și cratimă automată după fiecare 4 caractere (XXXX-XXXX-XXXX).
 function formatCodeInput(input) {
   input.addEventListener('input', () => {
     const pos = input.selectionStart ?? input.value.length;
     const before = input.value.slice(0, pos).replace(/[^0-9a-z]/gi, '').length; // caractere utile înaintea cursorului
-    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 16);
+    const raw = input.value.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
     const formatted = raw.replace(/(.{4})(?=.)/g, '$1-');
     if (formatted === input.value) return;
     input.value = formatted;

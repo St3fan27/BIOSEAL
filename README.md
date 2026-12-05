@@ -119,7 +119,7 @@ Testul complet de pe telefon (~30 s) combină tremurul și comenzile de înclina
 **Teste specifice fiecărui cont:**
 - După 3 teste reușite, fiecare rezultat e **comparat cu istoricul contului** (separat pe telefon și pe laptop): durata expirației, τ, scăderea clarității, luminozitatea. Un rezultat foarte diferit de obiceiul contului cere automat un test de confirmare și nu intră în profil.
 - **Parametrii se adaptează contului:** minimul de expirație cerut devine ~70% din durata obișnuită a contului (între 2 și 4 s), trimis și telefonului prin QR. Când vor fi mai multe teste active, contul primește întâi testele pe care nu are încă profil, apoi teste variate.
-- Codul de pe telefon are acum **16 caractere** (`XXXX-XXXX-XXXX-XXXX`): include durata expirației, τ și R², iar semnătura are 30 de biți.
+- Codul de pe telefon are **12 caractere** (`XXXX-XXXX-XXXX`, cratima se pune automat). Telefonul și laptopul nu au legătură directă, deci tot ce află laptopul încape în cod: scorul calculat pe telefon, funcțiile telefonului (cameră, microfon, mișcare), amprenta dispozitivului, durata expirației, τ și două alerte, plus o semnătură HMAC de 32 de biți. Un cod de 8 caractere ar încăpea doar scorul și semnătura (fără detectarea schimbării telefonului și fără comparația personală).
 
 - **Principiul fizic:** aerul cald și umed din plămâni (~36–37 °C, ~100% umiditate) condensează instant în micro-picături pe sticla mai rece a lentilei frontale, apoi se evaporă treptat în 1–6 secunde.
 - **Ce măsurăm în Vanilla JS (160×120 px, ~30 FPS, praguri relative la baseline):**
@@ -200,6 +200,12 @@ node start.mjs --port 9443
 5. **Testul anti-robot** pornește de pe laptop: tastare, dileme și, deocamdată, labirintul la pasul „Corp”. Testele finale urmează să fie stabilite.
 
 ### Admin
+
+### Alegerea testelor (admin)
+
+- În `admin.html`, secțiunea **Teste** listează toate testele din registrul `CC.TESTS` (`shared.js`). Fiecare are **„▶ Rulează acum”** (pornește o verificare cu acel test, pe contul adminului, pe laptop sau telefon — testul ales ajunge și pe telefon prin QR) și **„Adaugă în / Scoate din ciclu”** (ce teste primesc utilizatorii la verificările obișnuite; cel puțin unul rămâne activ).
+- Un test nou se adaugă în `CC.TESTS` cu `ready: true` când are implementare; până atunci apare ca „În lucru”.
+
 
 - **`admin.html`** (link „Admin” în antet, doar pentru admini). Contul **`stefan`** e admin principal: rolul nu i se poate retrage, iar contul nu poate fi șters.
 - **Din panou:**

@@ -67,82 +67,73 @@
   // ---------- Registru modular de teste (1 pe verificare, ciclare automată) ----------
   // Momentan doar testul cu aburul (`breath`) este activ; celelalte module rămân separate pentru extindere.
   const TESTS = [
-    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true },
-    { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false },
-    { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false },
-    { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false },
+    // ready = are implementare în fluxul modular (laptop și/sau telefon); active = implicit în ciclu
+    { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true, ready: true, where: 'laptop + telefon' },
+    { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false, ready: false, where: 'telefon' },
+    { id: 'draw',   name: 'Propriocepție (Desen pe întuneric)', short: 'Propriocepție', duration: '~7 s', active: false, ready: false, where: 'telefon' },
+    { id: 'tremor', name: 'Tremur fiziologic + Comenzi', short: 'Tremur & Comenzi', duration: '~10 s', active: false, ready: false, where: 'telefon' },
   ];
-  const activeTests = () => TESTS.filter((t) => t.active);
+  // Adminul poate activa/dezactiva testele în ciclu (salvat în browser, peste valorile implicite).
+  const TEST_STATE_KEY = 'cc_tests_active';
+  const testOverrides = () => { try { return JSON.parse(localStorage.getItem(TEST_STATE_KEY)) || {}; } catch { return {}; } };
+  const isTestActive = (t) => !!t.ready && (testOverrides()[t.id] ?? t.active);
+  function setTestActive(id, on) {
+    const o = testOverrides();
+    o[id] = !!on;
+    try { localStorage.setItem(TEST_STATE_KEY, JSON.stringify(o)); } catch { /* ignorat */ }
+  }
+  const testById = (id) => TESTS.find((t) => t.id === id) || null;
+  const activeTests = () => {
+    const list = TESTS.filter(isTestActive);
+    return list.length ? list : TESTS.filter((t) => t.ready).slice(0, 1); // cel puțin un test rămâne activ
+  };
   const pickNextTest = (cursor = 0) => {
     const list = activeTests();
     return list[Math.abs(Math.floor(cursor || 0)) % list.length] || TESTS[0];
   };
 
-  // ---------- Cod de 16 caractere: scor + senzori + dispozitiv + telemetrie, semnat ----------
-  // 80 de biți = scor (7) | senzori (6) | amprentă dispozitiv (12: hw6+id6) | telemetrie abur (15)
-  //            | telemetrie extinsă (10: durata expirației, calitatea curbei) | HMAC (30)
-  const CODE = { score: 7n, caps: 6n, dev: 12n, tel: 15n, ext: 10n, mac: 30n, chars: 16 };
+  // ---------- Cod de 12 caractere: scor + funcții + dispozitiv + telemetrie esențială, semnat ----------
+  // Telefonul și laptopul nu au legătură directă, deci tot ce află laptopul trebuie să încapă în cod.
+  // 60 de biți = scor (7) | funcții telefon (3) | amprentă dispozitiv (8: hw4+id4)
+  //            | telemetrie (10: durata expirației 4, τ 4, alerte 2) | HMAC (32)
+  const CODE = { score: 7n, caps: 3n, dev: 8n, tel: 10n, mac: 32n, chars: 12 };
   const CAPS = [
-    { bit: 1, key: 'accel', name: 'accelerometru', required: false },
+    { bit: 1, key: 'accel', name: 'senzori de mișcare', required: false },
     { bit: 2, key: 'gyro', name: 'giroscop', required: false },
     { bit: 4, key: 'orient', name: 'orientare', required: false },
     { bit: 8, key: 'mic', name: 'microfon', required: false },
     { bit: 16, key: 'touch', name: 'zona de atingere', required: false },
     { bit: 32, key: 'cam', name: 'cameră (aburire)', required: true },
   ];
-  function packBreathTel(tel) {
+  // Funcțiile telefonului în 3 biți: cameră, microfon, senzori de mișcare.
+  const caps3 = (caps) => ((caps & 32) ? 1 : 0) | ((caps & 8) ? 2 : 0) | ((caps & 7) ? 4 : 0);
+  const capsFrom3 = (c) => ((c & 1) ? 32 : 0) | ((c & 2) ? 8 : 0) | ((c & 4) ? 5 : 0);
+  function packTel(tel) {
     if (!tel) return 0;
-    const drop4 = Math.max(0, Math.min(15, Math.round((tel.dropPct || 0) / 100 * 15)));
-    const bright4 = Math.max(0, Math.min(15, Math.round(Math.min(1.2, (tel.brightPct || 0) / 100) / 1.2 * 15)));
-    // evap4 = constanta de timp τ a evaporării (0–6 s), din curba exponențială ajustată
-    const evap4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.tauS ?? tel.evapS ?? 0) / 6 * 15)));
-    const flags3 = 1 | (tel.audioSync ? 2 : 0) | (tel.anomaly ? 4 : 0);
-    return (drop4 << 11) | (bright4 << 7) | (evap4 << 3) | flags3;
+    const ex4 = Math.max(0, Math.min(15, Math.round(Math.min(7.5, tel.exhaleS || 0) / 0.5)));   // pași de 0,5 s
+    const tau4 = Math.max(0, Math.min(15, Math.round(Math.min(6, tel.tauS ?? tel.evapS ?? 0) / 0.4))); // pași de 0,4 s
+    return (ex4 << 6) | (tau4 << 2) | (tel.shortExhale ? 1 : 0) | (tel.anomaly ? 2 : 0);
   }
-  function unpackBreathTel(bits) {
-    if (!(bits & 1)) return null;
-    return {
-      dropPct: Math.round(((bits >> 11) & 15) / 15 * 100),
-      brightPct: Math.round(((bits >> 7) & 15) / 15 * 120),
-      tauS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)),
-      evapS: +((((bits >> 3) & 15) / 15 * 6).toFixed(1)), // compatibilitate: același câmp
-      audioSync: !!(bits & 2),
-      anomaly: !!(bits & 4),
-    };
+  function unpackTel(bits) {
+    const exhaleS = ((bits >> 6) & 15) * 0.5, tauS = +(((bits >> 2) & 15) * 0.4).toFixed(1);
+    if (!exhaleS && !tauS && !(bits & 3)) return null;
+    return { exhaleS, tauS, evapS: tauS, shortExhale: !!(bits & 1), anomaly: !!(bits & 2) };
   }
-  // Telemetrie extinsă (10 biți): durata expirației (5 biți, pași de 0,3 s, max 9,3 s),
-  // calitatea potrivirii curbei R² (3 biți), expirație sub minim (1 bit), 1 bit rezervă.
-  function packExt(tel) {
-    if (!tel) return 0;
-    const ex5 = Math.max(0, Math.min(31, Math.round(Math.min(9.3, tel.exhaleS || 0) / 0.3)));
-    const r3 = Math.max(0, Math.min(7, Math.round(clamp01(tel.r2 ?? 0) * 7)));
-    return (ex5 << 5) | (r3 << 2) | (tel.shortExhale ? 2 : 0);
+  async function macBits(secret, nonce, s, caps, dev, tel) {
+    const m = await hmac(secret, `cc5|${nonce}|${s}|${caps}|${dev}|${tel}`);
+    return (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
   }
-  function unpackExt(bits, tel) {
-    if (!tel) return tel;
-    tel.exhaleS = +(((bits >> 5) & 31) * 0.3).toFixed(1);
-    tel.r2 = +(((bits >> 2) & 7) / 7).toFixed(2);
-    tel.shortExhale = !!(bits & 2);
-    return tel;
-  }
-  async function macBits(secret, nonce, s, caps, dev, tel, ext) {
-    const m = await hmac(secret, `cc4|${nonce}|${s}|${caps}|${dev}|${tel}|${ext}`);
-    const raw = (BigInt(m[0]) << 24n) | (BigInt(m[1]) << 16n) | (BigInt(m[2]) << 8n) | BigInt(m[3]);
-    return (raw >> (32n - CODE.mac)) & ((1n << CODE.mac) - 1n);
-  }
-  // info = { caps: 0–63, dev: { hw: 0–63, id: 0–63 }, tel?: { dropPct, brightPct, evapS, audioSync, anomaly } }
+  // info = { caps: biți CAPS, dev: { hw, id }, tel?: { exhaleS, tauS, shortExhale, anomaly } }
   async function makeCode(secret, nonce, score, info = {}) {
     const s = Math.max(0, Math.min(100, Math.round(score * 100)));
-    const caps = (info.caps ?? 0) & 63;
-    const dev = (((info.dev && info.dev.hw) ?? 0) & 63) << 6 | (((info.dev && info.dev.id) ?? 0) & 63);
-    const tel = packBreathTel(info.tel) & 0x7fff;
-    const ext = packExt(info.tel) & 0x3ff;
+    const caps = caps3(info.caps ?? 0);
+    const dev = (((info.dev && info.dev.hw) ?? 0) & 15) << 4 | (((info.dev && info.dev.id) ?? 0) & 15);
+    const tel = packTel(info.tel) & 0x3ff;
     let v = BigInt(s);
     v = (v << CODE.caps) | BigInt(caps);
     v = (v << CODE.dev) | BigInt(dev);
     v = (v << CODE.tel) | BigInt(tel);
-    v = (v << CODE.ext) | BigInt(ext);
-    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel, ext));
+    v = (v << CODE.mac) | (await macBits(secret, nonce, s, caps, dev, tel));
     let out = '';
     for (let i = CODE.chars - 1; i >= 0; i--) out += CROCK[Number((v >> BigInt(i * 5)) & 31n)];
     return out.match(/.{4}/g).join('-');
@@ -163,20 +154,13 @@
     if (v == null) return { ok: false, reason: 'format' };
     const mac = v & ((1n << CODE.mac) - 1n);
     let off = CODE.mac;
-    const ext = Number((v >> off) & 0x3ffn); off += CODE.ext;
-    const telBits = Number((v >> off) & 0x7fffn); off += CODE.tel;
-    const dev = Number((v >> off) & 0xfffn); off += CODE.dev;
-    const caps = Number((v >> off) & 63n); off += CODE.caps;
+    const tel = Number((v >> off) & 0x3ffn); off += CODE.tel;
+    const dev = Number((v >> off) & 0xffn); off += CODE.dev;
+    const caps = Number((v >> off) & 7n); off += CODE.caps;
     const s = Number(v >> off);
     if (s > 100) return { ok: false, reason: 'mac' };
-    if ((await macBits(secret, nonce, s, caps, dev, telBits, ext)) !== mac) return { ok: false, reason: 'mac' };
-    return {
-      ok: true,
-      score: s / 100,
-      caps,
-      dev: { hw: dev >> 6, id: dev & 63 },
-      tel: unpackExt(ext, unpackBreathTel(telBits)),
-    };
+    if ((await macBits(secret, nonce, s, caps, dev, tel)) !== mac) return { ok: false, reason: 'mac' };
+    return { ok: true, score: s / 100, caps: capsFrom3(caps), dev: { hw: dev >> 4, id: dev & 15 }, tel: unpackTel(tel) };
   }
   const capsList = (caps) => CAPS.map((c) => ({ ...c, ok: !!(caps & c.bit) }));
   const missingRequired = (caps) => CAPS.filter((c) => c.required && !(caps & c.bit));
@@ -200,7 +184,7 @@
     const model = (ua.match(/\(([^)]+)\)/) || [])[1] || ua; // ex. „Linux; Android 14; SM-S911B”
     const scr = [screen.width, screen.height].sort((a, b) => a - b).join('x');
     const hw = [model.replace(/[\d_.]+(?=[;)]|$)/g, ''), scr, window.devicePixelRatio, navigator.hardwareConcurrency, navigator.maxTouchPoints].join('|');
-    return { hw: fnv8(hw) & 63, id: fnv8(id) & 63 };
+    return { hw: fnv8(hw) & 15, id: fnv8(id) & 15 };
   }
 
   // ---------- Comenzi aleatorii pentru telefon ----------
@@ -1675,7 +1659,7 @@
   root.CC = {
     cryptoReady, randomToken, makeCode, verifyCode, parseCode, BREATH, CODE,
     getAmbient, envFrom, ambientFactors, describeEnv, DEFAULT_ENV,
-    TESTS, activeTests, pickNextTest,
+    TESTS, activeTests, pickNextTest, testById, isTestActive, setTestActive,
     CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,
     analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,

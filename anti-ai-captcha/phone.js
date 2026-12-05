@@ -76,8 +76,12 @@
   }
 
   const activeList = CC.activeTests();
-  const currentTest = CC.pickNextTest(0); // momentan mereu 'breath'
-  $('#p-test-badge').innerHTML = `<span class="d"></span>Test activ (1/${activeList.length} în ciclu): ${currentTest.short} · ${currentTest.duration}`;
+  // Testul ales de laptop (sau de admin) vine în QR (&x=); altfel primul test activ.
+  const chosen = CC.testById(params.get('x') || '');
+  const currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
+  $('#p-test-badge').innerHTML = '';
+  $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
+    `${chosen ? 'Test cerut de laptop' : `Test activ (1/${activeList.length} în ciclu)`}: ${currentTest.short} · ${currentTest.duration}`);
 
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
