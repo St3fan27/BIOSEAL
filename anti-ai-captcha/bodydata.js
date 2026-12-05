@@ -16,6 +16,7 @@
     {
       id: 'hand', name: 'Palmă / antebraț', short: 'Palmă', tests: ['rhythm', 'newton', 'tap', 'tremor', 'draw'],
       testName: 'Testul tactil cu ritm',
+      startLabel: 'Fă testul cu ritm',
       empty: 'Încă nu ai făcut testul cu ritm. Când îl faci pe telefon, aici apare cum ai greșit ritmul și șocul fizic al fiecărei atingeri.',
       metrics: [
         { k: 'pullPct', label: 'Simplificarea ritmului', unit: '%', d: 0 },
@@ -27,6 +28,7 @@
     {
       id: 'mouth', name: 'Gură / respirație', short: 'Gură', tests: ['breath'],
       testName: 'Testul aburirii (condens termodinamic)',
+      startLabel: 'Fă testul aburirii',
       empty: 'Încă nu ai făcut testul aburirii. După el, aici vezi respirația ta ca hologramă.',
       metrics: [
         { k: 'exhaleS', label: 'Durata expirației', unit: ' s', d: 1 },
@@ -38,6 +40,7 @@
     {
       id: 'eyes', name: 'Ochi / iris', short: 'Ochi', tests: ['iris'],
       testName: 'Ochi viu (reflex pupilar la lumină)',
+      startLabel: 'Fă testul „Ochi viu”',
       empty: 'Încă nu ai făcut testul „Ochi viu”. După el, aici vezi cum a reacționat pupila ta la lumină.',
       metrics: [
         { k: 'constrictPct', label: 'Contracția pupilei', unit: '%', d: 0 },

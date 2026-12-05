@@ -1102,15 +1102,18 @@ function mount(host, data, opts = {}) {
     panel.append(close);
     panel.append(el('div', 'b3-eyebrow', `${z.name} · ultimul test`));
     panel.append(el('h3', 'b3-title', z.testName));
+    // Butonul care pornește testul acestei zone (ochi → „Ochi viu”, gură → aburire, palmă → ritm)
+    const startBtn = () => {
+      const b = el('button', 'b3-btn b3-start', `▶ ${z.startLabel || 'Fă testul acum'}`);
+      b.type = 'button';
+      b.addEventListener('click', () => opts.onStartTest(zid, z.tests && z.tests[0]));
+      return b;
+    };
     if (!z.has) {
       panel.append(el('p', 'b3-empty', z.empty));
-      if (opts.onStartTest) {
-        const b = el('button', 'b3-btn', 'Fă un test acum');
-        b.type = 'button';
-        b.addEventListener('click', () => opts.onStartTest(zid));
-        panel.append(b);
-      }
+      if (opts.onStartTest) panel.append(startBtn());
     } else {
+      if (opts.onStartTest) panel.append(startBtn());
       const tone = toneOf(z.last.score);
       const top = el('div', 'b3-top');
       const rw = el('div', 'b3-ringwrap');
