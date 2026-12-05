@@ -76,8 +76,10 @@
   }
 
   const activeList = CC.activeTests();
-  // Testul ales de laptop (sau de admin) vine în QR (&x=); altfel primul test activ.
-  const chosen = CC.testById(params.get('x') || '');
+  // Testul ales de laptop (sau de admin) vine în QR (&x= sau ?x=); altfel primul test activ.
+  const searchParams = new URLSearchParams(location.search);
+  const chosenId = params.get('x') || searchParams.get('x') || '';
+  const chosen = CC.testById(chosenId);
   const currentTest = chosen && chosen.ready ? chosen : CC.pickNextTest(0);
   $('#p-test-badge').innerHTML = '';
   $('#p-test-badge').append(Object.assign(document.createElement('span'), { className: 'd' }),
@@ -86,13 +88,32 @@
   $('#p-mode').textContent = ctx.mode === 'pair'
     ? `Legare de contul ${ctx.acct}`
     : ctx.mode === 'test' ? `Verificare · ${ctx.acct}` : 'Verificare pe telefon';
-  // Titlurile urmează testul ales (aburire / ochi viu), nu sunt fixe.
+  // Titlurile și instrucțiunile urmează testul ales (aburire / ochi viu), nu sunt fixe.
   const isIris = currentTest.id === 'iris';
   const testTitle = isIris ? 'Testul „Ochi viu”' : 'Testul aburirii camerei';
   $('#p-title').textContent = ctx.mode === 'pair' ? `Leagă telefonul · ${isIris ? 'Ochi viu' : 'Testul aburirii'}` : testTitle;
   $('#p-breath-title').textContent = testTitle;
   document.title = `Verificare corporală · ${isIris ? 'Ochi viu' : 'Testul aburirii'}`;
-  if (isIris) $('#p-code-note').textContent = 'Codul conține semnate scorul, reacția pupilei și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
+  $('#p-start').textContent = `Începe testul (${currentTest.duration})`;
+  if (isIris) {
+    $('#p-code-note').textContent = 'Codul conține semnate scorul, reacția pupilei și amprenta dispozitivului. Introdu-l pe laptop pentru raportul complet.';
+    $('#p-breath-sub').textContent = 'Ține un ochi aproape de camera frontală (~15–20 cm). Ecranul se face alb, apoi negru — nu clipi și nu te mișca.';
+    const tl = $('#p-timeline');
+    if (tl) {
+      tl.replaceChildren(...[
+        ['1', 'Ține un ochi aproape de camera frontală (calibrare)', '1,5 s'],
+        ['2', 'Ecranul se face alb (pupila se strânge la lumină)', '~1,5 s'],
+        ['3', 'Ecranul se face negru (pupila se dilată la întuneric)', '~1,5 s'],
+      ].map(([n, txt, s]) => {
+        const li = document.createElement('li');
+        const sn = Object.assign(document.createElement('span'), { className: 'n', textContent: n });
+        const st = Object.assign(document.createElement('span'), { textContent: txt });
+        const ss = Object.assign(document.createElement('span'), { className: 's', textContent: s });
+        li.append(sn, st, ss);
+        return li;
+      }));
+    }
+  }
   $('#p-lead').textContent = currentTest.id === 'iris'
     ? 'Faci un singur test (~12 s): ții un ochi aproape de camera frontală, ecranul se face alb apoi negru, iar camera urmărește cum reacționează pupila.'
     : ctx.mode === 'pair'
@@ -100,6 +121,8 @@
       : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
   if (!window.isSecureContext) {
     $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar browserul blochează camera și microfonul.';
+  } else if (isIris) {
+    $('#p-note').textContent = 'Camera este analizată local pe telefon; nimic nu e înregistrat sau trimis.';
   }
 
   // ---------- Stare sesiune telefon ----------
@@ -119,6 +142,7 @@
       ? 'Confirmare (Testul 2) · Termodinamică · Aburire'
       : 'Test activ · Termodinamică · Aburire';
     $('#p-breath-title').textContent = 'Testul aburirii camerei';
+    $('#p-breath-sub').textContent = 'Suflă aer CALD cu gura deschisă („haaa”, ca atunci când aburești ochelarii) — nu cu buzele țuguiate.';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
 
@@ -203,6 +227,7 @@
     nEl.textContent = noticeText || '';
     $('#p-breath-eyebrow').textContent = soloAttempts.length ? 'Confirmare (Testul 2) · Ochi viu' : 'Test activ · Ochi viu (reflex pupilar)';
     $('#p-breath-title').textContent = 'Testul „Ochi viu”';
+    $('#p-breath-sub').textContent = 'Ține un ochi aproape de camera frontală (~15–20 cm). Ecranul se face alb, apoi negru — nu clipi și nu te mișca.';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
     const banner = $('#p-breath-banner'), hint = $('#p-breath-hint'), chips = $('#p-breath-chips');

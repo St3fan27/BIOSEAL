@@ -66,7 +66,7 @@
     const mountIt = () => {
       const host = $('#pf-stage');
       if (ctl) ctl.update(data);
-      else ctl = Body3D.mount(host, data, { onStartTest: () => { location.href = 'phone.html'; } });
+      else ctl = Body3D.mount(host, data, { onStartTest: (zid) => { location.href = zid === 'eyes' ? 'phone.html#x=iris' : 'phone.html'; } });
       if (focus) setTimeout(() => ctl.focus(focus), 1200);
     };
     if (window.Body3D) mountIt();

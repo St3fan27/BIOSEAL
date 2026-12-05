@@ -426,7 +426,7 @@ function setNotice(text, kind = 'warn') {
 }
 
 // ---------- Flux modular: 1 singur test din ciclul activ (momentan doar Testul aburirii) ----------
-function startTest() {
+function startTest(forcedId) {
   if (!profile.phone && !isAdmin()) {
     toProfile();
     setNotice('Leagă-ți întâi telefonul: verificarea nu poate fi făcută fără el.', 'bad');
@@ -443,8 +443,10 @@ function startTest() {
   applyDecay(profile, clock());
   saveProfile();
 
-  const chosen = adminForcedTest || pickTestForAccount();
-  state.forcedTestId = adminForcedTest ? adminForcedTest.id : null; // testul ales de admin rămâne și la confirmare
+  const forced = typeof forcedId === 'string' ? CC.testById(forcedId) : null;
+  const picked = (forced && forced.ready ? forced : null) || adminForcedTest;
+  const chosen = picked || pickTestForAccount();
+  state.forcedTestId = picked ? picked.id : null; // testul ales rămâne și la confirmare
   adminForcedTest = null;
   state.activeTest = chosen;
   setNotice(profile.watch > 0
@@ -2007,7 +2009,7 @@ function renderBody(focusZone) {
   const go = () => {
     const data = bodyData();
     if (body3d) body3d.update(data);
-    else body3d = Body3D.mount(host, data, { onStartTest: () => startTest() });
+    else body3d = Body3D.mount(host, data, { onStartTest: (zid) => startTest(zid === 'eyes' ? 'iris' : null) });
     if (focusZone) setTimeout(() => body3d && body3d.focus(focusZone), 700);
   };
   if (window.Body3D) go();
