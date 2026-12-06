@@ -27,6 +27,13 @@
     { user: 'robot', salt: '7yR-qw8EpAe-126l2tgFtg', hash: '3mGMYHI5DUjlZuKs2Apfr3QuLXkg5Sppa9lEBaS5Gdc', iter: 150000, view: 'cyborg' },
     { user: 'om', salt: 'Tef9LAEtJgYAeW8QwU2zRw', hash: 'tAolWzhaxHIpqu5jae1WLVtvkWel0JXtB4M1OwkDLq8', iter: 150000, view: 'human' },
   ];
+  // Conturi păstrate pe server (api/account.js), nu doar în localStorage: parola se verifică pe server, iar
+  // profilul, reputația, istoricul și telefonul legat se salvează acolo, deci contul arată la fel pe orice dispozitiv.
+  // Pe dispozitiv rămâne o copie (cache) cu care merg restul paginilor, ca la orice cont.
+  const SERVER_ACCOUNTS = ['demo'];
+  const ACCOUNT_API = '/api/account';
+  const TOKEN_KEY = 'cc_srv_token_';
+  const isServerAccount = (u) => SERVER_ACCOUNTS.includes(u);
   const enc = new TextEncoder();
 
   const b64url = (bytes) =>
@@ -59,6 +66,57 @@
     if (!d.accounts[u]) return;
     Object.assign(d.accounts[u], patch);
     save(d);
+    if (d.accounts[u].server) queueServerSave(u, Object.keys(patch));
+  }
+
+  // ---------- Sincronizarea conturilor de server ----------
+  // Trimitem doar câmpurile schimbate (serverul le combină cu restul), grupate la ~0,8 s.
+  const pending = {};
+  let flushTimer = 0;
+  const tokenOf = (u) => { try { return sessionStorage.getItem(TOKEN_KEY + u); } catch { return null; } };
+  function queueServerSave(u, keys) {
+    if (!tokenOf(u)) return; // fără sesiune de server (ex. cont primit prin QR, fără parolă): rămâne local
+    const set = pending[u] || (pending[u] = new Set());
+    for (const k of keys) set.add(k);
+    clearTimeout(flushTimer);
+    flushTimer = setTimeout(flushServerSaves, 800);
+  }
+  async function flushServerSaves() {
+    for (const u of Object.keys(pending)) {
+      const keys = [...pending[u]];
+      delete pending[u];
+      const a = get(u), token = tokenOf(u);
+      if (!a || !token) continue;
+      const data = {};
+      for (const k of keys) data[k] = a[k];
+      try {
+        const r = await fetch(ACCOUNT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'save', user: u, token, data }), keepalive: true });
+        if (!r.ok) throw new Error('server ' + r.status);
+      } catch {
+        // Serverul nu a răspuns: reîncercăm la următoarea schimbare, cu aceleași câmpuri.
+        const set = pending[u] || (pending[u] = new Set());
+        for (const k of keys) set.add(k);
+      }
+    }
+  }
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (Object.keys(pending).length) flushServerSaves(); });
+
+  // Conectarea la un cont de server: parola se verifică acolo; datele primite înlocuiesc copia locală.
+  // Întoarce { ok, msg } sau null dacă serverul nu răspunde (atunci se încearcă local, cu copia salvată).
+  async function serverLogin(user, pw) {
+    let r, j;
+    try {
+      r = await fetch(ACCOUNT_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', user, pw }), signal: AbortSignal.timeout(8000) });
+      j = await r.json();
+    } catch { return null; }
+    if (r.status === 404) return { ok: false, msg: 'Contul nu există pe server.' };
+    if (!r.ok || !j.ok) return { ok: false, msg: (j && j.error) || 'Conectare eșuată.' };
+    const d = load();
+    const ex = d.accounts[user] || {};
+    d.accounts[user] = { created: Date.now(), ...j.account, lastLogin: ex.lastLogin || 0, server: true };
+    save(d);
+    try { sessionStorage.setItem(TOKEN_KEY + user, j.token); } catch { /* fără sesiune: modificările rămân locale */ }
+    return { ok: true };
   }
 
   // ---------- Parole ----------
@@ -77,6 +135,7 @@
 
   function validateNew(user, pw, pw2) {
     if (!USER_RE.test(user)) return 'Numele: 3–20 caractere, doar litere mici, cifre, „-” și „_”.';
+    if (isServerAccount(user)) return 'Numele e rezervat unui cont de pe server. Conectează-te cu parola lui.';
     if (get(user)) return 'Există deja un cont cu acest nume pe dispozitiv.';
     if (pw.length < MIN_PW) return `Parola trebuie să aibă cel puțin ${MIN_PW} caractere.`;
     if (pw !== pw2) return 'Parolele nu coincid.';
@@ -94,6 +153,12 @@
 
   const fails = {}; // blocare temporară după prea multe parole greșite (în memorie)
   async function verify(user, pw) {
+    if (isServerAccount(user)) {
+      const r = await serverLogin(user, pw);
+      if (r) return r;
+      // Serverul nu răspunde: acceptăm parola doar dacă dispozitivul are deja o copie a contului.
+      if (!get(user)) return { ok: false, msg: 'Serverul conturilor nu răspunde. Verifică internetul și reîncearcă.' };
+    }
     const a = get(user);
     if (!a) return { ok: false, msg: 'Contul nu există pe acest dispozitiv.' };
     const f = fails[user];
@@ -119,12 +184,12 @@
   const viewOnly = (u) => { const s = SEED_ACCOUNTS.find((x) => x.user === u); return (s && s.view) || null; };
   const isAdmin = (u) => isRootAdmin(u) || !!(get(u) && get(u).admin);
   function setAdmin(u, on) {
-    if (isRootAdmin(u) || viewOnly(u)) return false; // adminul principal nu poate fi retras; conturile de vizualizare nu devin admin
+    if (isRootAdmin(u) || viewOnly(u) || isServerAccount(u)) return false; // adminul principal nu poate fi retras; conturile de vizualizare nu devin admin
     update(u, { admin: !!on });
     return true;
   }
   function remove(u) {
-    if (isRootAdmin(u) || viewOnly(u)) return false;
+    if (isRootAdmin(u) || viewOnly(u) || isServerAccount(u)) return false;
     const d = load();
     delete d.accounts[u];
     save(d);
@@ -299,7 +364,7 @@
   }
 
   root.Auth = {
-    list, get, update, create, verify, login, logout, current,
+    list, get, update, create, verify, login, logout, current, isServerAccount,
     isAdmin, isRootAdmin, setAdmin, remove, viewOnly,
     exportCreds, importCreds, renderLogin, validUser: (u) => USER_RE.test(u),
     validateNew: (u, p1, p2) => validateNew(normUser(u), p1, p2), normUser,

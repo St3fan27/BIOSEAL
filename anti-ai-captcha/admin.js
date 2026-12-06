@@ -139,11 +139,13 @@
       const admin = Auth.isAdmin(a.user);
       const self = a.user === me;
       const viewOnly = !!(Auth.viewOnly && Auth.viewOnly(a.user)); // robot / om: protejate, nu se pot șterge sau modifica
+      const onServer = !!(Auth.isServerAccount && Auth.isServerAccount(a.user)); // contul de pe server: rolul și existența nu se schimbă de aici
 
       const badges = h('span', { class: 'a-badges' },
         root ? h('span', { class: 'admin-tag' }, 'Admin principal') : admin ? h('span', { class: 'admin-tag' }, 'Admin') : null,
         self ? h('span', { class: 'a-badge' }, 'tu') : null,
         viewOnly ? h('span', { class: 'a-badge' }, 'Protejat · doar vizualizare') : null,
+        onServer ? h('span', { class: 'a-badge' }, 'Salvat pe server') : null,
         p && p.watch > 0 ? h('span', { class: 'a-badge bad' }, 'în observație') : null);
 
       const now = Date.now() + ((p && p.timeOffset) || 0);
@@ -164,7 +166,7 @@
         actions.append(h('span', { class: 'muted small' }, 'Cont demo protejat: arată doar manechinul, nu poate fi șters, făcut admin sau modificat.'));
       }
       // Rol
-      if (!root && !viewOnly) {
+      if (!root && !viewOnly && !onServer) {
         actions.append(admin
           ? h('button', { class: 'ghost sm', onclick: () => { Auth.setAdmin(a.user, false); notice(`„${a.user}” nu mai e admin.`); if (self) { gate(); } else renderUsers(); } }, 'Retrage admin')
           : h('button', { class: 'sm', onclick: () => { Auth.setAdmin(a.user, true); notice(`„${a.user}” e acum admin.`); renderUsers(); } }, 'Fă admin'));
@@ -192,7 +194,7 @@
         h('button', { class: 'ghost sm', title: 'Avansează timpul pentru acest cont (reputația se erodează după 7 zile)', onclick: () => setProfile(a.user, (q) => { q.timeOffset = (q.timeOffset || 0) + DAY; }) }, '+1 zi'),
         confirmBtn('Resetează profilul', () => { setProfile(a.user, (q) => { const ph = q.phone; Object.assign(q, ensureProfile({ user: a.user }), { phone: ph }); }); notice(`Profilul lui „${a.user}” a fost resetat (telefonul rămâne legat).`); }),
       );
-      if (!root && !self && !viewOnly) {
+      if (!root && !self && !viewOnly && !onServer) {
         actions.append(confirmBtn('Șterge contul', () => { Auth.remove(a.user); notice(`Contul „${a.user}” a fost șters de pe acest dispozitiv.`); renderUsers(); }));
       }
 

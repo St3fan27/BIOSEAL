@@ -127,6 +127,11 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
 - **Conturi prezente pe orice dispozitiv** (`SEED_ACCOUNTS`, doar hash-ul parolei):
   - **`stefan`, `rares`, `tavi`** – admini principali: rolul nu li se poate retrage, conturile nu pot fi șterse;
   - **`robot`** și **`om`** – conturi **doar de vizualizare**: nu pot face teste, deschid direct profilul 3D cu manechinul complet cyborg, respectiv complet om. Nu pot fi șterse sau resetate, nici de admini.
+- **Contul de prezentare `demo`** (parola `123456`, admin) e **păstrat pe server**, nu în `localStorage` (`SERVER_ACCOUNTS` în `auth.js`, `api/account.js`, stocare în Blob privat la `conturi/demo.json`; local, în `date-calibrare/local/conturi/`):
+  - parola se verifică pe server (hash PBKDF2, ca la celelalte conturi), iar profilul, reputația, istoricul și telefonul legat se salvează acolo, deci contul arată la fel pe orice laptop sau telefon;
+  - pornește cu **reputația 95** și **istoric gol**: istoricul se adună doar din teste reale. Ca politica să ceară cât mai puține teste, înainte de prezentare leagă telefonul și fă cel puțin 2 atestări reușite (KYC scade atunci la 1 test, transferul și agentul AI la 2);
+  - fiecare dispozitiv trimite doar câmpurile schimbate, iar serverul le combină; rolul de admin și parola nu se pot schimba din browser;
+  - se creează sau se resetează cu `node tools/creeaza-cont-server.mjs demo 123456 --rep 95` (pe Vercel, cu cheia `DATASET_KEY` din `.env.local`) sau cu `--local` pentru serverul local.
 
 ### Reputație și praguri
 
@@ -264,6 +269,7 @@ node start.mjs --port 9443
 Deschide aplicatia.bat     # dublu-click: pornește start.mjs
 start.mjs                  # server HTTPS local + certificat + /api/dataset și /api/score locale
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
+tools/creeaza-cont-server.mjs  # creează / resetează un cont păstrat pe server (ex. demo)
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── despre.html            # pagina „Despre noi”
 ├── bank.html              # demo-ul DB Vault (servit la /db), demo de integrare a atestării în 3 operațiuni
@@ -280,6 +286,8 @@ anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── admin.html / admin.js  # panoul de admin
 ├── api/dataset.js         # funcția Vercel care salvează testele în Blob
 ├── api/score.js           # funcția Vercel care calculează scorul testelor (POST { kind, data })
+├── api/account.js         # funcția Vercel pentru conturile păstrate pe server (login, salvare), în Blob
+├── api/_lib/accounts.js   # logica acelor conturi, comună cu serverul local
 ├── api/_lib/scoring.js    # algoritmii și pragurile testelor: doar pe server, nu sunt livrați browserului
 ├── qr.html                # cod QR mare pentru telefon (folosit de start.mjs --qr)
 ├── ui2080.js              # efectele vizuale comune (doar prezentare)
@@ -294,7 +302,7 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 ## Limite cunoscute și idei următoare
 
 **Limite:**
-- **Totul e local.** Conturile și profilurile stau în `localStorage`, fără server; pot fi șterse sau copiate. În producție: backend cu conturi pe server și passkeys.
+- **Aproape totul e local.** Conturile și profilurile stau în `localStorage` (în afară de contul `demo`, păstrat pe server); pot fi șterse sau copiate. În producție: backend cu conturi pe server și passkeys.
 - **Codul de pe telefon e semnat cu secretul din QR-ul de legare.** Scorul vine de la server, dar cine are secretul poate genera un cod valid. Varianta corectă: rezultatul semnat de server și legat de o cheie hardware (passkey / WebAuthn).
 - **Politica, reputația și verdictul final rulează încă în browser,** pentru că și conturile sunt locale.
 - **Un om plătit, cu un telefon real,** trece testele fizice. Corpul dovedit nu e neapărat proprietarul contului; asta acoperă doar parțial reputația și comparația cu istoricul.

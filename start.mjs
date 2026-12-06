@@ -15,6 +15,7 @@
 import https from 'node:https';
 import http from 'node:http';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -158,6 +159,36 @@ function localScore(req, res) {
   });
 }
 
+// Conturile păstrate pe server (același modul ca funcția Vercel api/account.js); local, în date-calibrare/local/conturi/.
+const accounts = createRequire(import.meta.url)(path.join(APP, 'api', '_lib', 'accounts.js'));
+const ACCOUNTS_DIR = path.join(DATASET_DIR, 'conturi');
+const ACCOUNT_SECRET = crypto.randomBytes(32).toString('hex'); // sesiunile locale țin cât rulează serverul
+const envLocal = fs.existsSync(path.join(ROOT, '.env.local')) ? fs.readFileSync(path.join(ROOT, '.env.local'), 'utf8') : '';
+const LOCAL_ADMIN_KEY = process.env.DATASET_KEY || (envLocal.match(/^DATASET_KEY="?([^"\r\n]+)"?/m) || [])[1] || '';
+const accountStore = {
+  async read(user) {
+    try { return JSON.parse(fs.readFileSync(path.join(ACCOUNTS_DIR, user + '.json'), 'utf8')); } catch { return null; }
+  },
+  async write(user, rec) {
+    fs.mkdirSync(ACCOUNTS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(ACCOUNTS_DIR, user + '.json'), JSON.stringify(rec));
+  },
+};
+function localAccount(req, res) {
+  const reply = (st, o) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+  if (req.method !== 'POST') return reply(405, { error: 'doar POST' });
+  const chunks = []; let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > 2_000_000) req.destroy(); else chunks.push(c); });
+  req.on('end', async () => {
+    let b;
+    try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reply(400, { error: 'cerere invalidă' }); }
+    const got = String(req.headers['x-dataset-key'] || '');
+    const adminKeyOk = () => !!LOCAL_ADMIN_KEY && got === LOCAL_ADMIN_KEY;
+    try { const [st, out] = await accounts.handle(b, { store: accountStore, secret: ACCOUNT_SECRET, adminKeyOk }); reply(st, out); }
+    catch { reply(500, { error: 'eroare la cont' }); }
+  });
+}
+
 function localDataset(req, res) {
   const reply = (st, o) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
   if (req.method !== 'POST') return reply(405, { error: 'doar POST local' });
@@ -192,6 +223,7 @@ function handler(req, res) {
   if (p === '/ca.crt') return sendCA(res);
   if (p === '/api/dataset') return localDataset(req, res);
   if (p === '/api/score') return localScore(req, res);
+  if (p === '/api/account') return localAccount(req, res);
   // Codul serverului (api/, inclusiv algoritmii de scor) nu se servește niciodată ca fișier.
   if (p.startsWith('/api/')) { res.writeHead(404).end('404'); return; }
   if (p === '/db' || p === '/db/') p = '/bank.html'; // aceeași adresă ca pe Vercel pentru demo-ul DB Vault
