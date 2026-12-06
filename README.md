@@ -29,7 +29,6 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 12. [Rulare și deploy](#rulare-și-deploy)
 13. [Structura codului](#structura-codului)
 14. [Limite cunoscute și idei următoare](#limite-cunoscute-și-idei-următoare)
-15. [Documentele din repo](#documentele-din-repo)
 
 ---
 
@@ -301,9 +300,3 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 - Testul **Newton** (reculul telefonului la atingere), deja în registru ca „În lucru”.
 - Comenzi sau stimuli afișați pe laptop la care reacționează telefonul, ca să se dovedească faptul că mâna e lângă calculatorul sesiunii.
 - Mai multe date reale pentru calibrare, pe mai multe modele de telefon.
-
----
-
-## Documentele din repo
-
-- **`README.md`** (acesta): ce e implementat acum.
