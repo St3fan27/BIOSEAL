@@ -671,7 +671,10 @@
     show('p-login');
   }
 
-  $('#p-start').addEventListener('click', start);
+  $('#p-start').addEventListener('click', async () => {
+    // Înainte de test: „Ai citit instrucțiunile?” – „Recitesc” duce înapoi la ghid.
+    if (await UI2080.confirmInstructions($('#p-guide'), $('#p-title').textContent)) start();
+  });
   $('#p-breath-retry').addEventListener('click', () => (RUNNERS[activeTestId] || runBreathTest)());
   $('#p-retry').addEventListener('click', () => { soloAttempts = []; applyPhoneIntroUi(activeTestId); show('p-intro'); });
   if ($('#p-random-again')) {

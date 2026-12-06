@@ -283,6 +283,57 @@
     return `hsl(${h} ${s}% ${l}%)`;
   }
 
+  // Înainte de test: „Ai citit instrucțiunile?” cu două opțiuni. Promisiunea se rezolvă cu true (continuă)
+  // sau false (recitește: închidem fereastra și ducem utilizatorul la instrucțiuni, evidențiate).
+  // guide: elementul cu instrucțiunile (sau un selector).
+  function confirmInstructions(guide, testName) {
+    const el = typeof guide === 'string' ? document.querySelector(guide) : guide;
+    document.querySelectorAll('.ci-overlay').forEach((o) => o.remove());
+    return new Promise((resolve) => {
+      const prevFocus = document.activeElement;
+      const ov = document.createElement('div');
+      ov.className = 'ci-overlay';
+      ov.innerHTML = `
+        <div class="ci-box" role="alertdialog" aria-modal="true" aria-labelledby="ci-title" aria-describedby="ci-text">
+          <div class="ci-icon" aria-hidden="true">!</div>
+          <h3 id="ci-title">Ai citit instrucțiunile?</h3>
+          <p id="ci-text">Testul${testName ? ' <b></b>' : ''} pornește imediat și durează doar câteva secunde. Dacă nu știi exact ce ai de făcut, rezultatul poate ieși greșit și va trebui să-l repeți.</p>
+          <div class="ci-actions">
+            <button type="button" class="ghost" data-act="reread">Recitesc instrucțiunile</button>
+            <button type="button" class="primary" data-act="go">Am citit, continuă</button>
+          </div>
+        </div>`;
+      if (testName) ov.querySelector('#ci-text b').textContent = `„${testName}”`;
+      const done = (ok) => {
+        document.removeEventListener('keydown', onKey, true);
+        ov.remove();
+        if (ok) { resolve(true); return; }
+        resolve(false);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.classList.remove('ci-flash'); void el.offsetWidth; el.classList.add('ci-flash');
+          setTimeout(() => el.classList.remove('ci-flash'), 2600);
+        } else if (prevFocus && prevFocus.focus) prevFocus.focus();
+      };
+      const onKey = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        else if (e.key === 'Tab') { // focusul rămâne în fereastră
+          const bs = [...ov.querySelectorAll('button')];
+          const i = bs.indexOf(document.activeElement);
+          e.preventDefault(); bs[(i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
+        }
+      };
+      ov.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-act]');
+        if (act) done(act.dataset.act === 'go');
+        else if (e.target === ov) done(false);
+      });
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(ov);
+      ov.querySelector('[data-act="go"]').focus();
+    });
+  }
+
   function init() {
     document.querySelectorAll('input.code-input').forEach(upgradeCodeInput);
     initDeadCaptcha();
@@ -292,5 +343,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
 
-  root.UI2080 = { transition, setMeasuring, decodeText, upgradeCodeInput, playVerdictChime, refreshSensorPills, setScan, scanTracker, shortHash, irisCss };
+  root.UI2080 = { transition, setMeasuring, decodeText, upgradeCodeInput, playVerdictChime, refreshSensorPills, setScan, scanTracker, shortHash, irisCss, confirmInstructions };
 })(window);

@@ -2950,7 +2950,11 @@ $('#check-sim-other').addEventListener('click', () => simulatePhone('other', $('
 $('#check-skip').addEventListener('click', () => { skipLink = true; renderChrome(); });
 $('#phone-sim-other').addEventListener('click', () => simulatePhone('other', $('#phone-code'), $('#phone-msg')));
 $('#ball-breath').addEventListener('click', () => { state.planned.add('breath'); startBreathStep(); });
-$('#b-go').addEventListener('click', launchDesktopBreath);
+$('#b-go').addEventListener('click', async () => {
+  // Întâi întrebăm dacă instrucțiunile au fost citite; „Recitesc” duce la ele, fără să pornească testul.
+  const guide = !$('#b-tip').hidden ? $('#b-tip') : $('#b-guide');
+  if (await UI2080.confirmInstructions(guide, $('#b-title').textContent)) launchDesktopBreath();
+});
 $('#b-retry').addEventListener('click', launchDesktopBreath);
 $('#b-back-ready').addEventListener('click', () => { stopDesktopBreath(); $('#b-ready').hidden = false; $('#b-live').hidden = true; $('#b-err').hidden = true; });
 $('#b-verify').addEventListener('click', verifyBreathCode);

@@ -2217,3 +2217,20 @@ body.lx-leaving .lx-corner { transform: translateY(30px); opacity: 0; animation:
   background: rgba(63, 224, 255, .06); border: 1px solid rgba(63, 224, 255, .22); font: 500 13px/1.4 var(--font-ui); color: #aab6c4; }
 .lx-request-k { font-size: 11.5px; color: #3fe0ff; font-weight: 600; }
 .lx-request b { color: #e6edf3; font-size: 14px; }
+
+/* Fereastra „Ai citit instrucțiunile?” dinaintea testului (UI2080.confirmInstructions) */
+.ci-overlay { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; padding: 18px;
+  background: rgba(8, 11, 16, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); animation: ci-in .16s ease-out; }
+.ci-box { width: min(440px, 100%); padding: 24px 22px 20px; border-radius: 16px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .55); text-align: left; }
+.ci-icon { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 12px;
+  font: 800 20px/1 system-ui, sans-serif; color: #fff; background: var(--unsure, #c27c00); }
+.ci-box h3 { margin: 0 0 8px; font-size: 19px; }
+.ci-box p { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.ci-box p b { color: var(--text); }
+.ci-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
+.ci-actions button { flex: 1 1 170px; }
+.ci-flash { animation: ci-flash 2.4s ease-out; }
+@keyframes ci-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ci-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--unsure, #c27c00); } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .ci-overlay, .ci-flash { animation: none; } }
