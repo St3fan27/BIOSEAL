@@ -3,7 +3,8 @@
   Pagina inițială a demo-ului (pe Vercel, „/” trimite aici; vezi vercel.json): DB Vault, o bancă FICTIVĂ care integrează
   atestarea bio-fizică BIOSEAL în trei operațiuni critice. Logo-ul și paleta sunt originale (nu imită o bancă reală).
   Ca fluxul să meargă în continuare:
-  - butonul din dialog apelează goToAttestation(), care pune 'cc-bank-gate' = { startedAt, scenario, label } în sessionStorage
+  - butonul din dialog apelează goToAttestation(), care pune 'cc-bank-gate' = { startedAt, scenario, purpose, label } în sessionStorage
+    (purpose decide în policy.js câte teste se cer, împreună cu încrederea în contul cu care te conectezi)
     și trimite la index.html?from=bank;
   - la întoarcere, app.js lasă rezultatul în sessionStorage['cc-bank-result'] = { tone: human|unsure|bot, score, id, at, scenario };
   - pagina citește rezultatul la încărcare și arată operațiunea aprobată (human) sau respinsă (unsure / bot).
@@ -430,6 +431,7 @@
       if (res && res.scenario === current) {
         const verdict = { human: 'om viu', unsure: 'neconcludent', bot: 'sintetic' }[res.tone] || res.tone;
         const rows = [['Scop', s.purpose, 'mono'], ['Verdict', verdict], ['Indice de certitudine', `${res.score}/100`],
+          ...(res.required ? [['Teste trecute', `${res.passed ?? '—'} din ${res.required} cerute`]] : []),
           ['Certificat', res.id || '—', 'mono'], ['Emis la', new Date(res.at || Date.now()).toLocaleString('ro-RO')], ['Imagini stocate', 'nu']];
         box.replaceChildren(el('div', { class: 'receipt' }, rows.map(([k, v, c]) => el('div', { class: 'r-row' }, el('span', {}, k), el('b', c ? { class: c } : {}, v)))));
       } else {
@@ -453,7 +455,7 @@
 
     function goToAttestation() {
       const s = SCENARIOS[current];
-      sessionStorage.setItem(GATE_KEY, JSON.stringify({ startedAt: Date.now(), scenario: current, label: s.title }));
+      sessionStorage.setItem(GATE_KEY, JSON.stringify({ startedAt: Date.now(), scenario: current, purpose: s.purpose, label: s.title }));
       sessionStorage.removeItem(RES_KEY);
       location.href = 'index.html?from=bank';
     }

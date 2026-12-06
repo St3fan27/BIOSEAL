@@ -248,7 +248,11 @@ function initLoginScreen() {
   let gate = null;
   try { gate = JSON.parse(sessionStorage.getItem('cc-bank-gate') || 'null'); } catch { gate = null; }
   $('#lx-request').hidden = !gate;
-  if (gate) $('#lx-request-op').textContent = gate.label || 'operațiune critică';
+  if (gate) {
+    const req = window.BioPolicy ? BioPolicy.pendingRequest() : null;
+    $('#lx-request-op').textContent = (gate.label || 'operațiune critică')
+      + (req ? ` · importanță ${BioPolicy.LEVELS[req.level].name.toLowerCase()}; numărul de teste se stabilește după conectare, din încrederea în cont` : '');
+  }
   $('#lx-pw').value = '';
   $('#lx-pw2').value = '';
   document.body.classList.remove('lx-leaving');
@@ -1344,6 +1348,10 @@ function renderBreathQr() {
 }
 
 // ---------- Politica de atestare (policy.js): câte teste și ce prag, după cerere și încrederea în cont ----------
+function previewPlan() {
+  if (!window.BioPolicy || !profile) return null;
+  return BioPolicy.plan(BioPolicy.trustOf(profile, clock()), BioPolicy.pendingRequest(), convictionThreshold(profile));
+}
 function sessionPlan() {
   if (!state.plan) {
     const req = window.BioPolicy ? BioPolicy.pendingRequest() : null;
@@ -1988,7 +1996,7 @@ function renderReport(rpt, repObj) {
     };
   }
   $('#r-chart-title').textContent = pupilPlot ? 'Reacția pupilei la flash' : 'Curba termodinamică de aburire și evaporare';
-  $('#r-foot').textContent = `Certificat generat local pe laptop. Sistemul rulează 1 test per atestare din ciclul activ (acum: ${CC.activeTests().map((t) => t.short).join(', ')}) și adaptează reputația contului după rezultate.`;
+  $('#r-foot').textContent = `Certificat generat local pe laptop. Numărul de teste depinde de importanța cererii și de încrederea în cont (aici: ${rpt.plan ? rpt.plan.required : 1}), din ciclul activ (${CC.activeTests().map((t) => t.short).join(', ')}); reputația contului se adaptează după rezultate.`;
   if (rpt.chartRhythm && window.Ritm) {
     chartCard.hidden = false;
     $('#r-chart-title').textContent = 'Ritmul: asincronia pe bătăi și proporțiile reproduse';
@@ -2017,7 +2025,7 @@ function renderReport(rpt, repObj) {
   // Jurnal runde
   const rBox = $('#r-rounds');
   rBox.hidden = false;
-  rBox.replaceChildren(h('div', { class: 'rc-title', style: 'margin-bottom:6px' }, 'Jurnalul atestării (1 test activ din ciclu)'));
+  rBox.replaceChildren(h('div', { class: 'rc-title', style: 'margin-bottom:6px' }, `Jurnalul atestării (${rpt.plan && rpt.plan.required > 1 ? `${rpt.plan.required} teste cerute` : '1 test activ din ciclu'})`));
   for (const r of rpt.rounds) {
     const rt = r.score >= rpt.threshold ? 'human' : r.score >= 0.4 ? 'unsure' : 'bot';
     rBox.append(h('div', { class: 'round-row' },
@@ -2278,6 +2286,13 @@ function renderChrome() {
   $('#home-check').hidden = !needCheck;
   $('#home-ready').hidden = needLink || needCheck;
   syncProMode();
+  // Câte teste va cere atestarea, după cererea în așteptare și încrederea în cont.
+  const pv = previewPlan();
+  const nReq = pv ? pv.required : 1;
+  $('#start').textContent = `Începe atestarea (${nReq} ${nReq === 1 ? 'test' : 'teste'})`;
+  if (pv && pv.level !== 'standard' && !needLink && !needCheck) {
+    setNotice(`${pv.label}: importanță ${pv.levelName.toLowerCase()}. Pentru contul tău sunt necesare ${nReq} ${nReq === 1 ? 'test trecut' : 'teste trecute'}${nReq > 1 ? ', pe modalități diferite' : ''}, cu prag ${Math.round(pv.threshold * 100)}/100.`, 'info');
+  }
   // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
   $('#skip-wrap').hidden = true;
   $('#check-skip-wrap').hidden = true;
@@ -2392,7 +2407,7 @@ function renderDocks() {
     h('div', { class: 'cy-name', style: 'font-size:18px' }, nextTest.short),
     h('div', { class: 'cy-sub' }, `${nextTest.name} · ${nextTest.duration}`),
     h('div', { class: 'cy-rows' },
-      row('Prag de convingere', `${Math.round(convictionThreshold(profile) * 100)}/100`, profile.watch > 0 ? 'warn' : ''),
+      row('Prag de convingere', `${Math.round(((previewPlan() || {}).threshold || convictionThreshold(profile)) * 100)}/100`, profile.watch > 0 ? 'warn' : ''),
       row('Unde', nextTest.where || '—')));
   const randDock = h('button', { class: 'cy-btn', type: 'button' }, '🎲 Test aleatoriu');
   randDock.addEventListener('click', () => startRandomTest());

@@ -9,7 +9,8 @@
 
    Legătura cu pagina care cere atestarea (când va fi gata):
      sessionStorage['bioseal-request'] = { purpose, label?, returnUrl?, startedAt }
-   sau, fără sessionStorage, index.html?purpose=<purpose>. Lista de mai jos dă importanța fiecărui purpose.
+   sau, fără sessionStorage, index.html?purpose=<purpose>.
+   Pagina DB Vault (bank.html) trimite deja purpose în 'cc-bank-gate' = { startedAt, scenario, purpose, label }. Lista de mai jos dă importanța fiecărui purpose.
    Fără cerere, planul e „standard” și se comportă exact ca până acum (1 test, încă unul dacă nu suntem convinși). */
 (function (root) {
   const LEVELS = {
@@ -61,7 +62,7 @@
     } catch (e) { /* fără URL */ }
     try {
       const g = JSON.parse(sessionStorage.getItem('cc-bank-gate') || 'null');
-      const purpose = g && BANK_SCENARIOS[g.scenario];
+      const purpose = g && (REQUESTS[g.purpose] ? g.purpose : BANK_SCENARIOS[g.scenario]);
       const q = purpose && request(purpose, { label: g.label || undefined, startedAt: g.startedAt || 0, source: 'bank-demo' });
       if (q) return q;
     } catch (e) { /* fără demo bancar */ }
