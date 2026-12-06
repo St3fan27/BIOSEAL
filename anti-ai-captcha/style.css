@@ -922,6 +922,13 @@ body.home-full .top { margin-bottom: 12px; }
   background: var(--c); color: #041016; font: 800 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase;
   clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); box-shadow: 0 0 26px rgba(63,224,255,.55); transition: filter .15s ease, transform .15s ease; }
 .b3-go:hover { filter: brightness(1.1); }
+/* acțiunea secundară, sub butonul principal */
+.b3-go2 { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; z-index: 3; padding: 6px 12px; border: 0; background: none; cursor: pointer;
+  color: rgba(230,244,251,.85); font: 500 13px/1 var(--font-ui, system-ui), sans-serif; text-decoration: underline; text-underline-offset: 3px; text-shadow: 0 1px 6px rgba(0,0,0,.9); }
+.b3-go2:hover { color: #fff; }
+.b3-has-go2 .b3-go { bottom: 58px; }
+.b3-full.b3-has-go2 .b3-hint { bottom: 124px; }
+.b3.focused .b3-go2 { opacity: 0; pointer-events: none; }
 .b3-go:active { transform: scale(.97); }
 .b3-dockbtn { position: absolute; left: 12px; top: 12px; z-index: 4; display: none; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(63,224,255,.4);
   background: rgba(9,14,21,.7); color: var(--c); font: 600 12px/1 system-ui, sans-serif; cursor: pointer; }
@@ -937,7 +944,9 @@ body.home-full .top { margin-bottom: 12px; }
   .b3.docks-open .b3-dock-l { display: flex; position: absolute; left: 0; right: 0; top: 48px; bottom: 0; width: auto; z-index: 5; padding: 8px 10px 14px; background: rgba(5,8,12,.94); }
   .b3.docks-open .b3-dock-l .b3-dock-r { display: flex; position: static; width: auto; padding: 0; background: none; overflow: visible; flex: none; }
   .b3.docks-open .b3-toggle, .b3.docks-open .b3-sex, .b3.docks-open .b3-tags { display: none; }
-  .b3.docks-open .b3-go { display: none; }
+  .b3.docks-open .b3-go, .b3.docks-open .b3-go2 { display: none; }
+  .b3-has-go2 .b3-go { bottom: 110px; }
+  .b3-go2 { bottom: 74px; }
   .b3-full .b3-dock .b3-hud { display: none; }
   .b3.docks-open .b3-dock .b3-hud { display: grid; }
 }

@@ -631,6 +631,14 @@ function mount(host, data, opts = {}) {
   go.type = 'button';
   go.hidden = !opts.primary;
   if (opts.primary) { go.textContent = opts.primary.label; go.addEventListener('click', () => opts.primary.onClick()); }
+  // acțiune secundară opțională, sub cea principală (ex. „Înapoi la bancă”)
+  let goSecondary = null;
+  if (opts.secondary) {
+    goSecondary = el('button', 'b3-go2', opts.secondary.label);
+    goSecondary.type = 'button';
+    goSecondary.addEventListener('click', () => opts.secondary.onClick());
+    host.classList.add('b3-has-go2');
+  }
   // buton rapid pentru test aleatoriu (când nu există panourile laterale sau pe mobil)
   let randBtn = null;
   if (opts.onRandomTest && !opts.docks) {
@@ -649,7 +657,7 @@ function mount(host, data, opts = {}) {
     dockBtn.textContent = open ? '× Închide' : 'Profil';
     if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
   });
-  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
+  host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(goSecondary ? [goSecondary] : []), ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
   if (opts.intro) { host.classList.add('b3-intro'); setTimeout(() => host.classList.remove('b3-intro'), 1800); }
   // la încărcare: o linie de scanare urcă de la picioare la cap
   const scanUp = el('div', 'b3-scanup');

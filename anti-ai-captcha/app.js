@@ -2290,9 +2290,7 @@ function renderChrome() {
   const pv = previewPlan();
   const nReq = pv ? pv.required : 1;
   $('#start').textContent = `Începe atestarea (${nReq} ${nReq === 1 ? 'test' : 'teste'})`;
-  if (pv && pv.level !== 'standard' && !needLink && !needCheck) {
-    setNotice(`${pv.label}: importanță ${pv.levelName.toLowerCase()}. Pentru contul tău sunt necesare ${nReq} ${nReq === 1 ? 'test trecut' : 'teste trecute'}${nReq > 1 ? ', pe modalități diferite' : ''}, cu prag ${Math.round(pv.threshold * 100)}/100.`, 'info');
-  }
+  $('#bank-back').hidden = !bankGate();
   // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
   $('#skip-wrap').hidden = true;
   $('#check-skip-wrap').hidden = true;
@@ -2469,6 +2467,7 @@ function renderBody(focusZone) {
       body3d = Body3D.mount(host, data, {
         onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(), intro: wasIntro,
         primary: { label: '▶ Începe atestarea', onClick: () => startTest() },
+        secondary: bankGate() ? { label: 'Înapoi la bancă', onClick: backToBank } : null,
         onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
       });
     }
@@ -2919,6 +2918,14 @@ if (Auth.current()) enterAccount(Auth.current());
 else showLogin();
 
 // ---------- Revenirea la banca demo (bank.html) ----------
+function bankGate() {
+  try { return JSON.parse(sessionStorage.getItem('cc-bank-gate') || 'null'); } catch { return null; }
+}
+function backToBank() {
+  sessionStorage.removeItem('cc-bank-gate');
+  location.href = 'db';
+}
+$('#bank-back').addEventListener('click', backToBank);
 // bank.html cere o atestare bio-fizică pentru o operațiune critică: trimite aici, iar după test butonul duce certificatul înapoi la bancă.
 (() => {
   const GATE_KEY = 'cc-bank-gate';
@@ -2927,15 +2934,7 @@ else showLogin();
   try { gate = JSON.parse(sessionStorage.getItem(GATE_KEY) || 'null'); } catch { gate = null; }
   if (!gate) return;
 
-  const bar = h('div', { class: 'bank-bar' },
-    h('span', {}, `DB Vault așteaptă atestarea bio-fizică pentru: ${gate.label || 'operațiunea cerută'}.`),
-    h('a', { href: 'db', class: 'bank-cancel' }, 'Înapoi la bancă'));
-  bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(GATE_KEY));
-  Object.assign(bar.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap',
-    background: '#0e7c86', color: '#fff', padding: '10px 16px', borderRadius: '8px', margin: '0 0 14px', fontSize: '14px' });
-  Object.assign(bar.lastChild.style, { color: '#fff', textDecoration: 'underline' });
-  const wrap = document.querySelector('.wrap');
-  wrap.insertBefore(bar, wrap.children[1] || null);
+  // Fără bară de sus: revenirea la bancă e un buton sub „Începe atestarea” (bankGate / backToBank).
 
   const origRender = renderReport;
   renderReport = function (rpt, repObj) {
