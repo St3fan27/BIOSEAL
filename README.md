@@ -131,6 +131,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
   - parola se verifică pe server (hash PBKDF2, ca la celelalte conturi), iar profilul, reputația, istoricul și telefonul legat se salvează acolo, deci contul arată la fel pe orice laptop sau telefon;
   - pornește cu **reputația 95** și **istoric gol**: istoricul se adună doar din teste reale. Ca politica să ceară cât mai puține teste, înainte de prezentare leagă telefonul și fă cel puțin 2 atestări reușite (KYC scade atunci la 1 test, transferul și agentul AI la 2);
   - fiecare dispozitiv trimite doar câmpurile schimbate, iar serverul le combină; rolul de admin și parola nu se pot schimba din browser;
+  - e un **cont comun**: oricine (de exemplu juriul) poate scana QR-ul de test de pe laptop cu **propriul telefon**, fără legare și fără parolă. QR-ul duce contul și secretul telefonului legat (deci oricine vede ecranul poate genera un cod: e un cont de prezentare, nu unul personal). Schimbarea telefonului nu costă reputație, iar comparația cu istoricul e oprită, fiindcă testează oameni diferiți;
   - se creează sau se resetează cu `node tools/creeaza-cont-server.mjs demo 123456 --rep 95` (pe Vercel, cu cheia `DATASET_KEY` din `.env.local`) sau cu `--local` pentru serverul local.
 
 ### Reputație și praguri

@@ -899,12 +899,18 @@ function appBase() {
   const u = publicUrl();
   return u ? u.replace(/[#?].*$/, '').replace(/index\.html$/, '').replace(/\/?$/, '/') : '';
 }
+// Contul comun (păstrat pe server, ex. demo): oricine e în fața laptopului poate scana QR-ul cu propriul telefon.
+const sharedAccount = () => !!currentUser && !!(Auth.isServerAccount && Auth.isServerAccount(currentUser));
 function phoneUrl(kind, ...parts) {
   const base = appBase();
   if (!base) return '';
   // La legare trimitem și datele contului (fără parolă), ca pe telefon să te conectezi cu aceeași parolă.
-  const acc = kind === 'pair' && currentUser ? '&acc=' + Auth.exportCreds(currentUser) : '';
-  return `${base}phone.html#${kind}=${parts.join('.')}${acc}`;
+  // La contul comun, și QR-ul de test duce contul și secretul telefonului legat, ca orice telefon să poată răspunde
+  // fără legare și fără parolă (sesiunea de pe laptop e deja autentificată).
+  const shared = kind === 'c' && sharedAccount() && profile.phone && profile.phone.secret;
+  const acc = (kind === 'pair' || shared) && currentUser ? '&acc=' + Auth.exportCreds(currentUser) : '';
+  const key = shared ? '&k=' + profile.phone.secret : '';
+  return `${base}phone.html#${kind}=${parts.join('.')}${acc}${key}`;
 }
 // Testul pe care îl face telefonul la legare / verificarea periodică merge în QR, ca laptopul să știe ce a primit.
 const withTest = (url, testId) => (url && testId ? `${url}&x=${encodeURIComponent(testId)}` : url);
@@ -986,6 +992,12 @@ function recordDevice(r, kind) {
       delta = PHONE.resetPenalty;
       msg = `Același model de telefon, dar cu datele browserului șterse sau alt browser (${delta} reputație).`;
     } else change = 'new';
+  }
+  // Contul comun e folosit intenționat de pe mai multe telefoane (juriul își poate folosi telefonul): fără penalizare.
+  if (sharedAccount() && (change === 'new' || change === 'reset')) {
+    profile.deviceLog = (profile.deviceLog || []).concat({ t: clock(), kind, change, hw: dev.hw, id: dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
+    profile.lastDevice = { hw: dev.hw, id: dev.id, caps: r.caps, t: clock() };
+    return { change, delta: 0, msg: '' };
   }
   profile.deviceLog = (profile.deviceLog || [])
     .concat({ t: clock(), kind, change, hw: dev.hw, id: dev.id, caps: r.caps, score: Math.round(r.score * 100) }).slice(-40);
@@ -1213,6 +1225,7 @@ function mergeAttemptTel(attempt) {
 }
 
 async function comparePersonal(attempt) {
+  if (sharedAccount()) return null; // cont comun: testează oameni diferiți, deci nu comparăm cu „obiceiul” contului
   const tel = mergeAttemptTel(attempt);
   if (!tel || !CC.compareTestHistory) return null;
   const kind = sourceKind(attempt);

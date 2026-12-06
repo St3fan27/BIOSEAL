@@ -60,7 +60,10 @@
     }
   } else if (params.get('c')) {
     const [acct, nonce] = params.get('c').split('.');
-    const secret = loadLinks()[acct];
+    // Contul comun (de pe server, ex. demo): QR-ul de test duce și secretul, ca orice telefon să poată răspunde.
+    const sharedKey = params.get('k') && Auth.isServerAccount && Auth.isServerAccount(acct) ? params.get('k') : null;
+    if (sharedKey) { const links = loadLinks(); links[acct] = sharedKey; saveLinks(links); }
+    const secret = sharedKey || loadLinks()[acct];
     if (acct && nonce && secret) ctx = { mode: 'test', acct, secret, nonce };
     else if (acct && nonce) {
       fail('Telefonul nu e legat de acest cont',
@@ -462,7 +465,8 @@
       } : {}),
     };
     // Comparația cu istoricul se calculează pe server; dacă nu răspunde, continuăm fără ea.
-    const cmp = Object.keys(mergedTel).length && CC.compareTestHistory
+    // La contul comun (juriul cu telefonul propriu) nu comparăm: testează oameni diferiți.
+    const cmp = !sharedQr && Object.keys(mergedTel).length && CC.compareTestHistory
       ? await CC.compareTestHistory(activeTestId, mergedTel, phonePastSamples(activeTestId), 'phone').catch(() => null)
       : null;
     const feats = [...(sum.features || [])];
@@ -611,6 +615,7 @@
 
   // ---------- Conectarea la cont: primul ecran ----------
   const needUser = ctx.acct || accUser || null;
+  const sharedQr = !!(needUser && ctx.mode !== 'solo' && Auth.isServerAccount && Auth.isServerAccount(needUser) && accUser === needUser);
   let user = null;
 
   function enter(u) {
@@ -645,6 +650,8 @@
   function gate() {
     const cur = Auth.current();
     if (cur && (!needUser || cur === needUser)) return enter(cur);
+    // Cont comun venit prin QR-ul laptopului: laptopul e deja conectat, deci nu cerem parola pe telefon.
+    if (sharedQr && Auth.get(needUser)) { Auth.login(needUser); return enter(needUser); }
     if (needUser && !Auth.get(needUser)) {
       return fail('Contul nu e pe acest telefon', `Contul „${needUser}” nu există aici. Scanează codul QR de legare de pe laptop.`);
     }
