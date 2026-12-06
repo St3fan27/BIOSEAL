@@ -9,7 +9,7 @@
    telefonul o instalează o dată de la http://IP:8080 și avertismentul dispare.
    Opțiuni: --port 8443   --no-open   --qr (deschide pagina cu QR în loc de aplicație)
             --page db (deschide altă pagină a aplicației, de ex. demo-ul bancar DB Vault)
-   Pe Windows se poate porni și cu dublu-click pe start.bat.
+   Pe Windows se poate porni și cu dublu-click pe „Deschide aplicatia.bat”.
    Ctrl+C (sau închiderea acestei ferestre) oprește serverul.
    ============================================================ */
 import https from 'node:https';

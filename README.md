@@ -1,7 +1,8 @@
 # DB-Hackathon: BIOSEAL · Active Biophysical Liveness & Continuity
 
 > Hackathon 2080 · *Ești uman? CAPTCHA a murit, dovedește-o altfel.*
-> Nu propunem un alt CAPTCHA. BIOSEAL este o **metodă științifică de atestare bio-fizică a unui om viu**:
+> BIOSEAL e **succesorul CAPTCHA**: o **metodă științifică de atestare bio-fizică a unui om viu**.
+> CAPTCHA întreba dacă *vezi* ca un om; BIOSEAL certifică faptul că *ești* un om viu:
 > orice laptop sau telefon devine un instrument de măsură care dovedește că în fața lui se află un **organism uman viu**
 > (nu un AI, un deepfake în timp real sau un agent autonom) și că este **același om** în timp.
 > Măsurăm fizică pe care un model nu o poate genera: condensul respirației, reflexul pupilar și felul în care un sistem nervos simte un ritm.
@@ -22,9 +23,13 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 6. [Profilul 3D (manechinul)](#profilul-3d-manechinul)
 7. [Panoul de admin](#panoul-de-admin)
 8. [Setul de date și calibrarea pe teste reale](#setul-de-date-și-calibrarea-pe-teste-reale)
-9. [Rulare și deploy](#rulare-și-deploy)
-10. [Structura codului](#structura-codului)
-11. [Limite cunoscute și idei următoare](#limite-cunoscute-și-idei-următoare)
+9. [Demo de integrare DB Vault (`/db`)](#demo-de-integrare-db-vault-db)
+10. [Politica de atestare](#politica-de-atestare-câte-teste-și-cât-de-strict-policyjs)
+11. [Frontend și backend](#frontend-și-backend-unde-se-calculează-scorul)
+12. [Rulare și deploy](#rulare-și-deploy)
+13. [Structura codului](#structura-codului)
+14. [Limite cunoscute și idei următoare](#limite-cunoscute-și-idei-următoare)
+15. [Documentele din repo](#documentele-din-repo)
 
 ---
 
@@ -32,13 +37,14 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 
 | Ce | Cum |
 |---|---|
-| **Teste** | 3 teste fizice, câte **unul pe atestare**: **Aburire** (gură), **Ochi viu** (ochi), **Ritm tactil** (palmă). Adminul alege care sunt în ciclu. |
+| **Teste** | 3 teste fizice: **Aburire** (gură), **Ochi viu** (ochi), **Ritm tactil** (palmă). Câte se cer depinde de importanța operațiunii și de încrederea în cont (1–3, `policy.js`). Adminul alege care sunt în ciclu. |
 | **Unde** | Pe camera laptopului (aburire, ochi viu) sau pe telefon, prin cod QR (toate trei; ritmul doar pe telefon). |
 | **Verdict** | Indice de certitudine biologică 0–100: **≥ 65 om viu**, 40–64 incert, < 40 sintetic. Fiecare semnal are o explicație, deci verdictul nu e o cutie neagră; rezultatul e un certificat tehnic de atestare. |
 | **Confirmare** | Dacă primul scor e sub pragul contului sau diferă mult de istoricul lui, se cere automat un al doilea test. |
 | **Reputație** | Crește încet cu testele reușite și scade repede la un verdict „sintetic”; pragul de convingere depinde de nivel. |
 | **Telefon** | Legat de cont o singură dată, reverificat la 7 zile. Rezultatele de pe telefon ajung pe laptop printr-un cod semnat de 12 caractere. |
 | **Profil 3D** | Un manechin cu zone (ochi, gură, palmă) care arată ultimul rezultat al fiecărui test și se transformă spre **om** sau spre **cyborg**. |
+| **Scor pe server** | Browserul și telefonul trimit doar datele brute; algoritmii și pragurile rulează pe server (`/api/score`). |
 | **Date reale** | Fiecare test real se salvează pe server (Vercel Blob), iar pragurile au fost recalibrate pe ele. |
 
 ---
@@ -48,7 +54,7 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 1. **Contul.** Primul ecran, pe laptop și pe telefon: utilizator + parolă sau cont nou.
 2. **Legarea telefonului** (obligatorie pentru utilizatorii obișnuiți; adminii pot testa și fără). QR-ul de legare apare direct pe ecranul principal cât timp contul nu are telefon. Testul făcut la legare **se salvează ca test normal** (istoric + zona lui pe manechin).
 3. **Verificarea periodică a telefonului**, la 7 zile (`PHONE.checkEveryDays`): același test pe telefon, plus verificarea senzorilor și a dispozitivului. Și acest test se salvează în istoric.
-4. **Testul.** Se alege un singur test din ciclu: întâi testele pe care contul nu are încă profil, apoi variat (`pickTestForAccount`). Se face pe camera laptopului sau, prin QR, pe telefon.
+4. **Testul.** Planul (`policy.js`) stabilește câte teste trebuie trecute; fiecare test se alege din ciclu: întâi testele pe care contul nu are încă profil, apoi variat (`pickTestForAccount`). Se face pe camera laptopului sau, prin QR, pe telefon.
 5. **Confirmarea.** Sub pragul de convingere sau cu un rezultat foarte diferit de obiceiul contului → al doilea test, cu `nonce` nou.
 6. **Raportul** pe laptop: ID, graficele (curba aburirii, pupila, ritmul), rundele, efectul asupra reputației și parametrii măsurați. Se descarcă în **Markdown** sau se tipărește ca **PDF**. Adminii văd și secțiunea **Diagnostic**, cu valorile interne și datele brute (`.json`).
 
@@ -208,7 +214,7 @@ Ajustări, de la importanță medie în sus:
 
 Plafonul e de 3 teste, iar o singură încercare ratată e tolerată. Dacă cerința nu mai poate fi atinsă, sesiunea se oprește devreme, cu verdict incert sau sintetic. Certificatul arată nivelul cererii, testele trecute din cele cerute și motivele.
 
-**Legătura cu pagina care cere atestarea** (de făcut când pagina e gata): pagina pune `sessionStorage['bioseal-request'] = { purpose, label?, returnUrl?, startedAt }` și trimite la `index.html`. Utilizatorul se conectează, apoi planul se calculează la primul test. Pentru probe merge și `index.html?purpose=account_recovery`. Demo-ul DB Vault e deja mapat: `kyc` = ridicată, `transfer` și `agent` = critică.
+**Legătura cu o pagină care cere atestarea:** DB Vault folosește deja `cc-bank-gate` (vezi mai sus). O altă pagină pune `sessionStorage['bioseal-request'] = { purpose, label?, returnUrl?, startedAt }` și trimite la `index.html`. Utilizatorul se conectează, apoi planul se calculează la primul test. Pentru probe merge și `index.html?purpose=account_recovery`. Demo-ul DB Vault e deja mapat: `kyc` = ridicată, `transfer` și `agent` = critică.
 
 ## Frontend și backend: unde se calculează scorul
 
@@ -226,11 +232,12 @@ Push pe `main` → Vercel publică automat în producție (proiectul `db-hackath
 
 ### Local (fără internet)
 
-Windows: dublu-click pe **`start.bat`**, sau:
+Windows: dublu-click pe **`Deschide aplicatia.bat`** (deschide ecranul de conectare; demo-ul bancar e la `/db`), sau:
 
 ```bash
 node start.mjs            # server HTTPS pe IP-ul laptopului (https://<IP>:8443) și deschide aplicația
 node start.mjs --qr       # deschide qr.html, cu codul QR mare pentru telefon
+node start.mjs --page db  # deschide direct demo-ul DB Vault
 node start.mjs --port 9443
 ```
 
@@ -243,9 +250,11 @@ node start.mjs --port 9443
 ## Structura codului
 
 ```
-start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset și /api/score locale
+Deschide aplicatia.bat     # dublu-click: pornește start.mjs
+start.mjs                  # server HTTPS local + certificat + /api/dataset și /api/score locale
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
+├── despre.html            # pagina „Despre noi”
 ├── bank.html              # demo-ul DB Vault (servit la /db), demo de integrare a atestării în 3 operațiuni
 ├── policy.js              # politica de atestare: câte teste și ce prag, după cerere și încrederea în cont
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
@@ -262,6 +271,7 @@ anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── api/score.js           # funcția Vercel care calculează scorul testelor (POST { kind, data })
 ├── api/_lib/scoring.js    # algoritmii și pragurile testelor: doar pe server, nu sunt livrați browserului
 ├── qr.html                # cod QR mare pentru telefon (folosit de start.mjs --qr)
+├── ui2080.js              # efectele vizuale comune (doar prezentare)
 ├── style.css              # temă luminoasă / întunecată, interfața de telefon
 └── vendor/                # qrcode-generator 1.4.4 și three.js r170 (MIT), incluse local
 ```
@@ -274,7 +284,8 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 
 **Limite:**
 - **Totul e local.** Conturile și profilurile stau în `localStorage`, fără server; pot fi șterse sau copiate. În producție: backend cu conturi pe server și passkeys.
-- **Scorul e calculat și semnat pe telefon.** Cine are secretul din QR-ul de legare poate genera un cod valid. Varianta corectă: analiza pe server și semnătura cu o cheie hardware (passkey / WebAuthn).
+- **Codul de pe telefon e semnat cu secretul din QR-ul de legare.** Scorul vine de la server, dar cine are secretul poate genera un cod valid. Varianta corectă: rezultatul semnat de server și legat de o cheie hardware (passkey / WebAuthn).
+- **Politica, reputația și verdictul final rulează încă în browser,** pentru că și conturile sunt locale.
 - **Un om plătit, cu un telefon real,** trece testele fizice. Corpul dovedit nu e neapărat proprietarul contului; asta acoperă doar parțial reputația și comparația cu istoricul.
 - **Pragurile sunt calibrate pe puține teste reale** (zeci, nu mii) și pe câteva telefoane.
 - **Lumina și camera contează:** Ochi viu cere reluare în încăperile foarte luminoase; ochelarii cu reflexii adaugă zgomot.
@@ -286,3 +297,11 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 - Testul **Newton** (reculul telefonului la atingere), deja în registru ca „În lucru”.
 - Comenzi sau stimuli afișați pe laptop la care reacționează telefonul, ca să se dovedească faptul că mâna e lângă calculatorul sesiunii.
 - Mai multe date reale pentru calibrare, pe mai multe modele de telefon.
+
+---
+
+## Documentele din repo
+
+- **`README.md`** (acesta): ce e implementat acum.
+- **[`FINAL.md`](FINAL.md):** puncte forte pentru demo, de ce e greu de păcălit, protecția codului, ideile de implementat și limitele de spus la Q&A.
+- **`DEBATE_POZITIONARE.md`:** poziționarea pentru pitch (succesorul CAPTCHA; banca doar ca exemplu de impact).

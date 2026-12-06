@@ -25,7 +25,7 @@ Nu un singur test, ci un **sistem pe straturi** legat de un **cont cu reputație
 | 4 | **Teste specifice fiecărui cont** | După câteva teste, fiecare rezultat e comparat cu *felul tău obișnuit* de a respira/mișca. Prinde conturile preluate sau vândute, nu doar boții. |
 | 5 | **Reputație + verificare periodică a telefonului** | Testul devine tot mai scurt pe măsură ce ai reputație. Periodic reverificăm că e **același telefon** și că senzorii merg; schimbarea dispozitivului scade reputația. |
 | 6 | **Panou de admin + teste modulare** | Alegem din panou ce test rulăm acum și ce teste intră în ciclu. Testele noi se adaugă într-un registru și apar automat. Extensibil. |
-| 7 | **Merge pe telefonul juriului, pe loc** | Scanezi un QR → faci testul pe telefonul tău → introduci un cod scurt semnat. Online pe `db-captcha.vercel.app` sau local prin `start.bat`. |
+| 7 | **Merge pe telefonul juriului, pe loc** | Scanezi un QR → faci testul pe telefonul tău → introduci un cod scurt semnat. Online pe `db-captcha.vercel.app` sau local prin `Deschide aplicatia.bat`. |
 | 8 | **Zero dependențe, zero framework** | Totul e Vanilla JS: analiză de imagine 160×120 @30 FPS, audio, criptografie (HMAC). Rulează și offline. Ușor de auditat, greu de „umflat”. |
 
 **Fir narativ recomandat pentru demo:** (1) „un bot nu poate trece asta” → aburire pe webcam live; (2) „nici măcar un deepfake” → explici condensul; (3) „și știm dacă ești *tu*” → cont + reputație + comparație personală; (4) „și e gata de folosit” → telefonul juriului scanează QR-ul.
@@ -86,5 +86,5 @@ Ordonate după raport impact / efort.
 ## 7. Stare actuală
 
 - **Live:** https://db-captcha.vercel.app · cod pe GitHub (branch `main` și `stefan`).
-- **Activ acum:** testul aburirii. **În lucru:** Newton, propriocepție, tremur (apar ca module în panoul de admin).
-- **Rulare locală:** `start.bat` (server HTTPS + QR pentru telefon).
+- **Active acum:** Aburire, Ochi viu, Ritm tactil; numărul de teste cerute depinde de operațiune (`policy.js`). Demo bancar: `/db`. **În lucru:** Newton.
+- **Rulare locală:** `Deschide aplicatia.bat` (server HTTPS + QR pentru telefon).
