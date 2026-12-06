@@ -2202,3 +2202,9 @@ body.lx-leaving .lx-corner { transform: translateY(30px); opacity: 0; animation:
 @media (max-width: 860px) {
   .lx-corner { position: relative; left: auto; bottom: auto; max-width: none; padding: 8px 20px 32px; }
 }
+.vs-row.thr .vs-bar i { background: rgba(230, 237, 243, .35); }
+.vs-row.thr > b { color: #8b98a8; }
+.lx-request { display: grid; gap: 3px; margin: -8px 0 22px; padding: 12px 14px; border-radius: 12px;
+  background: rgba(63, 224, 255, .06); border: 1px solid rgba(63, 224, 255, .22); font: 500 13px/1.4 var(--font-ui); color: #aab6c4; }
+.lx-request-k { font-size: 11.5px; color: #3fe0ff; font-weight: 600; }
+.lx-request b { color: #e6edf3; font-size: 14px; }

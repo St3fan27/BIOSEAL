@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Despre noi · BIOSEAL</title>
+  <meta name="description" content="BIOSEAL: atestare bio-fizică a unui om viu, din fizica respirației, reflexul pupilar și felul în care un sistem nervos simte un ritm.">
+  <style>
+    :root {
+      --bg: #080b10; --panel: #0e141d; --panel-2: #121a25; --line: rgba(255, 255, 255, .08);
+      --text: #e6edf3; --muted: #8b98a8; --dim: #5b6878; --accent: #3fe0ff; --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+      --ui: "Space Grotesk", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--ui); -webkit-font-smoothing: antialiased; }
+    body::before {
+      content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .5;
+      background-image: radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1.3px); background-size: 22px 22px;
+    }
+    a { color: inherit; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    .ico { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* antet */
+    header { position: sticky; top: 0; z-index: 10; background: rgba(8, 11, 16, .86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 20px; height: 64px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; }
+    .logo { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); color: #061018; font-size: 15px; }
+    nav { display: flex; gap: 26px; font-size: 14px; color: var(--muted); }
+    nav a { text-decoration: none; transition: color .15s ease; }
+    nav a:hover { color: var(--text); }
+    .btn { display: inline-flex; align-items: center; gap: 10px; height: 42px; padding: 0 18px; border-radius: 11px; font: 600 14.5px/1 var(--ui); text-decoration: none; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
+    .btn .ico { width: 18px; height: 18px; }
+    .btn-primary { background: #eef4f8; color: #0a0f14; }
+    .btn-primary:hover { background: #fff; transform: translateY(-1px); }
+    .btn-ghost { border: 1px solid rgba(255, 255, 255, .16); color: var(--text); }
+    .btn-ghost:hover { border-color: rgba(63, 224, 255, .5); color: var(--accent); }
+
+    /* hero */
+    .hero { padding: 96px 0 56px; }
+    .kicker { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); font-size: 13.5px; font-weight: 600; margin-bottom: 18px; }
+    .kicker .ico { width: 18px; height: 18px; }
+    h1 { font-size: clamp(40px, 6vw, 72px); line-height: 1.02; letter-spacing: -0.045em; margin: 0 0 22px; max-width: 16ch; font-weight: 800; }
+    h1 em { font-style: normal; color: var(--accent); }
+    .lead { font-size: clamp(17px, 1.6vw, 20px); color: #aab6c4; max-width: 62ch; margin: 0 0 32px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .facts { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 64px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .fact { padding: 22px 22px 22px 0; }
+    .fact + .fact { padding-left: 22px; border-left: 1px solid var(--line); }
+    .fact b { display: block; font: 700 30px/1.1 var(--ui); letter-spacing: -0.02em; }
+    .fact span { color: var(--muted); font-size: 14px; }
+
+    /* secțiuni */
+    section { padding: 72px 0; }
+    .sec-head { display: grid; grid-template-columns: 280px 1fr; gap: 40px; margin-bottom: 36px; }
+    .sec-k { color: var(--dim); font: 600 13px/1.4 var(--mono); }
+    h2 { font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 12px; }
+    .sec-head p { color: var(--muted); margin: 0; max-width: 62ch; }
+
+    .grid { display: grid; gap: 16px; }
+    .g3 { grid-template-columns: repeat(3, 1fr); }
+    .g2 { grid-template-columns: repeat(2, 1fr); }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px; }
+    .ic { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 18px; color: var(--accent); background: rgba(63, 224, 255, .08); border: 1px solid rgba(63, 224, 255, .2); }
+    .ic.warn { color: var(--warn); background: rgba(251, 191, 36, .07); border-color: rgba(251, 191, 36, .22); }
+    .ic.ok { color: var(--ok); background: rgba(52, 211, 153, .07); border-color: rgba(52, 211, 153, .22); }
+    .card h3 { margin: 0 0 8px; font-size: 18px; letter-spacing: -0.01em; }
+    .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+    /* flux */
+    .flow { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; border-top: 1px solid var(--line); }
+    .flow li { position: relative; padding: 26px 22px 6px 0; }
+    .flow li + li { padding-left: 22px; border-left: 1px solid var(--line); }
+    .flow .n { display: flex; align-items: center; gap: 10px; color: var(--accent); margin-bottom: 14px; }
+    .flow .n span { font: 600 12.5px/1 var(--mono); color: var(--dim); }
+    .flow h3 { margin: 0 0 6px; font-size: 16px; }
+    .flow p { margin: 0; color: var(--muted); font-size: 14px; }
+
+    /* teste */
+    .test { display: flex; flex-direction: column; }
+    .test .zone { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--dim); margin-bottom: 6px; }
+    .test dl { margin: 18px 0 0; display: grid; gap: 14px; }
+    .test dt { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #cfd8e3; }
+    .test dt .ico { width: 16px; height: 16px; color: var(--dim); }
+    .test dd { margin: 4px 0 0 24px; color: var(--muted); font-size: 14.5px; }
+    .quote { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--line); color: #cfd8e3; font-size: 14.5px; }
+
+    /* rânduri cu iconiță */
+    .rows { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 40px; }
+    .row { display: grid; grid-template-columns: 44px 1fr; gap: 16px; padding: 22px 0; border-top: 1px solid var(--line); }
+    .row .ic { margin: 0; }
+    .row h3 { margin: 0 0 4px; font-size: 16.5px; }
+    .row p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+    /* verdict */
+    .scale { display: grid; grid-template-columns: 40fr 25fr 35fr; height: 10px; border-radius: 999px; overflow: hidden; margin: 8px 0 14px; }
+    .scale i:nth-child(1) { background: var(--bad); } .scale i:nth-child(2) { background: var(--warn); } .scale i:nth-child(3) { background: var(--ok); }
+    .scale-l { display: grid; grid-template-columns: 40fr 25fr 35fr; font-size: 13.5px; color: var(--muted); }
+    .scale-l b { display: block; color: var(--text); font-size: 15px; }
+
+    /* final */
+    .cta { text-align: left; padding: 48px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; }
+    .cta h2 { margin: 0 0 6px; }
+    .cta p { margin: 0; color: var(--muted); }
+    footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--dim); font-size: 13.5px; }
+    footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+    .reveal { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .8, .2, 1); }
+    .reveal.in { opacity: 1; transform: none; }
+
+    @media (max-width: 980px) {
+      .g3, .flow { grid-template-columns: 1fr 1fr; }
+      .flow li:nth-child(odd) { padding-left: 0; border-left: 0; }
+      .sec-head { grid-template-columns: 1fr; gap: 10px; }
+      .rows { grid-template-columns: 1fr; }
+      .facts { grid-template-columns: 1fr 1fr; }
+      .fact:nth-child(3) { padding-left: 0; border-left: 0; }
+      .fact:nth-child(n+3) { border-top: 1px solid var(--line); }
+      nav { display: none; }
+    }
+    @media (max-width: 640px) {
+      .g3, .g2, .flow { grid-template-columns: 1fr; }
+      .flow li { padding-left: 0 !important; border-left: 0 !important; border-bottom: 1px solid var(--line); }
+      .cta { grid-template-columns: 1fr; padding: 28px; }
+      .hero { padding-top: 56px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <!-- Iconițe (linie, desenate aici; fără biblioteci externe) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></symbol>
+      <symbol id="i-breath" viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 17h6"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+      <symbol id="i-tap" viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5V9a1.5 1.5 0 0 1 3 0v2"/><path d="M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.6a5 5 0 0 1-3.9-1.9L5 15.4a1.6 1.6 0 0 1 2.4-2.1L9 15"/><path d="M5 4.5a6 6 0 0 1 2-2M16 2.5a6 6 0 0 1 2 2"/></symbol>
+      <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+      <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 15l4-5 3 3 5-6"/></symbol>
+      <symbol id="i-body" viewBox="0 0 24 24"><circle cx="12" cy="4.5" r="2"/><path d="M8 9.5h8M12 8v6M12 14l-2.5 7M12 14l2.5 7M8 9.5l-1.5 5M16 9.5l1.5 5"/></symbol>
+      <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
+      <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/></symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4.5" y="7" width="15" height="11" rx="3"/><path d="M12 3v4"/><circle cx="9.3" cy="12.2" r="1.2"/><circle cx="14.7" cy="12.2" r="1.2"/><path d="M9.5 15.5h5"/></symbol>
+      <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 9.5L12 4l9 5.5"/><path d="M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5"/></symbol>
+      <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A2 2 0 0 0 6.2 21.5h11.6a2 2 0 0 0 1.7-3L14 9V3"/><path d="M7 15h10"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5"/><path d="M9 14.5l2 2 4-4"/></symbol>
+      <symbol id="i-return" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-noimg" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 15l5-4.5 4 3.5 3-2.5 6 5"/><path d="M3 3l18 18"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></symbol>
+      <symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.5"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1.2"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19L12 3.5z"/><path d="M12 10v4.5M12 17.5v.3"/></symbol>
+      <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.5"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+      <symbol id="i-temp" viewBox="0 0 24 24"><path d="M10 13.5V5a2 2 0 0 1 4 0v8.5a4 4 0 1 1-4 0z"/><path d="M12 9v6"/></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+      <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h3l2-5 3 10 3-14 3 13 2-4h4"/></symbol>
+      <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.3"/></symbol>
+    </defs>
+  </svg>
+
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="index.html"><span class="logo" aria-hidden="true">◐</span>BIOSEAL</a>
+      <nav aria-label="Secțiuni">
+        <a href="#problema">Problema</a>
+        <a href="#flux">Cum funcționează</a>
+        <a href="#teste">Testele</a>
+        <a href="#incredere">Continuitate</a>
+        <a href="#confidentialitate">Confidențialitate</a>
+      </nav>
+      <a class="btn btn-primary" href="index.html">Intră în BIOSEAL<svg class="ico"><use href="#i-arrow"/></svg></a>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <section class="hero">
+        <div class="kicker"><svg class="ico"><use href="#i-info"/></svg>Despre noi</div>
+        <h1>Dovedim că în fața ecranului e un <em>om viu</em>.</h1>
+        <p class="lead">BIOSEAL e o platformă de atestare bio-fizică. Orice laptop sau telefon devine un instrument de măsură care arată că în fața lui se află un organism uman viu, nu un AI, un deepfake în timp real sau un agent autonom, și că e același om în timp. Măsurăm fizică pe care un model nu o poate genera: condensul respirației, reflexul pupilar și felul în care un sistem nervos simte un ritm.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="index.html">Fă o atestare<svg class="ico"><use href="#i-arrow"/></svg></a>
+          <a class="btn btn-ghost" href="bank.html"><svg class="ico"><use href="#i-bank"/></svg>Vezi integrarea cu o bancă</a>
+        </div>
+        <div class="facts">
+          <div class="fact"><b>3</b><span>teste fizice: respirație, ochi, palmă</span></div>
+          <div class="fact"><b>~15 s</b><span>durează un test</span></div>
+          <div class="fact"><b>0</b><span>imagini sau înregistrări salvate</span></div>
+          <div class="fact"><b>≥ 65</b><span>din 100 înseamnă om viu</span></div>
+        </div>
+      </section>
+
+      <section id="problema" class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">01 / Problema</div>
+          <div>
+            <h2>CAPTCHA a murit. Inteligența nu mai separă oamenii de mașini.</h2>
+            <p>Suntem în 2080. AI-ul gândește, creează, comunică și imită comportamentul uman mai bine decât noi la orice test cognitiv. O căsuță „Nu sunt un robot” o bifează la fel de ușor o mașină. Ce rămâne greu de falsificat e corpul.</p>
+          </div>
+        </div>
+        <div class="grid g3">
+          <div class="card"><div class="ic warn"><svg class="ico"><use href="#i-cpu"/></svg></div><h3>Modele care rezolvă orice test</h3><p>Puzzle-uri, imagini, text distorsionat: un model le rezolvă mai repede și mai corect decât un om.</p></div>
+          <div class="card"><div class="ic warn"><svg class="ico"><use href="#i-video"/></svg></div><h3>Deepfake în timp real</h3><p>Un selfie sau un video „clipește / întoarce capul” poate fi trecut cu o cameră virtuală și o față generată.</p></div>
+          <div class="card"><div class="ic warn"><svg class="ico"><use href="#i-bot"/></svg></div><h3>Agenți autonomi</h3><p>Un agent poate aproba un transfer dintr-un clic. O parolă nu mai dovedește că decizia o ia un om.</p></div>
+        </div>
+      </section>
+
+      <section id="flux" class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">02 / Cum funcționează</div>
+          <div>
+            <h2>Un portal de atestare, chemat de alte aplicații.</h2>
+            <p>O bancă, un magazin sau orice serviciu trimite utilizatorul la BIOSEAL înaintea unei operațiuni critice. După test, primește înapoi un certificat, nu date biometrice.</p>
+          </div>
+        </div>
+        <ol class="flow">
+          <li><div class="n"><svg class="ico"><use href="#i-bank"/></svg><span>01</span></div><h3>Aplicația cere atestarea</h3><p>De exemplu, banca înaintea unui transfer către un beneficiar nou.</p></li>
+          <li><div class="n"><svg class="ico"><use href="#i-user"/></svg><span>02</span></div><h3>Contul și telefonul</h3><p>Te conectezi, iar telefonul legat de cont confirmă că ești același om.</p></li>
+          <li><div class="n"><svg class="ico"><use href="#i-flask"/></svg><span>03</span></div><h3>Un test fizic</h3><p>Unul dintre cele trei, pe camera laptopului sau pe telefon, prin cod QR.</p></li>
+          <li><div class="n"><svg class="ico"><use href="#i-doc"/></svg><span>04</span></div><h3>Certificatul</h3><p>Indice de certitudine biologică 0–100, cu fiecare semnal explicat.</p></li>
+          <li><div class="n"><svg class="ico"><use href="#i-return"/></svg><span>05</span></div><h3>Înapoi la aplicație</h3><p>Aplicația primește verdictul și scorul și decide dacă execută operațiunea.</p></li>
+        </ol>
+      </section>
+
+      <section id="teste" class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">03 / Testele</div>
+          <div>
+            <h2>Trei măsurători pe care un model nu le poate genera.</h2>
+            <p>La fiecare atestare rulează un singur test. Dacă scorul e la limită sau diferă mult de obiceiul contului, urmează automat un al doilea.</p>
+          </div>
+        </div>
+        <div class="grid g3">
+          <article class="card test">
+            <div class="ic"><svg class="ico"><use href="#i-breath"/></svg></div>
+            <div class="zone"><svg class="ico" style="width:14px;height:14px"><use href="#i-body"/></svg>Gură · laptop sau telefon</div>
+            <h3>Aburirea camerei</h3>
+            <p>La semnal, expiri aer cald cu gura deschisă pe cameră, ca atunci când aburești ochelarii.</p>
+            <dl>
+              <div><dt><svg class="ico"><use href="#i-temp"/></svg>Principiul</dt><dd>Aerul din plămâni (~36 °C, umed) condensează pe lentila rece și se evaporă exponențial în 1–6 s.</dd></div>
+              <div><dt><svg class="ico"><use href="#i-chart"/></svg>Ce măsurăm</dt><dd>Claritatea și luminozitatea imaginii, curba de evaporare (τ, R²), durata expirației din microfon.</dd></div>
+            </dl>
+            <p class="quote">Un bot nu are plămâni: nu poate aburi o lentilă.</p>
+          </article>
+          <article class="card test">
+            <div class="ic"><svg class="ico"><use href="#i-eye"/></svg></div>
+            <div class="zone"><svg class="ico" style="width:14px;height:14px"><use href="#i-body"/></svg>Ochi · laptop sau telefon</div>
+            <h3>Ochi viu</h3>
+            <p>Ții un ochi aproape de cameră. La un moment aleatoriu ecranul devine alb, apoi negru.</p>
+            <dl>
+              <div><dt><svg class="ico"><use href="#i-clock"/></svg>Principiul</dt><dd>O pupilă vie se contractă cu o întârziere fiziologică și continuă după ce lumina s-a stabilizat. O poză doar urmează luminozitatea.</dd></div>
+              <div><dt><svg class="ico"><use href="#i-sun"/></svg>Ce măsurăm</dt><dd>Mărimea pupilei în timp, lumina din încăpere (pragurile se adaptează) și culoarea medie a irisului.</dd></div>
+            </dl>
+            <p class="quote">Un ecran sau o poză nu are reflex pupilar.</p>
+          </article>
+          <article class="card test">
+            <div class="ic"><svg class="ico"><use href="#i-tap"/></svg></div>
+            <div class="zone"><svg class="ico" style="width:14px;height:14px"><use href="#i-body"/></svg>Palmă · doar pe telefon</div>
+            <h3>Ritm tactil</h3>
+            <p>Telefonul îți dă un ritm prin vibrație sau sunet. Bați odată cu el, apoi repeți din memorie două ritmuri.</p>
+            <dl>
+              <div><dt><svg class="ico"><use href="#i-wave"/></svg>Principiul</dt><dd>Omul simplifică proporțiile spre ritmuri muzicale, se corectează treptat și greșește mai mult la intervalele lungi.</dd></div>
+              <div><dt><svg class="ico"><use href="#i-phone"/></svg>Ce măsurăm</dt><dd>Momentul atingerilor, corecția după schimbarea de tempo și șocul fizic al fiecărei atingeri în accelerometru.</dd></div>
+            </dl>
+            <p class="quote">Un AI bate orice ritm perfect. Tocmai asta îl trădează.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">04 / Verdictul</div>
+          <div>
+            <h2>Un indice de certitudine, nu o cutie neagră.</h2>
+            <p>Fiecare test dă un scor 0–100 și explică fiecare semnal care l-a format. Rezultatul e un certificat tehnic, descărcabil ca Markdown sau PDF.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="scale" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="scale-l">
+            <div><b>Sintetic</b>sub 40</div>
+            <div><b>Incert</b>40–64, urmează un al doilea test</div>
+            <div><b>Om viu</b>65 și peste</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="incredere" class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">05 / Continuitate</div>
+          <div>
+            <h2>Nu doar un om viu, ci același om în timp.</h2>
+            <p>Fiecare rezultat e comparat cu istoricul contului. Încrederea se câștigă încet și se pierde repede.</p>
+          </div>
+        </div>
+        <div class="rows">
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-phone"/></svg></div><div><h3>Telefon legat de cont</h3><p>Se leagă o singură dată și se reverifică la 7 zile. Schimbările dese de telefon costă reputație.</p></div></div>
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-key"/></svg></div><div><h3>Cod semnat de 12 caractere</h3><p>Rezultatul de pe telefon ajunge pe laptop semnat HMAC, cu un nonce nou la fiecare QR, deci nu poate fi refolosit.</p></div></div>
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-chart"/></svg></div><div><h3>Reputație și praguri</h3><p>Testele reușite o cresc încet, un verdict „sintetic” o scade brusc. Pragul de convingere depinde de nivelul contului.</p></div></div>
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-retry"/></svg></div><div><h3>Comparația cu obiceiul tău</h3><p>Durata expirației, evaporarea, reacția pupilei și culoarea irisului se compară cu testele anterioare ale contului.</p></div></div>
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-body"/></svg></div><div><h3>Profilul 3D</h3><p>Un manechin cu zone pentru ochi, gură și palmă arată ultimul rezultat al fiecărui test și se transformă spre om sau spre cyborg.</p></div></div>
+          <div class="row"><div class="ic"><svg class="ico"><use href="#i-device"/></svg></div><div><h3>Orice dispozitiv</h3><p>Merge în browser, pe laptop și pe telefon, fără hardware în plus și fără aplicație instalată.</p></div></div>
+        </div>
+      </section>
+
+      <section id="confidentialitate" class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">06 / Confidențialitate</div>
+          <div>
+            <h2>Măsurăm fizică, nu identitate.</h2>
+            <p>Analiza rulează local, în browser. Aplicația care cere atestarea primește doar certificatul.</p>
+          </div>
+        </div>
+        <div class="grid g2">
+          <div class="card"><div class="ic ok"><svg class="ico"><use href="#i-noimg"/></svg></div><h3>Fără imagini salvate</h3><p>Nu păstrăm poze sau video și nu facem recunoaștere facială. Din Ochi viu rămân doar seria mărimii pupilei și culoarea medie a irisului.</p></div>
+          <div class="card"><div class="ic ok"><svg class="ico"><use href="#i-lock"/></svg></div><h3>Parole care nu pot fi citite</h3><p>Pe dispozitiv rămâne doar un hash PBKDF2-SHA256 cu 150.000 de iterații. Nici noi nu putem recupera parola.</p></div>
+          <div class="card"><div class="ic ok"><svg class="ico"><use href="#i-pin"/></svg></div><h3>Locație aproximativă, opțională</h3><p>Pentru temperatura și umiditatea care influențează evaporarea folosim doar locația rotunjită la ~10 km, cu permisiunea ta.</p></div>
+          <div class="card"><div class="ic ok"><svg class="ico"><use href="#i-shield"/></svg></div><h3>Certificat, nu date brute</h3><p>Aplicația parteneră află verdictul, scorul și ID-ul certificatului. Nimic din ce a văzut camera nu pleacă spre ea.</p></div>
+        </div>
+      </section>
+
+      <section class="reveal">
+        <div class="sec-head">
+          <div class="sec-k">07 / Limite</div>
+          <div>
+            <h2>Suntem onești despre ce nu putem garanta.</h2>
+            <p>BIOSEAL dă o probabilitate bine argumentată, nu o dovadă absolută.</p>
+          </div>
+        </div>
+        <div class="rows">
+          <div class="row"><div class="ic warn"><svg class="ico"><use href="#i-alert"/></svg></div><div><h3>Probabilitate, nu certitudine</h3><p>Un atacator cu hardware dedicat ar putea imita un semnal. De aceea combinăm testul cu telefonul legat și cu istoricul contului.</p></div></div>
+          <div class="row"><div class="ic warn"><svg class="ico"><use href="#i-sun"/></svg></div><div><h3>Condițiile contează</h3><p>Într-o cameră foarte luminoasă reflexul pupilar nu se poate măsura. Atunci cerem reluarea cu sfaturi, nu dăm un verdict de robot.</p></div></div>
+        </div>
+      </section>
+
+      <section class="reveal">
+        <div class="card cta">
+          <div>
+            <h2>Încearcă o atestare.</h2>
+            <p>Durează aproximativ 15 secunde, pe laptop sau pe telefon.</p>
+          </div>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="index.html">Intră în BIOSEAL<svg class="ico"><use href="#i-arrow"/></svg></a>
+            <a class="btn btn-ghost" href="bank.html">Demo bancar</a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>BIOSEAL · Active Biophysical Liveness &amp; Continuity</span>
+      <span>Proiect Hackathon 2080 · Software-ul poate fi imitat. Termodinamica și biologia nu.</span>
+    </div>
+  </footer>
+
+  <script>
+    // secțiunile apar ușor când intră în ecran
+    (function () {
+      const els = document.querySelectorAll('.reveal');
+      if (!('IntersectionObserver' in window)) { els.forEach((e) => e.classList.add('in')); return; }
+      const io = new IntersectionObserver((entries) => {
+        for (const en of entries) if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); }
+      }, { rootMargin: '0px 0px -10% 0px' });
+      els.forEach((e) => io.observe(e));
+    })();
+  </script>
+</body>
+</html>

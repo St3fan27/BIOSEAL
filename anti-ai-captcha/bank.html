@@ -1,7 +1,8 @@
 <!doctype html>
 <!--
-  Pagina inițială a demo-ului (pe Vercel, „/” trimite aici; vezi vercel.json): DB Vault, o bancă fictivă care integrează
-  atestarea bio-fizică BIOSEAL în trei operațiuni critice. Designul poate fi refăcut; ca fluxul să meargă în continuare:
+  Pagina inițială a demo-ului (pe Vercel, „/” trimite aici; vezi vercel.json): DB Vault, o bancă FICTIVĂ care integrează
+  atestarea bio-fizică BIOSEAL în trei operațiuni critice. Logo-ul și paleta sunt originale (nu imită o bancă reală).
+  Ca fluxul să meargă în continuare:
   - butonul din dialog apelează goToAttestation(), care pune 'cc-bank-gate' = { startedAt, scenario, label } în sessionStorage
     și trimite la index.html?from=bank;
   - la întoarcere, app.js lasă rezultatul în sessionStorage['cc-bank-result'] = { tone: human|unsure|bot, score, id, at, scenario };
@@ -11,147 +12,325 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DB Vault · Demo integrare BIOSEAL</title>
+  <title>DB Vault · Plăți și transferuri (demo BIOSEAL)</title>
   <style>
     :root {
-      --blue: #0018a8; --blue-dark: #001174; --link: #0550d1;
-      --ink: #1a2233; --ink-2: #5a6475; --line: #dde1e8; --bg: #f4f5f7; --card: #fff;
-      --ok: #1e7e45; --warn: #a15c00; --bad: #b42318;
-      font-family: "Helvetica Neue", Arial, system-ui, sans-serif; color: var(--ink);
+      --navy: #0c1e33; --navy-2: #13294a; --teal: #0e7c86; --teal-d: #0a6169; --teal-l: #e6f4f5;
+      --ink: #142033; --ink-2: #566377; --ink-3: #8a95a6; --line: #e3e7ee; --bg: #f3f5f8; --card: #fff;
+      --ok: #157347; --ok-l: #eaf6ef; --warn: #9a5b00; --warn-l: #fdf6e9; --bad: #b42318; --bad-l: #fdf1f0;
+      --ui: "Inter", "Helvetica Neue", Arial, system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      font-family: var(--ui); color: var(--ink);
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); font-size: 15px; line-height: 1.5; }
+    body { margin: 0; background: var(--bg); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
     button { font: inherit; cursor: pointer; }
-    a { color: var(--link); text-decoration: none; }
+    a { color: var(--teal); text-decoration: none; }
     [hidden] { display: none !important; }
+    .ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
     .demo-strip { background: #fff7e0; color: #6b4b00; font-size: 12.5px; text-align: center; padding: 5px 12px; border-bottom: 1px solid #efe1b5; }
-    .top { background: #fff; border-bottom: 1px solid var(--line); }
-    .top-in { max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; gap: 32px; }
-    .brand { display: flex; align-items: center; gap: 11px; color: var(--blue); font-weight: 700; font-size: 17px; }
-    .mark { width: 30px; height: 30px; border: 3px solid var(--blue); position: relative; flex: none; }
-    .mark::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 23px; background: var(--blue); transform: translate(-50%, -50%) rotate(45deg); }
-    .nav { display: flex; gap: 22px; flex: 1; font-size: 14.5px; }
-    .nav span { color: var(--ink); padding: 20px 0; border-bottom: 3px solid transparent; }
-    .nav span.on { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
-    .user { font-size: 13.5px; color: var(--ink-2); }
 
-    .wrap { max-width: 1120px; margin: 0 auto; padding: 28px 24px 56px; }
-    h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
-    .lead { color: var(--ink-2); margin: 0 0 22px; max-width: 720px; }
+    /* antet */
+    .top { background: var(--navy); color: #fff; }
+    .top-in { height: 64px; padding: 0 24px; display: flex; align-items: center; gap: 24px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; color: inherit; }
+    .brand small { font-weight: 500; font-size: 12px; color: rgba(255, 255, 255, .55); margin-left: 2px; }
+    .mark { width: 30px; height: 30px; flex: none; }
+    .search { flex: 1; max-width: 420px; margin-left: 24px; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .55); font-size: 14px; }
+    .top-r { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+    .icon-btn { position: relative; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: rgba(255, 255, 255, .8); background: transparent; border: 0; }
+    .icon-btn:hover { background: rgba(255, 255, 255, .08); }
+    .icon-btn .dot { position: absolute; top: 9px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 2px var(--navy); }
+    .me { display: flex; align-items: center; gap: 10px; }
+    .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--teal); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+    .me b { display: block; font-size: 14px; font-weight: 600; line-height: 1.2; }
+    .me small { font-size: 12px; color: rgba(255, 255, 255, .55); }
 
-    .tabs { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 22px; flex-wrap: wrap; }
-    .tab { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 16px; color: var(--ink-2); font-size: 14.5px; margin-bottom: -1px; }
-    .tab.on { color: var(--blue); border-bottom-color: var(--blue); font-weight: 600; }
-    .tab .st { margin-left: 6px; font-size: 12px; }
+    /* structura */
+    .shell { display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 92px); }
+    .side-nav { background: #fff; border-right: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 2px; }
+    .side-nav a { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-size: 14.5px; font-weight: 500; }
+    .side-nav a:hover { background: var(--bg); color: var(--ink); }
+    .side-nav a.on { background: var(--teal-l); color: var(--teal-d); font-weight: 600; }
+    .side-nav .sep { height: 1px; background: var(--line); margin: 12px 4px; }
+    .secure { margin-top: auto; padding: 14px; border-radius: 12px; background: var(--bg); font-size: 12.5px; color: var(--ink-2); }
+    .secure b { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; margin-bottom: 4px; }
+    .secure .ico { color: var(--ok); }
 
-    .grid { display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: start; }
-    .card { background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 22px 24px; }
+    .main { padding: 26px 32px 56px; max-width: 1240px; width: 100%; }
+    .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); margin-bottom: 8px; }
+    .crumbs .ico { width: 14px; height: 14px; }
+    h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+    .lead { color: var(--ink-2); margin: 0 0 22px; max-width: 760px; }
+
+    /* solduri */
+    .accounts { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; margin-bottom: 26px; }
+    .acc { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+    .acc.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .acc-k { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--ink-2); }
+    .acc.primary .acc-k { color: rgba(255, 255, 255, .65); }
+    .acc-v { margin: 8px 0 2px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .acc-v small { font-size: 15px; font-weight: 600; opacity: .7; margin-left: 4px; }
+    .acc-iban { font: 12.5px/1.4 var(--mono); color: var(--ink-3); }
+    .acc.primary .acc-iban { color: rgba(255, 255, 255, .55); }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .pill.ok { background: var(--ok-l); color: var(--ok); }
+    .pill.on-dark { background: rgba(255, 255, 255, .12); color: #fff; }
+
+    /* operațiuni */
+    .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: #e9edf2; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font-size: 14px; font-weight: 500; }
+    .tab:hover { color: var(--ink); }
+    .tab.on { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(20, 32, 51, .08), 0 1px 1px rgba(20, 32, 51, .04); }
+    .tab .st { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; }
+    .tab .st.ok { background: var(--ok-l); color: var(--ok); }
+    .tab .st.bad { background: var(--bad-l); color: var(--bad); }
+
+    .grid { display: grid; grid-template-columns: 1fr 340px; gap: 20px; align-items: start; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
     .card + .card { margin-top: 16px; }
-    .card h2 { font-size: 17px; font-weight: 600; margin: 0 0 4px; }
-    .card .sub { color: var(--ink-2); font-size: 14px; margin: 0 0 18px; }
-    dl { display: grid; grid-template-columns: 190px 1fr; margin: 0 0 18px; }
-    dt, dd { margin: 0; padding: 9px 0; border-bottom: 1px solid #eef0f3; }
+    .op-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 22px 24px 18px; border-bottom: 1px solid var(--line); }
+    .op-head h2 { font-size: 18px; font-weight: 650; margin: 0 0 2px; }
+    .op-head p { color: var(--ink-2); font-size: 14px; margin: 0; }
+    .risk { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: var(--warn-l); color: var(--warn); font-size: 12.5px; font-weight: 600; }
+    .risk .ico { width: 14px; height: 14px; }
+
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 16px 24px; border-bottom: 1px solid var(--line); background: #fafbfc; }
+    .step { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-3); }
+    .step i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; background: #e9edf2; color: var(--ink-2); flex: none; }
+    .step.done { color: var(--ink-2); }
+    .step.done i { background: var(--ok); color: #fff; }
+    .step.cur { color: var(--ink); font-weight: 600; }
+    .step.cur i { background: var(--teal); color: #fff; box-shadow: 0 0 0 4px var(--teal-l); }
+
+    .op-body { padding: 22px 24px 24px; }
+    .amount { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
+    .amount b { font-size: 34px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+    .amount span { color: var(--ink-2); font-size: 14px; }
+    dl { display: grid; grid-template-columns: 170px 1fr; margin: 0 0 20px; }
+    dt, dd { margin: 0; padding: 11px 0; border-bottom: 1px solid #eef1f5; }
     dt { color: var(--ink-2); font-size: 14px; }
-    .why { font-size: 13.5px; color: var(--ink-2); background: #f7f8fa; border-left: 3px solid var(--blue); padding: 10px 14px; margin: 0 0 18px; }
-    .btn { height: 42px; padding: 0 20px; border-radius: 4px; border: 1px solid var(--blue); font-weight: 600; font-size: 14.5px; }
-    .btn.primary { background: var(--blue); color: #fff; }
-    .btn.primary:hover { background: var(--blue-dark); }
-    .btn.ghost { background: #fff; color: var(--blue); }
+    dd { font-weight: 500; overflow-wrap: anywhere; }
+    dd.mono { font-family: var(--mono); font-size: 13.5px; font-weight: 400; }
+    .protect { display: grid; grid-template-columns: 40px 1fr; gap: 14px; padding: 16px; border-radius: 12px; background: var(--teal-l); margin-bottom: 22px; }
+    .protect .badge { width: 40px; height: 40px; border-radius: 10px; background: #fff; color: var(--teal-d); display: grid; place-items: center; }
+    .protect b { display: block; font-size: 14.5px; margin-bottom: 2px; color: var(--teal-d); }
+    .protect p { margin: 0; font-size: 13.5px; color: #33545a; }
+    .actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid transparent; font-weight: 600; font-size: 14.5px; transition: background .15s ease, box-shadow .15s ease, transform .1s ease; }
+    .btn:active { transform: scale(.98); }
+    .btn.primary { background: var(--teal); color: #fff; box-shadow: 0 1px 2px rgba(10, 97, 105, .3); }
+    .btn.primary:hover { background: var(--teal-d); }
+    .btn.ghost { background: #fff; color: var(--ink); border-color: #d5dbe4; }
+    .btn.ghost:hover { background: var(--bg); }
 
-    .status { border: 1px solid; border-radius: 4px; padding: 12px 14px; margin-bottom: 18px; font-size: 14px; }
-    .status b { display: block; }
-    .status.ok { border-color: #b9dfc8; background: #f0f8f3; } .status.ok b { color: var(--ok); }
-    .status.bad { border-color: #f1c4bf; background: #fdf3f2; } .status.bad b { color: var(--bad); }
-    .status.warn { border-color: #efd7ad; background: #fdf7ec; } .status.warn b { color: var(--warn); }
+    .status { display: grid; grid-template-columns: 24px 1fr; gap: 12px; border-radius: 12px; padding: 14px 16px; margin-bottom: 20px; font-size: 14px; }
+    .status .ico { width: 22px; height: 22px; margin-top: 1px; }
+    .status b { display: block; margin-bottom: 2px; }
+    .status.ok { background: var(--ok-l); color: #1d4d35; } .status.ok b, .status.ok .ico { color: var(--ok); }
+    .status.bad { background: var(--bad-l); color: #6b1d16; } .status.bad b, .status.bad .ico { color: var(--bad); }
+    .status.warn { background: var(--warn-l); color: #5c3b00; } .status.warn b, .status.warn .ico { color: var(--warn); }
 
-    .side h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 0 0 10px; font-weight: 600; }
-    .side p { font-size: 13.5px; color: var(--ink-2); margin: 0 0 12px; }
-    pre { margin: 0; background: #f4f6f9; border: 1px solid var(--line); border-radius: 4px; padding: 12px; font: 12.5px/1.55 ui-monospace, Consolas, monospace; color: #24324a; white-space: pre-wrap; word-break: break-word; }
-    .muted { color: var(--ink-2); font-size: 12.5px; margin-top: 8px; }
+    /* coloana dreaptă */
+    .side-card { padding: 18px 20px; }
+    .side-card h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; margin: 0 0 12px; }
+    .side-card h3 .ico { color: var(--ink-3); }
+    .receipt { border: 1px dashed #cfd6e0; border-radius: 12px; padding: 14px; background: #fafbfc; }
+    .receipt.empty { color: var(--ink-3); font-size: 13.5px; text-align: center; padding: 22px 14px; }
+    .receipt .r-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 13px; border-bottom: 1px solid #eef1f5; }
+    .receipt .r-row:last-child { border-bottom: 0; }
+    .receipt .r-row span { color: var(--ink-2); }
+    .receipt .r-row b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+    .receipt .r-row b.mono { font: 12px/1.4 var(--mono); }
+    .muted { color: var(--ink-3); font-size: 12.5px; margin: 10px 0 0; }
+    .tx { list-style: none; margin: 0; padding: 0; }
+    .tx li { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid #eef1f5; font-size: 13.5px; }
+    .tx li:last-child { border-bottom: 0; }
+    .tx .t-ic { width: 34px; height: 34px; border-radius: 10px; background: var(--bg); display: grid; place-items: center; color: var(--ink-2); }
+    .tx small { display: block; color: var(--ink-3); font-size: 12px; }
+    .tx .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tx .amt.in { color: var(--ok); }
+    .sec-list { margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+    .sec-list li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; color: var(--ink-2); }
+    .sec-list b { color: var(--ink); font-weight: 600; }
 
-    /* Dialogul de atestare */
-    .overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .5); display: grid; place-items: center; padding: 16px; z-index: 20; }
-    .dialog { width: min(460px, 100%); background: #fff; border-radius: 6px; box-shadow: 0 12px 40px rgba(15, 23, 42, .25); }
-    .d-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 20px; border-bottom: 1px solid var(--line); }
-    .d-head .brand { font-size: 15px; } .d-head .mark { width: 22px; height: 22px; border-width: 2px; } .d-head .mark::after { width: 2px; height: 17px; }
-    .x { background: none; border: 0; font-size: 22px; line-height: 1; color: var(--ink-2); padding: 2px 6px; }
-    .d-body { padding: 20px; }
-    .d-body h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
-    .d-body p { margin: 0 0 14px; color: var(--ink-2); font-size: 14px; }
-    .att { border: 1px solid var(--line); border-radius: 4px; padding: 14px; margin-bottom: 16px; }
-    .att-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-    .att-logo { width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-size: 16px; flex: none; }
+    /* dialogul de atestare */
+    .overlay { position: fixed; inset: 0; background: rgba(12, 30, 51, .55); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); display: grid; place-items: center; padding: 16px; z-index: 20; animation: fade .2s ease; }
+    .dialog { width: min(480px, 100%); background: #fff; border-radius: 18px; box-shadow: 0 30px 80px -20px rgba(12, 30, 51, .5); overflow: hidden; animation: pop .25s cubic-bezier(.2, .8, .2, 1); }
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+    .d-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+    .d-head .brand { color: var(--navy); font-size: 15px; }
+    .d-head .mark { width: 24px; height: 24px; }
+    .x { background: none; border: 0; width: 34px; height: 34px; border-radius: 8px; color: var(--ink-2); display: grid; place-items: center; }
+    .x:hover { background: var(--bg); }
+    .d-body { padding: 22px 22px 20px; }
+    .d-shield { width: 48px; height: 48px; border-radius: 14px; background: var(--teal-l); color: var(--teal-d); display: grid; place-items: center; margin-bottom: 14px; }
+    .d-shield .ico { width: 24px; height: 24px; }
+    .d-body h2 { margin: 0 0 6px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .d-body > p { margin: 0 0 16px; color: var(--ink-2); font-size: 14.5px; }
+    .att { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 18px; }
+    .att-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .att-logo { width: 32px; height: 32px; border-radius: 9px; background: #080b10; color: #3fe0ff; display: grid; place-items: center; font-size: 16px; flex: none; }
     .att-head b { display: block; font-size: 14.5px; } .att-head small { color: var(--ink-2); font-size: 12px; }
-    .att ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--ink-2); }
+    .att ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; font-size: 13.5px; color: var(--ink-2); }
+    .att li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; }
+    .att li .ico { width: 16px; height: 16px; margin-top: 2px; color: var(--teal); }
     .d-actions { display: flex; gap: 10px; justify-content: flex-end; }
-    .d-foot { padding: 10px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-2); background: #fafbfc; border-radius: 0 0 6px 6px; }
+    .d-foot { display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink-2); background: #fafbfc; }
+    .d-foot .ico { width: 15px; height: 15px; }
 
-    footer { border-top: 1px solid var(--line); background: #fff; color: var(--ink-2); font-size: 12.5px; }
-    footer div { max-width: 1120px; margin: 0 auto; padding: 16px 24px; display: flex; gap: 20px; flex-wrap: wrap; }
+    footer { border-top: 1px solid var(--line); background: #fff; color: var(--ink-3); font-size: 12.5px; }
+    footer div { padding: 16px 32px; display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+    footer .links { display: flex; gap: 16px; margin-left: auto; }
+    footer a { color: var(--ink-2); }
 
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .nav { display: none; } }
-    @media (max-width: 560px) { dl { grid-template-columns: 1fr; } dt { border-bottom: 0; padding-bottom: 0; } .user { display: none; } }
+    @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .accounts { grid-template-columns: 1fr 1fr; } .acc.primary { grid-column: 1 / -1; } }
+    @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side-nav { display: none; } .search { display: none; } .main { padding: 20px 16px 40px; } .steps { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 560px) { .accounts { grid-template-columns: 1fr; } dl { grid-template-columns: 1fr; } dt { border-bottom: 0; padding-bottom: 0; } .me div { display: none; } .op-head { flex-direction: column; } }
   </style>
 </head>
 <body>
-  <div class="demo-strip">Demo de hackathon pentru BIOSEAL · Nu este un site al unei bănci reale · Date fictive</div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <!-- logo original: ușa unui seif văzută din față -->
+      <symbol id="logo" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#0e7c86"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="#fff" stroke-width="2.2"/><circle cx="16" cy="16" r="2.4" fill="#fff"/><path d="M16 7.5v3M16 21.5v3M7.5 16h3M21.5 16h3" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/></symbol>
+      <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></symbol>
+      <symbol id="i-card" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/></symbol>
+      <symbol id="i-piggy" viewBox="0 0 24 24"><path d="M5 11a6 5 0 0 1 11-2.5h2.5l-1 2.5A5 5 0 0 1 18 15l-1 1v3h-2.5v-2h-4v2H8v-3a5 5 0 0 1-3-5z"/><circle cx="14.5" cy="11" r=".6"/></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M7 15l4-5 3 3 5-6"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7.5 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 1.8 14H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 7.5a1.6 1.6 0 0 0-.3-1.8l-.1-.1A2 2 0 1 1 7 2.8l.1.1A1.6 1.6 0 0 0 10 1.8V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.6 1.6 0 0 0 20.2 10H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M8.8 12.2l2.2 2.2 4.4-4.6"/></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.5M12 17v.3"/></symbol>
+      <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21c.7-3.8 3.5-6 7-6s4 .6 5 1.6M18 14v6M15 17h6"/></symbol>
+      <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4.5" y="7" width="15" height="11" rx="3"/><path d="M12 3v4"/><circle cx="9.3" cy="12.2" r="1.2"/><circle cx="14.7" cy="12.2" r="1.2"/><path d="M9.5 15.5h5"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19L12 3.5z"/><path d="M12 10v4.5M12 17.5v.3"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.7 2.7L16 9.7"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+      <symbol id="i-breath" viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3"/><path d="M3 13h15a3 3 0 1 1-3 3"/><path d="M3 17h6"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4M12 8v4l3 2"/></symbol>
+      <symbol id="i-noimg" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 15l5-4.5 4 3.5 3-2.5 6 5"/><path d="M3 3l18 18"/></symbol>
+      <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 4v13M6 12l6 6 6-6"/></symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 20V7M6 12l6-6 6 6"/></symbol>
+      <symbol id="i-device" viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.5"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1.2"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="demo-strip">Demo de hackathon pentru BIOSEAL · DB Vault e o bancă fictivă · Toate datele sunt inventate</div>
 
   <header class="top">
     <div class="top-in">
-      <div class="brand"><span class="mark" aria-hidden="true"></span>DB Vault</div>
-      <nav class="nav"><span>Prezentare</span><span class="on">Operațiuni</span><span>Conturi</span><span>Setări</span></nav>
-      <div class="user">Andrei Popescu</div>
+      <div class="brand"><svg class="mark"><use href="#logo"/></svg>DB Vault<small>Online Banking</small></div>
+      <div class="search"><svg class="ico"><use href="#i-search"/></svg>Caută operațiuni, beneficiari, IBAN…</div>
+      <div class="top-r">
+        <button class="icon-btn" type="button" aria-label="Ajutor"><svg class="ico"><use href="#i-help"/></svg></button>
+        <button class="icon-btn" type="button" aria-label="Notificări"><svg class="ico"><use href="#i-bell"/></svg><span class="dot"></span></button>
+        <div class="me"><span class="avatar" aria-hidden="true">AP</span><div><b>Andrei Popescu</b><small>Client Premium</small></div></div>
+      </div>
     </div>
   </header>
 
-  <main class="wrap">
-    <h1>Operațiuni care cer prezența unui om viu</h1>
-    <p class="lead">DB Vault integrează atestarea bio-fizică BIOSEAL acolo unde o parolă, un selfie sau o aprobare dintr-un clic nu mai dovedesc că decizia o ia un om real, aflat fizic în fața dispozitivului.</p>
+  <div class="shell">
+    <nav class="side-nav" aria-label="Meniu">
+      <a href="#"><svg class="ico"><use href="#i-home"/></svg>Prezentare</a>
+      <a href="#"><svg class="ico"><use href="#i-wallet"/></svg>Conturi</a>
+      <a href="#" class="on"><svg class="ico"><use href="#i-send"/></svg>Plăți și transferuri</a>
+      <a href="#"><svg class="ico"><use href="#i-card"/></svg>Carduri</a>
+      <a href="#"><svg class="ico"><use href="#i-piggy"/></svg>Economii</a>
+      <a href="#"><svg class="ico"><use href="#i-chart"/></svg>Investiții</a>
+      <div class="sep"></div>
+      <a href="#"><svg class="ico"><use href="#i-doc"/></svg>Documente</a>
+      <a href="#"><svg class="ico"><use href="#i-gear"/></svg>Setări</a>
+      <div class="secure"><b><svg class="ico"><use href="#i-shield"/></svg>Sesiune protejată</b>Operațiunile critice cer atestarea bio-fizică BIOSEAL.</div>
+    </nav>
 
-    <div class="tabs" role="tablist" id="tabs"></div>
+    <main class="main">
+      <div class="crumbs">Plăți și transferuri<svg class="ico"><use href="#i-chev"/></svg>Operațiuni protejate</div>
+      <h1>Operațiuni protejate</h1>
+      <p class="lead">Pentru operațiunile cu risc ridicat, DB Vault cere dovada că decizia o ia un om viu, aflat fizic în fața dispozitivului, nu doar o parolă sau o aprobare dintr-un clic.</p>
 
-    <div class="grid">
-      <section>
-        <div class="card" id="op"></div>
-      </section>
-      <aside class="side">
-        <div class="card">
-          <h3>Integrarea în aplicația băncii</h3>
-          <p>Exemplu de apel, schematic:</p>
-          <pre id="code"></pre>
+      <div class="accounts">
+        <div class="acc primary">
+          <div class="acc-k">Cont curent EUR<span class="pill on-dark">Principal</span></div>
+          <div class="acc-v">128.430,55<small>EUR</small></div>
+          <div class="acc-iban">RO49 DBVT 0000 1234 5678 8821</div>
         </div>
-        <div class="card">
-          <h3>Certificatul primit de bancă</h3>
-          <pre id="cert"></pre>
-          <div class="muted">Câmpurile vin din certificatul real al testului. Nu se transmit imagini sau înregistrări.</div>
+        <div class="acc">
+          <div class="acc-k">Cont de economii</div>
+          <div class="acc-v">42.000,00<small>EUR</small></div>
+          <div class="acc-iban">RO12 DBVT 0000 9988 1100 2201</div>
         </div>
-      </aside>
-    </div>
-  </main>
+        <div class="acc">
+          <div class="acc-k">Card de debit<span class="pill ok">Activ</span></div>
+          <div class="acc-v">•••• 8821</div>
+          <div class="acc-iban">Expiră 09/2083</div>
+        </div>
+      </div>
 
-  <footer><div><span>© DB Vault (demo)</span><span>Atestare bio-fizică: BIOSEAL · Active Biophysical Liveness &amp; Continuity</span><a href="index.html">Aplicația BIOSEAL</a></div></footer>
+      <div class="tabs" role="tablist" id="tabs"></div>
+
+      <div class="grid">
+        <section class="card" id="op"></section>
+        <aside>
+          <div class="card side-card">
+            <h3><svg class="ico"><use href="#i-shield"/></svg>Certificat primit de bancă</h3>
+            <div id="cert"></div>
+            <p class="muted">Câmpurile vin din certificatul real al testului. Banca nu primește imagini sau înregistrări.</p>
+          </div>
+          <div class="card side-card">
+            <h3><svg class="ico"><use href="#i-history"/></svg>Activitate recentă</h3>
+            <ul class="tx">
+              <li><span class="t-ic"><svg class="ico"><use href="#i-in"/></svg></span><div>Salariu · Orbital Labs SRL<small>01 dec.</small></div><span class="amt in">+8.200,00</span></li>
+              <li><span class="t-ic"><svg class="ico"><use href="#i-out"/></svg></span><div>Chirie · Ion Marinescu<small>28 nov.</small></div><span class="amt">−1.150,00</span></li>
+              <li><span class="t-ic"><svg class="ico"><use href="#i-card"/></svg></span><div>Plată card · Hypermarket<small>27 nov.</small></div><span class="amt">−214,37</span></li>
+            </ul>
+          </div>
+          <div class="card side-card">
+            <h3><svg class="ico"><use href="#i-lock"/></svg>Securitate</h3>
+            <ul class="sec-list">
+              <li>Ultima conectare<b>azi, 09:41</b></li>
+              <li>Dispozitiv<b>Laptop · Chrome</b></li>
+              <li>Atestare bio-fizică<b>BIOSEAL activ</b></li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <footer><div><span>© 2080 DB Vault (bancă fictivă, demo)</span><span>Atestare bio-fizică: BIOSEAL · Active Biophysical Liveness &amp; Continuity</span><span class="links"><a href="despre.html">Despre BIOSEAL</a><a href="index.html">Aplicația BIOSEAL</a></span></div></footer>
 
   <div class="overlay" id="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="d-title">
     <div class="dialog">
-      <div class="d-head"><div class="brand"><span class="mark" aria-hidden="true"></span>DB Vault</div><button class="x" type="button" id="d-close" aria-label="Închide">×</button></div>
+      <div class="d-head"><div class="brand"><svg class="mark"><use href="#logo"/></svg>DB Vault</div><button class="x" type="button" id="d-close" aria-label="Închide"><svg class="ico"><use href="#i-close"/></svg></button></div>
       <div class="d-body">
-        <h2 id="d-title">Atestare bio-fizică necesară</h2>
+        <div class="d-shield"><svg class="ico"><use href="#i-shield"/></svg></div>
+        <h2 id="d-title">Confirmă că ești un om viu</h2>
         <p id="d-text"></p>
         <div class="att">
-          <div class="att-head"><div class="att-logo" aria-hidden="true">◐</div><div><b>BIOSEAL</b><small>Active Biophysical Liveness &amp; Continuity</small></div></div>
+          <div class="att-head"><div class="att-logo" aria-hidden="true">◐</div><div><b>Atestare prin BIOSEAL</b><small>Active Biophysical Liveness &amp; Continuity</small></div></div>
           <ul>
-            <li>Un test fizic scurt pe camera laptopului sau pe telefon: condensul respirației, reflexul pupilar sau ritmul tactil.</li>
-            <li>Rezultatul se compară cu istoricul titularului (continuitate).</li>
-            <li>Nu se salvează imagini sau înregistrări.</li>
+            <li><svg class="ico"><use href="#i-breath"/></svg><span>Un test fizic de ~15 s pe camera laptopului sau pe telefon: respirația, reflexul pupilar sau ritmul tactil.</span></li>
+            <li><svg class="ico"><use href="#i-history"/></svg><span>Rezultatul se compară cu istoricul titularului (continuitate).</span></li>
+            <li><svg class="ico"><use href="#i-noimg"/></svg><span>Nu se salvează imagini sau înregistrări; banca primește doar certificatul.</span></li>
           </ul>
         </div>
         <div class="d-actions">
           <button class="btn ghost" type="button" id="d-cancel">Renunță</button>
-          <button class="btn primary" type="button" id="d-go">Continuă la atestare</button>
+          <button class="btn primary" type="button" id="d-go">Continuă la atestare<svg class="ico"><use href="#i-chev"/></svg></button>
         </div>
       </div>
-      <div class="d-foot">Vei reveni automat în DB Vault după test.</div>
+      <div class="d-foot"><svg class="ico"><use href="#i-lock"/></svg>Vei reveni automat în DB Vault după test.</div>
     </div>
   </div>
 
@@ -160,28 +339,32 @@
     const RES_KEY = 'cc-bank-result';
     const $ = (s) => document.querySelector(s);
     const el = (tag, attrs = {}, ...kids) => { const n = document.createElement(tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); kids.flat().forEach((k) => n.append(k)); return n; };
+    const ico = (id, cls = 'ico') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.innerHTML = `<use href="#${id}"/>`; return s; };
 
     const SCENARIOS = {
       kyc: {
-        tab: 'Deschidere de cont (KYC)', title: 'Deschidere de cont online',
-        sub: 'Client nou, verificare de identitate la distanță.',
+        tab: 'Deschidere de cont', icon: 'i-user-plus', title: 'Deschidere de cont online',
+        sub: 'Client nou, verificare de identitate la distanță.', risk: 'Risc: identitate falsă',
+        amount: null,
         rows: [['Client', 'Andrei Popescu'], ['Produs', 'Cont curent + card de debit'], ['Canal', 'Online, fără vizită în agenție']],
         why: 'Selfie-ul și video-ul „clipește / întoarce capul” pot fi trecute cu o cameră virtuală și un deepfake în timp real. Un deepfake nu poate aburi lentila reală și nu are reflex pupilar la lumina ecranului.',
         action: 'Finalizează deschiderea contului', purpose: 'kyc_onboarding',
         okText: 'Contul a fost deschis. Prezența unui om viu a fost atestată la onboarding.',
       },
       transfer: {
-        tab: 'Transfer critic', title: 'Transfer SEPA către un beneficiar nou',
-        sub: 'Operațiune cu risc ridicat de preluare a contului.',
-        rows: [['Din contul', 'RO49 DBVT 0000 1234 5678 8821'], ['Beneficiar', 'Nova Robotics GmbH · DE89 3704 0044 0532 0130 00'], ['Sumă', '50.000,00 EUR']],
+        tab: 'Transfer critic', icon: 'i-send', title: 'Transfer SEPA către un beneficiar nou',
+        sub: 'Operațiune cu risc ridicat de preluare a contului.', risk: 'Risc ridicat',
+        amount: ['50.000,00', 'EUR · execuție instant'],
+        rows: [['Din contul', 'RO49 DBVT 0000 1234 5678 8821', 'mono'], ['Beneficiar', 'Nova Robotics GmbH'], ['IBAN beneficiar', 'DE89 3704 0044 0532 0130 00', 'mono'], ['Detalii plată', 'Factura NR-2080-117']],
         why: 'Parola și dispozitivul pot fi compromise. Atestarea cere un om viu și îl compară cu istoricul titularului (de exemplu culoarea irisului), ca să prindă o persoană schimbată.',
         action: 'Trimite transferul', purpose: 'high_value_transfer',
         okText: 'Transferul a fost autorizat de un om viu, consecvent cu istoricul contului.',
       },
       agent: {
-        tab: 'Aprobare agent AI', title: 'Ordin pregătit de un agent AI',
-        sub: 'Agentul de trezorerie a pregătit ordinul; execuția cere un operator uman.',
-        rows: [['Pregătit de', 'Agent AI de trezorerie'], ['Operațiune', 'Ordin de cumpărare și semnare contract'], ['Sumă', '18.500,00 EUR']],
+        tab: 'Aprobare agent AI', icon: 'i-bot', title: 'Ordin pregătit de un agent AI',
+        sub: 'Agentul de trezorerie a pregătit ordinul; execuția cere un operator uman.', risk: 'Supraveghere umană obligatorie',
+        amount: ['18.500,00', 'EUR'],
+        rows: [['Pregătit de', 'Agent AI de trezorerie'], ['Operațiune', 'Ordin de cumpărare și semnare contract'], ['Contraparte', 'Helix Components SA']],
         why: 'EU AI Act (art. 14) cere supraveghere umană reală la deciziile cu impact. Un agent AI poate apăsa „Aprob”; nu poate produce condens pe o lentilă sau un reflex pupilar.',
         action: 'Aprobă și execută', purpose: 'ai_agent_human_oversight',
         okText: 'Ordinul a fost executat după aprobarea unui operator uman atestat bio-fizic.',
@@ -191,12 +374,12 @@
 
     let res = null;
     try { res = JSON.parse(sessionStorage.getItem(RES_KEY) || 'null'); } catch { res = null; }
-    let current = (res && SCENARIOS[res.scenario]) ? res.scenario : 'kyc';
+    let current = (res && SCENARIOS[res.scenario]) ? res.scenario : 'transfer';
 
     function renderTabs() {
       $('#tabs').replaceChildren(...KEYS.map((k) => {
-        const b = el('button', { class: 'tab' + (k === current ? ' on' : ''), type: 'button', role: 'tab' }, SCENARIOS[k].tab);
-        if (res && res.scenario === k) b.append(el('span', { class: 'st' }, res.tone === 'human' ? '✓' : '✕'));
+        const b = el('button', { class: 'tab' + (k === current ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': String(k === current) }, ico(SCENARIOS[k].icon), SCENARIOS[k].tab);
+        if (res && res.scenario === k) b.append(el('span', { class: 'st ' + (res.tone === 'human' ? 'ok' : 'bad') }, res.tone === 'human' ? '✓' : '!'));
         b.addEventListener('click', () => { current = k; render(); });
         return b;
       }));
@@ -204,41 +387,61 @@
 
     function renderOp() {
       const s = SCENARIOS[current];
-      const kids = [el('h2', {}, s.title), el('p', { class: 'sub' }, s.sub)];
       const mine = res && res.scenario === current;
+      const done = mine && res.tone === 'human';
+      // pașii operațiunii: detalii → confirmare → atestare BIOSEAL → execuție
+      const stepIdx = done ? 4 : mine ? 2 : 1;
+      const stepNames = ['Detalii', 'Confirmare', 'Atestare BIOSEAL', 'Execuție'];
+      const steps = el('div', { class: 'steps' }, stepNames.map((n, i) =>
+        el('div', { class: 'step' + (i < stepIdx ? ' done' : i === stepIdx ? ' cur' : '') }, el('i', {}, i < stepIdx ? '✓' : String(i + 1)), n)));
+
+      const head = el('div', { class: 'op-head' },
+        el('div', {}, el('h2', {}, s.title), el('p', {}, s.sub)),
+        el('span', { class: 'risk' }, ico('i-alert'), s.risk));
+
+      const body = el('div', { class: 'op-body' });
       if (mine) {
         const tone = res.tone;
         const cls = tone === 'human' ? 'ok' : tone === 'bot' ? 'bad' : 'warn';
-        const head = tone === 'human' ? 'Prezență biologică atestată' : tone === 'bot' ? 'Atestare respinsă: semnal sintetic' : 'Atestare neconcludentă';
+        const title = tone === 'human' ? 'Prezență biologică atestată' : tone === 'bot' ? 'Atestare respinsă: semnal sintetic' : 'Atestare neconcludentă';
         const txt = tone === 'human' ? s.okText
           : tone === 'bot' ? 'Semnalul nu provine de la un organism viu. Operațiunea a fost blocată și cazul trimis la verificare.'
           : 'Semnalul nu a atins pragul. Operațiunea nu a fost executată; atestarea poate fi reluată.';
-        kids.push(el('div', { class: 'status ' + cls }, el('b', {}, `${head} · indice ${res.score}/100`), txt));
+        body.append(el('div', { class: 'status ' + cls }, ico(tone === 'human' ? 'i-check' : tone === 'bot' ? 'i-x' : 'i-alert'),
+          el('div', {}, el('b', {}, `${title} · indice ${res.score}/100`), txt)));
       }
-      kids.push(el('dl', {}, s.rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])));
-      kids.push(el('p', { class: 'why' }, s.why));
-      if (!(mine && res.tone === 'human')) {
-        const btn = el('button', { class: 'btn primary', type: 'button' }, mine ? 'Reia atestarea' : s.action);
+      if (s.amount) body.append(el('div', { class: 'amount' }, el('b', {}, s.amount[0]), el('span', {}, s.amount[1])));
+      body.append(el('dl', {}, s.rows.flatMap(([k, v, c]) => [el('dt', {}, k), el('dd', c ? { class: c } : {}, v)])));
+      body.append(el('div', { class: 'protect' },
+        el('div', { class: 'badge' }, ico('i-shield')),
+        el('div', {}, el('b', {}, 'Operațiune protejată de BIOSEAL'), el('p', {}, s.why))));
+      if (!done) {
+        const cancel = el('button', { class: 'btn ghost', type: 'button' }, 'Anulează');
+        const btn = el('button', { class: 'btn primary', type: 'button' }, mine ? 'Reia atestarea' : s.action, ico('i-chev'));
         btn.addEventListener('click', openDialog);
-        kids.push(btn);
+        body.append(el('div', { class: 'actions' }, cancel, btn));
       }
-      $('#op').replaceChildren(...kids);
+      $('#op').replaceChildren(head, steps, body);
     }
 
     function renderSide() {
       const s = SCENARIOS[current];
-      $('#code').textContent = `const cert = await BIOSEAL.attest({\n  purpose: '${s.purpose}',\n  continuity: true,       // compară cu istoricul titularului\n  storeBiometricMedia: false\n});\nif (cert.verdict === 'human') execute();`;
-      $('#cert').textContent = (res && res.scenario === current)
-        ? JSON.stringify({ purpose: s.purpose, verdict: res.tone, certaintyIndex: res.score, certificate: res.id || null,
-          issuedAt: new Date(res.at || Date.now()).toISOString(), biometricMediaStored: false }, null, 2)
-        : 'Încă nu există o atestare pentru această operațiune.';
+      const box = $('#cert');
+      if (res && res.scenario === current) {
+        const verdict = { human: 'om viu', unsure: 'neconcludent', bot: 'sintetic' }[res.tone] || res.tone;
+        const rows = [['Scop', s.purpose, 'mono'], ['Verdict', verdict], ['Indice de certitudine', `${res.score}/100`],
+          ['Certificat', res.id || '—', 'mono'], ['Emis la', new Date(res.at || Date.now()).toLocaleString('ro-RO')], ['Imagini stocate', 'nu']];
+        box.replaceChildren(el('div', { class: 'receipt' }, rows.map(([k, v, c]) => el('div', { class: 'r-row' }, el('span', {}, k), el('b', c ? { class: c } : {}, v)))));
+      } else {
+        box.replaceChildren(el('div', { class: 'receipt empty' }, 'Încă nu există o atestare pentru această operațiune.'));
+      }
     }
 
     function render() { renderTabs(); renderOp(); renderSide(); }
 
     function openDialog() {
       const s = SCENARIOS[current];
-      $('#d-text').textContent = `Pentru operațiunea „${s.title}”, banca cere dovada că în fața dispozitivului se află un om viu, același titular ca până acum.`;
+      $('#d-text').textContent = `Pentru operațiunea „${s.title}”, DB Vault cere dovada că în fața dispozitivului se află un om viu, același titular ca până acum.`;
       $('#overlay').hidden = false;
       $('#d-go').focus();
     }

@@ -37,8 +37,13 @@
               <button type="button" class="lx-tab on" data-mode="login" role="tab" aria-selected="true">Conectare</button>
               <button type="button" class="lx-tab" data-mode="create" role="tab" aria-selected="false">Creare cont</button>
             </div>
+            <div class="lx-request" id="lx-request" hidden>
+              <span class="lx-request-k">Cerere de atestare</span>
+              <b id="lx-request-from">DB Vault</b>
+              <span id="lx-request-op"></span>
+            </div>
             <h1 class="lx-title" id="lx-title">Bine ai revenit</h1>
-            <p class="lx-sub" id="lx-sub">Introdu datele contului pentru verificare.</p>
+            <p class="lx-sub" id="lx-sub">Introdu datele contului pentru atestare.</p>
             <label class="lx-field"><span>Utilizator</span>
               <input id="lx-user" class="lx-input" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="ex: tavi" required>
             </label>
@@ -50,12 +55,12 @@
             </label>
             <div class="lx-row" id="lx-forgot-row"><button type="button" class="lx-link" id="lx-forgot">Ai uitat parola?</button></div>
             <p class="lx-msg" id="lx-msg" role="alert"></p>
-            <button type="submit" class="lx-submit" id="lx-submit"><span>Verificare client</span></button>
-            <p class="lx-note" id="lx-note">Conexiune verificată biometric · datele rămân pe acest dispozitiv</p>
+            <button type="submit" class="lx-submit" id="lx-submit"><span>Atestare client</span></button>
+            <p class="lx-note" id="lx-note">Atestare bio-fizică · datele rămân pe acest dispozitiv</p>
           </form>
         </div>
         <aside class="lx-corner">
-          <div class="lx-service"><span id="lx-service-name">Verificare client</span></div>
+          <div class="lx-service"><span id="lx-service-name">BIOSEAL</span></div>
           <p class="lx-motto">Software-ul poate fi imitat. Termodinamica și biologia nu.</p>
           <p class="lx-about">Curios? <a href="despre.html" id="lx-about-link">Despre noi →</a></p>
         </aside>
