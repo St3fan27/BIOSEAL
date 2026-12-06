@@ -2295,7 +2295,7 @@ function renderChrome() {
   // Câte teste va cere atestarea, după cererea în așteptare și încrederea în cont.
   const pv = previewPlan();
   const nReq = pv ? pv.required : 1;
-  $('#start').textContent = `Începe atestarea (${nReq} ${nReq === 1 ? 'test' : 'teste'})`;
+  $('#start').textContent = `Începe verificarea (${nReq} ${nReq === 1 ? 'test' : 'teste'})`;
   $('#bank-back').hidden = !bankGate();
   $('#start').hidden = !bankGate();
   // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
@@ -2474,8 +2474,8 @@ function renderBody(focusZone) {
       introNext = false;
       body3d = Body3D.mount(host, data, {
         onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(), intro: wasIntro,
-        // „Începe atestarea” și „Înapoi la bancă” apar doar când ai fost trimis aici de DB Vault.
-        primary: bankGate() ? { label: '▶ Începe atestarea', onClick: () => startTest() } : null,
+        // „Începe verificarea” și „Înapoi la bancă” apar doar când ai fost trimis aici de DB Vault.
+        primary: bankGate() ? { label: '▶ Începe verificarea', onClick: () => startTest() } : null,
         secondary: bankGate() ? { label: 'Înapoi la bancă', onClick: backToBank } : null,
         onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
       });
@@ -2943,7 +2943,7 @@ $('#bank-back').addEventListener('click', backToBank);
   try { gate = JSON.parse(sessionStorage.getItem(GATE_KEY) || 'null'); } catch { gate = null; }
   if (!gate) return;
 
-  // Fără bară de sus: revenirea la bancă e un buton sub „Începe atestarea” (bankGate / backToBank).
+  // Fără bară de sus: revenirea la bancă e un buton sub „Începe verificarea” (bankGate / backToBank).
 
   const origRender = renderReport;
   renderReport = function (rpt, repObj) {
