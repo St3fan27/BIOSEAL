@@ -292,7 +292,11 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 - **Date biometrice:** seriile pupilei, culoarea irisului și senzorii cer consimțământ explicit și GDPR.
 - **Accesibilitate:** persoanele care nu pot face un anumit test au nevoie de alternative (de aceea există mai multe teste în ciclu).
 
-**Idei următoare** (lista completă de idei de implementat, protecția codului și pitch-ul sunt în [`FINAL.md`](FINAL.md)):
+**Idei următoare:**
+- Rezultatul semnat de server și conturile ținute pe server, ca verdictul să nu mai poată fi modificat în browser.
+- **Passkey (WebAuthn)** în locul secretului din QR; atestarea dispozitivului (Play Integrity / App Attest), ca nici datele brute să nu poată fi fabricate ușor.
+- **Pulsul prin cameră (PPG):** degetul pe camera din spate, cu blițul aprins.
+- **Dovadă zero-knowledge cu actul de identitate electronic** (de exemplu zkPassport): un om = un cont, fără date personale.
 - Rezultatul de pe telefon trimis automat la laptop (backend / WebSocket) în locul codului tastat; sincronizarea conturilor între dispozitive.
 - Testul **Newton** (reculul telefonului la atingere), deja în registru ca „În lucru”.
 - Comenzi sau stimuli afișați pe laptop la care reacționează telefonul, ca să se dovedească faptul că mâna e lângă calculatorul sesiunii.
@@ -303,5 +307,4 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 ## Documentele din repo
 
 - **`README.md`** (acesta): ce e implementat acum.
-- **[`FINAL.md`](FINAL.md):** puncte forte pentru demo, de ce e greu de păcălit, protecția codului, ideile de implementat și limitele de spus la Q&A.
 - **`DEBATE_POZITIONARE.md`:** poziționarea pentru pitch (succesorul CAPTCHA; banca doar ca exemplu de impact).
