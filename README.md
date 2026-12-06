@@ -37,7 +37,7 @@ Acest document descrie **ce e implementat acum**. Istoricul complet al schimbăr
 | Ce | Cum |
 |---|---|
 | **Teste** | 3 teste fizice: **Aburire** (gură), **Ochi viu** (ochi), **Ritm tactil** (palmă). Câte se cer depinde de importanța operațiunii și de încrederea în cont (1–3, `policy.js`). Adminul alege care sunt în ciclu. |
-| **Unde** | Pe camera laptopului (aburire, ochi viu) sau pe telefon, prin cod QR (toate trei; ritmul doar pe telefon). |
+| **Unde** | Pe camera laptopului (aburire, ochi viu) sau pe telefon, prin cod QR (toate trei; ritmul merge și pe calculator, cu sunet și click / Space). |
 | **Verdict** | Indice de certitudine biologică 0–100: **≥ 65 om viu**, 40–64 incert, < 40 sintetic. Fiecare semnal are o explicație, deci verdictul nu e o cutie neagră; rezultatul e un certificat tehnic de atestare. |
 | **Confirmare** | Dacă primul scor e sub pragul contului sau diferă mult de istoricul lui, se cere automat un al doilea test. |
 | **Reputație** | Crește încet cu testele reușite și scade repede la un verdict „sintetic”; pragul de convingere depinde de nivel. |
@@ -91,7 +91,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
 - **Profilul ochiului:** culoarea irisului, nuanța și contrastul pupilă–iris se compară cu istoricul contului. O culoare foarte diferită cere confirmare. Culoarea din ultimul test apare și pe ochii manechinului.
 - **Confidențialitate:** nu salvăm imaginea ochiului și nu facem recunoaștere de identitate, doar seria temporală a mărimii pupilei și culoarea medie a irisului.
 
-### 3. Ritm tactil (`rhythm` → palmă, doar pe telefon, ~25 s)
+### 3. Ritm tactil (`rhythm` → palmă, pe telefon sau calculator, ~25 s)
 
 > *Un AI poate bate orice ritm perfect. Tocmai asta îl trădează: omul simte muzica, nu o măsoară.*
 
@@ -100,6 +100,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
   2. **Reproducere:** ascultă de două ori un ritm cu proporții „ciudate” și îl repetă din memorie (2 ritmuri).
 - **Semnale:** simplificarea spre proporții muzicale simple (cel mai important), corecția treptată după perturbare (α), eroarea care crește cu intervalul, anticiparea, șocul fizic al fiecărei atingeri (accelerometru + giroscop).
 - **Reguli dure → BOT:** atingeri fără niciun șoc fizic, `pointerType ≠ touch`, proporții reproduse perfect. Senzorii lipsă înseamnă verificare sărită, nu penalizată.
+- **Pe calculator** (`device: 'desktop'`): ritmul vine prin sunet, iar bătăile se dau cu mouse-ul, touchpad-ul, ecranul tactil sau tasta Space. Se acceptă doar evenimente `isTrusted`. Fără accelerometru, verificarea șocului fizic e sărită și rămâne doar semnătura ritmului, deci varianta de pe calculator e mai slabă: un bot care imită ritmul uman și trimite click-uri la nivel de sistem (de exemplu prin automatizarea browserului) poate trece. Pe telefon, același bot e prins de lipsa șocului fizic.
 - **Vibrația e verificată cu accelerometrul;** dacă motorul nu apare în senzor, testul trece pe sunet.
 - **Boți pentru demo:** `phone.html?bot=perfect|reactive|noisy|injectedTaps|simhuman#x=rhythm`.
 - Pragurile și ponderile scorului sunt în `CONFIG` din `api/_lib/scoring.js` (pe server); `rhythm.js` păstrează doar duratele și captura.
