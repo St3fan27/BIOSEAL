@@ -190,6 +190,26 @@ Pagina arată cum o bancă (DB Vault, fictivă) integrează atestarea bio-fizic�
 Butonul operațiunii deschide un dialog care trimite la `index.html?from=bank`; după verdict, certificatul are butonul „Trimite certificatul la DB Vault”, iar operațiunea apare aprobată (om viu) sau respinsă (sintetic / incert), cu câmpurile reale ale certificatului. Doar un verdict obținut după plecarea din bancă contează, nu un certificat vechi.
 Contractul cu `app.js` e descris în comentariul de la începutul fișierului.
 
+## Politica de atestare: câte teste și cât de strict (`policy.js`)
+
+Numărul de teste nu mai e fix: depinde de **importanța cererii** (ce vrea utilizatorul să facă) și de **încrederea în cont**. Cu cât operațiunea cere mai multă certitudine că persoana e titularul actual, cu atât cerem mai multe teste trecute, **pe modalități diferite**, și un prag mai sus.
+
+| Importanță | Exemple (`purpose`) | Teste de bază | Minim | Prag |
+|---|---|---|---|---|
+| Standard | fără cerere (aplicația deschisă direct) | 1 | 1 | pragul contului |
+| Scăzută | `public_form` | 1 | 1 | pragul contului |
+| Medie | `suspicious_login` | 1 | 1 | +2 |
+| Ridicată | `account_recovery`, `new_device`, `kyc_onboarding` | 2 | 1 | +4 |
+| Critică | `high_value_transfer`, `ai_agent_human_oversight` | 3 | 2 | +7 |
+
+Ajustări, de la importanță medie în sus:
+- **+1 test** dacă: contul e în observație (verdict sintetic recent), nu are telefon legat, nu are destul istoric pentru comparația cu titularul (sub 2 atestări reușite, la importanță ridicată sau critică) ori n-a avut o atestare reușită de 30 de zile;
+- **−1 test** pentru un cont de încredere (reputație ≥ 60, sau ≥ 85 la operațiunile critice), cu telefon legat și folosit recent.
+
+Plafonul e de 3 teste, iar o singură încercare ratată e tolerată. Dacă cerința nu mai poate fi atinsă, sesiunea se oprește devreme, cu verdict incert sau sintetic. Certificatul arată nivelul cererii, testele trecute din cele cerute și motivele.
+
+**Legătura cu pagina care cere atestarea** (de făcut când pagina e gata): pagina pune `sessionStorage['bioseal-request'] = { purpose, label?, returnUrl?, startedAt }` și trimite la `index.html`. Utilizatorul se conectează, apoi planul se calculează la primul test. Pentru probe merge și `index.html?purpose=account_recovery`. Demo-ul DB Vault e deja mapat: `kyc` = ridicată, `transfer` și `agent` = critică.
+
 ## Rulare și deploy
 
 ### Online
@@ -219,6 +239,7 @@ start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset loca
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── bank.html              # pagina inițială: DB Vault, demo de integrare a atestării în 3 operațiuni
+├── policy.js              # politica de atestare: câte teste și ce prag, după cerere și încrederea în cont
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
 ├── phone.html / phone.js  # telefon: legare, test cerut de laptop, mod solo, cod semnat
 ├── shared.js              # comun: coduri HMAC, registrul testelor, aburirea, Ochi viu, date sintetice, setul de date

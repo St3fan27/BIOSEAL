@@ -1338,17 +1338,52 @@ function renderBreathQr() {
   renderQR($('#b-qr'), url);
 }
 
+// ---------- Politica de atestare (policy.js): câte teste și ce prag, după cerere și încrederea în cont ----------
+function sessionPlan() {
+  if (!state.plan) {
+    const req = window.BioPolicy ? BioPolicy.pendingRequest() : null;
+    state.plan = window.BioPolicy
+      ? BioPolicy.plan(BioPolicy.trustOf(profile, clock()), req, convictionThreshold(profile))
+      : { level: 'standard', levelName: 'Standard', required: 1, maxAttempts: 2, threshold: convictionThreshold(profile), distinct: false, reasons: [] };
+  }
+  return state.plan;
+}
+const attemptPassed = (a, plan) => (window.BioPolicy ? BioPolicy.passed(a, plan)
+  : a.score >= plan.threshold && !(a.personal && a.personal.suspicious));
+// Următorul test: pe o modalitate încă nefolosită în sesiune, dacă planul cere teste diferite și ciclul permite.
+function pickSessionTest(lastId) {
+  const plan = sessionPlan();
+  if (state.forcedTestId && !plan.distinct) return CC.testById(state.forcedTestId);
+  if (plan.distinct) {
+    const used = new Set(state.attempts.filter((a) => attemptPassed(a, plan)).map((a) => a.testId));
+    const fresh = CC.activeTests().filter((t) => !used.has(t.id) && t.id !== lastId);
+    if (fresh.length) return fresh[(profile.testCursor || 0) % fresh.length];
+  }
+  return pickTestForAccount(lastId);
+}
+
 function startBreathStep() {
   cancelAnimationFrame(raf);
   stopDesktopBreath();
   const round = state.attempts.length + 1;
   const activeCount = CC.activeTests().length;
   const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
-  const thrPct = Math.round(convictionThreshold(profile) * 100);
-  $('#b-eyebrow').textContent = round === 1
-    ? `Verificare · Test activ (1/${activeCount} în ciclu) · ${testMeta.short}`
-    : `Confirmare · Testul 2 din 2 · ${testMeta.short}`;
+  const plan = sessionPlan();
+  const thrPct = Math.round(plan.threshold * 100);
+  const passes = state.attempts.filter((a) => attemptPassed(a, plan)).length;
+  const lastOk = round > 1 && attemptPassed(state.attempts[state.attempts.length - 1], plan);
+  $('#b-eyebrow').textContent = plan.required > 1
+    ? `Atestare · ${passes}/${plan.required} teste trecute · ${testMeta.short}`
+    : round === 1
+      ? `Verificare · Test activ (1/${activeCount} în ciclu) · ${testMeta.short}`
+      : `Confirmare · Testul 2 din 2 · ${testMeta.short}`;
   applyTestUi(round, thrPct);
+  if (lastOk) {
+    $('#b-title').textContent = 'Următorul test al atestării';
+    $('#b-sub').textContent = `${plan.label ? `Operațiunea „${plan.label}”` : 'Atestarea'} cere ${plan.required} teste trecute, pe modalități diferite (${passes}/${plan.required} până acum). Prag: ${thrPct}/100.`;
+  } else if (round === 1 && plan.level !== 'standard') {
+    $('#b-sub').textContent += ` Cerință pentru „${plan.label}”: ${plan.required} ${plan.required === 1 ? 'test trecut' : 'teste trecute'}.`;
+  }
   $('#b-ready').hidden = false;
   $('#b-live').hidden = true;
   $('#b-err').hidden = true;
@@ -1643,16 +1678,21 @@ function onAttemptDone(attempt) {
   state.attempts.push(attempt);
   profile.testCursor = (profile.testCursor || 0) + 1;
   saveProfile();
-  const thr = convictionThreshold(profile);
+  const plan = sessionPlan();
+  const thr = plan.threshold;
   const suspicious = !!(cmp && cmp.suspicious);
+  const prog = window.BioPolicy ? BioPolicy.progress(state.attempts, plan)
+    : { next: attemptPassed(attempt, plan) ? 'done' : state.attempts.length < 2 ? 'more' : 'fail' };
 
-  // Nu suntem convinși (scor mic SAU rezultat foarte diferit de istoricul contului) → încă un test.
-  if ((attempt.score < thr || suspicious) && state.attempts.length < 2) {
-    state.escalated = true;
-    state.activeTest = state.forcedTestId ? CC.testById(state.forcedTestId) : pickTestForAccount(attempt.testId);
-    setNotice(suspicious
-      ? `Rezultatul diferă mult de testele tale anterioare. Mai fă un test de confirmare.`
-      : `Scor la primul test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, 'warn');
+  if (prog.next === 'more') {
+    const ok = attemptPassed(attempt, plan);
+    if (!ok) state.escalated = true;
+    state.activeTest = pickSessionTest(attempt.testId);
+    setNotice(ok
+      ? `Test trecut (${Math.round(attempt.score * 100)}/100). ${plan.label ? `Operațiunea „${plan.label}”` : 'Atestarea'} cere ${plan.required} teste trecute: urmează testul ${prog.passes + 1}.`
+      : suspicious
+        ? `Rezultatul diferă mult de testele tale anterioare. Mai fă un test de confirmare.`
+        : `Scor la acest test: ${Math.round(attempt.score * 100)}/100 (sub pragul de ${Math.round(thr * 100)}/100). Nu suntem încă convinși că ești om — mai fă un test de confirmare.`, ok ? 'info' : 'warn');
     startBreathStep();
     return;
   }
@@ -1660,16 +1700,27 @@ function onAttemptDone(attempt) {
 }
 
 function finalizeVerification() {
-  const thr = convictionThreshold(profile);
+  const plan = sessionPlan();
+  const thr = plan.threshold;
   const a1 = state.attempts[0];
   const a2 = state.attempts[1] || null;
   let finalScore = a1.score;
-  if (a2) {
-    finalScore = a2.score >= thr
-      ? Math.max(thr, 0.35 * a1.score + 0.65 * a2.score)
-      : 0.5 * a1.score + 0.5 * a2.score;
+  if (plan.required === 1) {
+    // Comportamentul de până acum: un test, plus unul de confirmare dacă primul nu convinge.
+    if (a2) {
+      finalScore = a2.score >= thr
+        ? Math.max(thr, 0.35 * a1.score + 0.65 * a2.score)
+        : 0.5 * a1.score + 0.5 * a2.score;
+    }
+  } else {
+    // Mai multe teste cerute: certitudinea e media celor mai bune teste trecute; fără destule teste trecute, rămâne sub prag.
+    const ok = state.attempts.filter((a) => attemptPassed(a, plan)).map((a) => a.score).sort((x, y) => y - x);
+    const all = state.attempts.map((a) => a.score);
+    finalScore = ok.length >= plan.required
+      ? Math.max(thr, avg(ok.slice(0, plan.required)))
+      : Math.min(thr - 0.01, avg(all));
   }
-  const lastAttempt = a2 || a1;
+  const lastAttempt = state.attempts[state.attempts.length - 1];
   const tone = finalScore >= thr ? 'human' : finalScore >= THRESHOLDS.unsure ? 'unsure' : 'bot';
   const layerTitle = `Test activ · ${lastAttempt.testName}`;
   const result = {
@@ -1716,6 +1767,8 @@ function finalizeVerification() {
       tierBefore: repSummary.tierBefore.name, tierAfter: repSummary.tierAfter.name, reasons: repSummary.reasons,
     },
     layers: result.layers,
+    plan: { level: plan.level, levelName: plan.levelName, purpose: plan.purpose, label: plan.label,
+      required: plan.required, passed: state.attempts.filter((a) => attemptPassed(a, plan)).length, reasons: plan.reasons },
   };
   state.lastReport = report;
   if (tone === 'human' && !(lastAttempt.personal && lastAttempt.personal.suspicious)) rememberTestResult(lastAttempt);
@@ -1732,6 +1785,7 @@ function finalizeVerification() {
     t: clock(), score: Math.round(finalScore * 100), tone, gain: profile.rep - before,
     fp: {}, integrity: 'n/a', phone: state.phoneProof ? Math.round(state.phoneProof.score * 100) : null,
     escalated: state.escalated, spot: false, integrityRun: false, test: lastAttempt.testId,
+    level: plan.level, required: plan.required,
   });
   if (profile.history.length > 60) profile.history.shift();
   profile.lastActivity = clock();
@@ -1762,6 +1816,8 @@ function buildReportMarkdown(rpt) {
     `- **Test executat (1/${CC.activeTests().length} activ în ciclu):** ${rpt.testName}`,
     `- **Sursă verificare:** ${rpt.source}`,
     `- **Număr de runde:** ${rpt.rounds.length}`,
+    ...(rpt.plan ? [`- **Cerința:** ${rpt.plan.required} ${rpt.plan.required === 1 ? 'test trecut' : 'teste trecute'} (importanță ${rpt.plan.levelName.toLowerCase()}${rpt.plan.label ? ', ' + rpt.plan.label : ''}); trecute: ${rpt.plan.passed}`,
+      ...rpt.plan.reasons.map((r) => `  - ${r}`)] : []),
     `- **Verdict final:** **${verdictTxt}** — Scor **${Math.round(rpt.score * 100)}/100** (prag de convingere: ${Math.round(rpt.threshold * 100)}/100)`,
     '',
     '## Jurnalul rundelor',
@@ -1866,7 +1922,11 @@ function renderReport(rpt, repObj) {
     h('div', { class: 'rm-item' }, h('small', {}, 'Cont'), h('b', {}, rpt.user + (rpt.admin ? ' · Admin' : ''))),
     h('div', { class: 'rm-item' }, h('small', {}, 'Dată & Oră'), h('b', {}, dtStr)),
     h('div', { class: 'rm-item' }, h('small', {}, 'Sursă'), h('b', {}, rpt.source)),
-    h('div', { class: 'rm-item' }, h('small', {}, 'Runde'), h('b', {}, rpt.rounds.length === 1 ? '1 (din prima)' : '2 (re-verificare)')),
+    h('div', { class: 'rm-item' }, h('small', {}, 'Runde'), h('b', {}, rpt.plan && rpt.plan.required > 1
+      ? `${rpt.rounds.length} · ${rpt.plan.passed}/${rpt.plan.required} trecute`
+      : rpt.rounds.length === 1 ? '1 (din prima)' : '2 (re-verificare)')),
+    rpt.plan && rpt.plan.level !== 'standard'
+      ? h('div', { class: 'rm-item' }, h('small', {}, 'Importanța cererii'), h('b', {}, `${rpt.plan.levelName}${rpt.plan.label ? ' · ' + rpt.plan.label : ''}`)) : '',
     h('div', { class: 'rm-item' }, h('small', {}, 'Prag convingere'), h('b', {}, `${Math.round(rpt.threshold * 100)}/100`)),
   );
 
@@ -1881,12 +1941,18 @@ function renderReport(rpt, repObj) {
     unsure: 'Nici după al doilea test semnalul nu a atins pragul de convingere. Reputația a scăzut ușor.',
     bot: rpt.testId === 'rhythm' ? 'Semnal respins: ritm reprodus prea perfect, fără corecție umană sau fără șoc fizic la atingeri. Reputația a fost penalizată.' : rpt.chartPupil ? 'Semnal respins: nicio reacție pupilară la lumină (tipic unei poze sau unui ecran). Reputația a fost penalizată.' : 'Semnal respins (posibil obiect/deget pe lentilă sau flux nesincronizat). Reputația a fost penalizată.',
   }[tone];
+  const multi = rpt.plan && rpt.plan.required > 1;
+  const subMulti = multi && {
+    human: `Toate cele ${rpt.plan.required} teste cerute (pe modalități diferite) au confirmat un om viu${rpt.plan.label ? ` pentru „${rpt.plan.label}”` : ''}. Reputația a fost ajustată.`,
+    unsure: `Doar ${rpt.plan.passed} din ${rpt.plan.required} teste cerute au trecut pragul. Operațiunea nu are destulă certitudine; reputația a scăzut ușor.`,
+    bot: `Doar ${rpt.plan.passed} din ${rpt.plan.required} teste cerute au trecut, iar semnalul arată a sursă sintetică. Reputația a fost penalizată.`,
+  }[tone];
 
   $('#r-eyebrow').textContent = `Certificat de atestare pe laptop · ${rpt.id}`;
   $('#v-label').className = 'v-label ' + tone;
   $('#v-label').textContent = label;
   $('#v-score').textContent = Math.round(rpt.score * 100);
-  $('#v-sub').textContent = sub;
+  $('#v-sub').textContent = subMulti || sub;
   const bar = $('#v-bar');
   bar.className = 'bar-fill ' + tone;
   bar.style.width = '0';
@@ -2871,7 +2937,8 @@ else showLogin();
     }
     btn.textContent = rpt.tone === 'human' ? 'Trimite certificatul la DB Vault →' : 'Revino la DB Vault →';
     btn.onclick = () => {
-      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at, scenario: gate.scenario || null }));
+      sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at, scenario: gate.scenario || null,
+        required: rpt.plan ? rpt.plan.required : 1, passed: rpt.plan ? rpt.plan.passed : null }));
       sessionStorage.removeItem(GATE_KEY);
       location.href = 'bank.html';
     };
