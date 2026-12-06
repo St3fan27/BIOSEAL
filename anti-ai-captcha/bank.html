@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
   Pagina inițială a demo-ului (pe Vercel, „/” trimite aici; vezi vercel.json): DB Vault, o bancă fictivă care integrează
-  atestarea bio-fizică Consciousness în trei operațiuni critice. Designul poate fi refăcut; ca fluxul să meargă în continuare:
+  atestarea bio-fizică BIOSEAL în trei operațiuni critice. Designul poate fi refăcut; ca fluxul să meargă în continuare:
   - butonul din dialog apelează goToAttestation(), care pune 'cc-bank-gate' = { startedAt, scenario, label } în sessionStorage
     și trimite la index.html?from=bank;
   - la întoarcere, app.js lasă rezultatul în sessionStorage['cc-bank-result'] = { tone: human|unsure|bot, score, id, at, scenario };
@@ -11,7 +11,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DB Vault · Demo integrare Consciousness</title>
+  <title>DB Vault · Demo integrare BIOSEAL</title>
   <style>
     :root {
       --blue: #0018a8; --blue-dark: #001174; --link: #0550d1;
@@ -95,7 +95,7 @@
   </style>
 </head>
 <body>
-  <div class="demo-strip">Demo de hackathon pentru Consciousness · Nu este un site al unei bănci reale · Date fictive</div>
+  <div class="demo-strip">Demo de hackathon pentru BIOSEAL · Nu este un site al unei bănci reale · Date fictive</div>
 
   <header class="top">
     <div class="top-in">
@@ -107,7 +107,7 @@
 
   <main class="wrap">
     <h1>Operațiuni care cer prezența unui om viu</h1>
-    <p class="lead">DB Vault integrează atestarea bio-fizică Consciousness acolo unde o parolă, un selfie sau o aprobare dintr-un clic nu mai dovedesc că decizia o ia un om real, aflat fizic în fața dispozitivului.</p>
+    <p class="lead">DB Vault integrează atestarea bio-fizică BIOSEAL acolo unde o parolă, un selfie sau o aprobare dintr-un clic nu mai dovedesc că decizia o ia un om real, aflat fizic în fața dispozitivului.</p>
 
     <div class="tabs" role="tablist" id="tabs"></div>
 
@@ -130,7 +130,7 @@
     </div>
   </main>
 
-  <footer><div><span>© DB Vault (demo)</span><span>Atestare bio-fizică: Consciousness · Active Biophysical Liveness &amp; Continuity</span><a href="index.html">Aplicația Consciousness</a></div></footer>
+  <footer><div><span>© DB Vault (demo)</span><span>Atestare bio-fizică: BIOSEAL · Active Biophysical Liveness &amp; Continuity</span><a href="index.html">Aplicația BIOSEAL</a></div></footer>
 
   <div class="overlay" id="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="d-title">
     <div class="dialog">
@@ -139,7 +139,7 @@
         <h2 id="d-title">Atestare bio-fizică necesară</h2>
         <p id="d-text"></p>
         <div class="att">
-          <div class="att-head"><div class="att-logo" aria-hidden="true">◐</div><div><b>Consciousness</b><small>Active Biophysical Liveness &amp; Continuity</small></div></div>
+          <div class="att-head"><div class="att-logo" aria-hidden="true">◐</div><div><b>BIOSEAL</b><small>Active Biophysical Liveness &amp; Continuity</small></div></div>
           <ul>
             <li>Un test fizic scurt pe camera laptopului sau pe telefon: condensul respirației, reflexul pupilar sau ritmul tactil.</li>
             <li>Rezultatul se compară cu istoricul titularului (continuitate).</li>
@@ -227,7 +227,7 @@
 
     function renderSide() {
       const s = SCENARIOS[current];
-      $('#code').textContent = `const cert = await Consciousness.attest({\n  purpose: '${s.purpose}',\n  continuity: true,       // compară cu istoricul titularului\n  storeBiometricMedia: false\n});\nif (cert.verdict === 'human') execute();`;
+      $('#code').textContent = `const cert = await BIOSEAL.attest({\n  purpose: '${s.purpose}',\n  continuity: true,       // compară cu istoricul titularului\n  storeBiometricMedia: false\n});\nif (cert.verdict === 'human') execute();`;
       $('#cert').textContent = (res && res.scenario === current)
         ? JSON.stringify({ purpose: s.purpose, verdict: res.tone, certaintyIndex: res.score, certificate: res.id || null,
           issuedAt: new Date(res.at || Date.now()).toISOString(), biometricMediaStored: false }, null, 2)

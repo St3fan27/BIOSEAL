@@ -112,7 +112,7 @@ a.b{display:block;text-align:center;padding:15px;border-radius:14px;background:v
 a.g{display:block;text-align:center;padding:13px;border-radius:14px;border:1px solid #8886;color:inherit;font-weight:600;text-decoration:none}
 details{border:1px solid #8884;border-radius:12px;padding:10px 14px;margin:10px 0}summary{font-weight:700;cursor:pointer}ol{padding-left:20px}li{margin:6px 0}
 p.s{font-size:13px;opacity:.7}</style></head><body>
-<div class="k">Consciousness CAPTCHA</div><h1>Instalează certificatul o singură dată</h1>
+<div class="k">BIOSEAL</div><h1>Instalează certificatul o singură dată</h1>
 <p>Așa telefonul are încredere în aplicația de pe laptop și nu mai arată avertismentul „nesigur”.</p>
 <a class="b" href="/ca.crt">1 · Descarcă certificatul</a>
 <details open><summary>iPhone / iPad</summary><ol>
@@ -255,7 +255,7 @@ server.listen(PORT, '0.0.0.0', () => {
   httpServer.listen(HTTP_PORT, '0.0.0.0');
   const base = `https://${ip}:${PORT}`;
   log('\n' + '═'.repeat(64));
-  log('  Consciousness · Atestare bio-fizică rulează în rețeaua locală');
+  log('  BIOSEAL · Atestare bio-fizică rulează în rețeaua locală');
   log('═'.repeat(64));
   log(`  Aplicația:        ${base}/`);
   log(`  Test pe telefon:  ${base}/phone.html`);

@@ -1,9 +1,9 @@
 @echo off
 rem Dublu-click: porneste serverul local si deschide aplicatia in browser,
-rem incepand cu demo-ul bancar DB Vault (atestarea bio-fizica Consciousness).
+rem incepand cu demo-ul bancar DB Vault (atestarea bio-fizica BIOSEAL).
 rem Lasa fereastra deschisa cat folosesti aplicatia; inchiderea ei opreste serverul.
 chcp 65001 >nul
-title Consciousness - Atestare bio-fizica
+title BIOSEAL - Atestare bio-fizica
 cd /d "%~dp0"
 where node >nul 2>nul
 if errorlevel 1 (

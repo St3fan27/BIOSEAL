@@ -650,6 +650,11 @@ function mount(host, data, opts = {}) {
     if (open) { dockL.append(dockR); dockL.scrollTop = 0; } else host.insertBefore(dockR, dockL.nextSibling);
   });
   host.append(canvas, eyeCanvas, tagLayer, dockL, dockR, hud, zoneToggle, sexToggle, dockBtn, go, ...(randBtn ? [randBtn] : []), back, hint, ctaWrap, panel);
+  if (opts.intro) { host.classList.add('b3-intro'); setTimeout(() => host.classList.remove('b3-intro'), 1800); }
+  // la încărcare: o linie de scanare urcă de la picioare la cap
+  const scanUp = el('div', 'b3-scanup');
+  host.append(scanUp);
+  setTimeout(() => scanUp.remove(), 2000);
 
   let renderer;
   try {
@@ -697,6 +702,18 @@ function mount(host, data, opts = {}) {
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.002;
   floor.add(shadow);
+  // radar biometric 2080: inele concentrice care se pierd în ceață + o rază care mătură podeaua
+  scene.fog = new THREE.FogExp2('#0b1119', 0.085);
+  for (const [r, o] of [[1.7, 0.22], [2.2, 0.14], [2.8, 0.08]]) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r - 0.004, r, 128), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.001;
+    floor.add(ring);
+  }
+  const sweep = new THREE.Mesh(new THREE.CircleGeometry(1.7, 48, 0, 0.55), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  sweep.rotation.x = -Math.PI / 2;
+  sweep.position.y = 0.0015;
+  floor.add(sweep);
   const scanRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.0025, 6, 96), new THREE.MeshBasicMaterial({ color: CYAN, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   scanRing.rotation.x = Math.PI / 2;
   scene.add(scanRing);
@@ -1512,8 +1529,10 @@ function mount(host, data, opts = {}) {
     M.lips.scale.set(1 - 0.15 * S.mouthOpen, 0.42 + 0.55 * S.mouthOpen, 0.55);
     // contururi zone
     const pulse = 0.5 + 0.5 * Math.sin(tAll * 2.4);
+    sweep.rotation.z = -tAll * 0.9;
     for (const [zid, g] of Object.entries(glow)) {
-      const want = S.focus ? g.target : (S.hover === zid ? 1 : 0);
+      // contur holografic fin permanent pe zonele testate; complet la hover / focus
+      const want = S.focus ? g.target : (S.hover === zid ? 1 : 0.12);
       g.level += (want - g.level) * Math.min(1, dt * 8);
       const o = g.level * (S.hover === zid && !S.focus ? 0.75 + 0.25 * pulse : 1);
       M.setGlow(zid, o);
@@ -1584,5 +1603,132 @@ function mount(host, data, opts = {}) {
   };
 }
 
-window.Body3D = { mount };
+// ============================================================
+//  Portretul de pe ecranul de conectare: jumătate din fața cyborgului,
+//  care se uită după cursor; la conectare face zoom out până la manechinul întreg.
+// ============================================================
+function mountPortrait(host, opts = {}) {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'lx-canvas';
+  host.append(canvas);
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  } catch { canvas.remove(); return null; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2('#080b10', 0.085);
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
+  scene.add(new THREE.HemisphereLight('#cfe6ff', '#141a22', 0.75));
+  const key = new THREE.DirectionalLight('#fff1e0', 2.4);
+  key.position.set(2.5, 2.6, 2.2);
+  scene.add(key);
+  const rim = new THREE.DirectionalLight('#5fd8ff', 2.4);
+  rim.position.set(-2.6, 2.2, -2.2);
+  scene.add(rim);
+  const floor = new THREE.PolarGridHelper(1.3, 24, 6, 96, '#2b6c80', '#1c3440');
+  floor.material.transparent = true;
+  floor.material.opacity = 0.5;
+  scene.add(floor);
+
+  const M = buildMannequin(opts.sex === 'f' ? 'f' : 'm');
+  // cyborg pe jumătate: capul și brațul drept robotice, restul încă manechin
+  M.applyLevels(opts.levels || { head: -1, armR: -1, torso: -0.45 });
+  scene.add(M.root);
+
+  const tw = new Tweens();
+  const S = { rotY: 0.55, look: { x: 0, y: 0 }, lookT: { x: 0, y: 0 }, zoom: 0, cam: { pos: new THREE.Vector3(), target: new THREE.Vector3() } };
+  let W = 1, H = 1;
+  const eyesW = () => { M.root.rotation.y = S.rotY; M.root.updateMatrixWorld(true); return M.anchors.eyes.getWorldPosition(new THREE.Vector3()); };
+  // cadrul apropiat: fața mare, tăiată de marginea din stânga a ecranului
+  function closeCam() {
+    const e = eyesW();
+    const d = 0.72;
+    const visW = 2 * d * Math.tan(THREE.MathUtils.degToRad(15)) * (W / H);
+    // scena ocupă tot ecranul; fața stă tăiată de marginea din stânga (pe telefon: sus, în centru-stânga)
+    const wide = W > H;
+    const shift = visW * (wide ? 0.43 : 0.22);
+    const lift = wide ? -0.07 : -0.16;
+    return { pos: new THREE.Vector3(e.x + 0.06 + shift, e.y + 0.01, e.z + d), target: new THREE.Vector3(e.x + shift, e.y + lift, e.z) };
+  }
+  // cadrul de ansamblu (ca pe pagina cu manechinul)
+  function wideCam() {
+    const aspect = W / H;
+    const portrait = aspect < 0.8;
+    const fit = portrait ? Math.max(2.12, 0.8 / Math.max(0.3, aspect)) : Math.max(2.0, 0.95 / Math.max(0.3, aspect));
+    const dist = (fit / 2) / Math.tan(THREE.MathUtils.degToRad(15));
+    return { pos: new THREE.Vector3(0, portrait ? 0.95 : 1.08, dist), target: new THREE.Vector3(0, portrait ? 0.86 : 0.95, 0) };
+  }
+  function resize() {
+    W = Math.max(1, host.clientWidth); H = Math.max(1, host.clientHeight);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    camera.updateProjectionMatrix();
+    if (!S.zooming) { const c = closeCam(); S.cam.pos.copy(c.pos); S.cam.target.copy(c.target); }
+    else if (S.zoom >= 1) { const w = wideCam(); S.cam.pos.copy(w.pos); S.cam.target.copy(w.target); }
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(host);
+  resize();
+
+  const onMove = (e) => {
+    const r = host.getBoundingClientRect();
+    const hx = r.left + r.width * 0.15, hy = r.top + r.height * 0.42;
+    S.lookT.x = Math.max(-1, Math.min(1, (e.clientX - hx) / (innerWidth * 0.6)));
+    S.lookT.y = Math.max(-1, Math.min(1, (e.clientY - hy) / (innerHeight * 0.6)));
+  };
+  addEventListener('pointermove', onMove, { passive: true });
+
+  let raf = 0, last = performance.now(), t = 0, alive = true;
+  function frame() {
+    if (!alive) return;
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now; t += dt;
+    tw.update(dt);
+    const k = REDUCED ? 1 : Math.min(1, dt * 5);
+    S.look.x += (S.lookT.x - S.look.x) * k;
+    S.look.y += (S.lookT.y - S.look.y) * k;
+    const follow = 1 - S.zoom;
+    M.root.rotation.y = S.rotY;
+    M.joints.head.rotation.y = 0.32 * S.look.x * follow;
+    M.joints.head.rotation.x = (0.16 * S.look.y + 0.015 * Math.sin(t * 0.7)) * follow;
+    const br = Math.sin(t * 1.6);
+    M.joints.chest.scale.set(1 + 0.006 * br, 1 + 0.004 * br, 1 + 0.01 * br);
+    floor.material.opacity = 0.5 * S.zoom;
+    camera.position.copy(S.cam.pos);
+    camera.lookAt(S.cam.target);
+    renderer.render(scene, camera);
+    raf = requestAnimationFrame(frame);
+  }
+  raf = requestAnimationFrame(frame);
+
+  return {
+    // zoom out până la manechinul întreg, în cadrul paginii principale
+    zoomOut(dur = 1.5) {
+      S.zooming = true;
+      const p0 = S.cam.pos.clone(), t0 = S.cam.target.clone(), r0 = S.rotY;
+      return tw.add(dur, (e) => {
+        const w = wideCam();
+        S.cam.pos.lerpVectors(p0, w.pos, e);
+        S.cam.target.lerpVectors(t0, w.target, e);
+        S.rotY = lerp(r0, 0.35, e);
+        S.zoom = e;
+      }, { ease: easeInOut });
+    },
+    dispose() {
+      alive = false;
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      removeEventListener('pointermove', onMove);
+      scene.remove(M.root);
+      renderer.dispose();
+      canvas.remove();
+    },
+  };
+}
+
+window.Body3D = { mount, mountPortrait };
 window.dispatchEvent(new Event('body3d-ready'));

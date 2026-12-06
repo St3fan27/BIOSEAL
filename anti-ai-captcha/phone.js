@@ -27,11 +27,14 @@
 
   function show(id) {
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+    document.body.classList.toggle('scan', id !== 'p-login' && id !== 'p-intro');
+    if (id !== 'p-breath' && window.UI2080) UI2080.setMeasuring(false);
     if (id !== 'p-breath' && id !== 'p-done') setPhaseBar(-1);
     window.scrollTo({ top: 0 });
   }
   function fail(title, text) {
     if (breathRunner) { breathRunner.cancel(); breathRunner = null; }
+    if (window.UI2080) UI2080.setMeasuring(false);
     $('#p-err-title').textContent = title;
     $('#p-err-text').textContent = text;
     show('p-error');
@@ -91,6 +94,11 @@
     currentTest = t;
     activeTestId = t.id;
     const isIris = t.id === 'iris';
+    if (window.UI2080) {
+      const strip = $('#sensor-ready');
+      if (strip) strip.querySelector('[data-s="cam"]').hidden = t.id === 'rhythm';
+      UI2080.refreshSensorPills(strip, { noMic: isIris });
+    }
     const isRhythm = t.id === 'rhythm';
     const shortTitle = isIris ? 'Ochi viu' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii';
     const testTitle = isIris ? 'Testul „Ochi viu”' : isRhythm ? 'Testul cu ritm' : 'Testul aburirii camerei';
@@ -185,6 +193,9 @@
     banner.textContent = 'Pornim camera frontală…';
     hint.textContent = 'Ține telefonul normal în față, cu lentila liberă.';
     chips.replaceChildren();
+    const scanUi = window.UI2080 ? UI2080.scanTracker($('#p-frame'), banner) : () => {};
+    scanUi({ stage: 'cal', leftMs: 0 });
+    if (window.UI2080) UI2080.setMeasuring(true);
 
     breathRunner = CC.runBreathCapture({
       videoEl: $('#p-breath-vid'),
@@ -222,11 +233,13 @@
           chips.innerHTML = `<span class="chip-badge"><span class="d"></span>Claritate ${Math.round(st.sRatio * 100)}%</span>`
             + `<span class="chip-badge ${st.bRatio < 0.45 ? 'warn' : ''}"><span class="d"></span>Luminozitate ${Math.round(st.bRatio * 100)}%</span>`;
         }
+        scanUi(st);
       },
     });
 
     const out = await breathRunner.promise;
     breathRunner = null;
+    if (window.UI2080) UI2080.setMeasuring(false);
     if (out.error === 'cancelled') return;
     if (out.error) {
       $('#p-breath-live').hidden = true;
@@ -266,6 +279,9 @@
     banner.textContent = 'Pornim camera frontală…';
     hint.textContent = 'Ține un ochi la ~15–20 cm de camera frontală, în centru.';
     chips.replaceChildren();
+    const scanUi = window.UI2080 ? UI2080.scanTracker($('#p-frame'), banner) : () => {};
+    scanUi({ stage: 'cal', leftMs: 0 });
+    if (window.UI2080) UI2080.setMeasuring(true);
 
     breathRunner = CC.runPupilCapture({
       videoEl: $('#p-breath-vid'),
@@ -286,10 +302,12 @@
         } else if (st.stage === 'flash' || st.stage === 'dark') {
           setPhaseBar(st.stage === 'flash' ? 1 : 2);
         }
+        scanUi(st);
       },
     });
     const out = await breathRunner.promise;
     breathRunner = null;
+    if (window.UI2080) UI2080.setMeasuring(false);
     if (out.error === 'cancelled') return;
     if (out.error) {
       $('#p-breath-live').hidden = true;
@@ -472,6 +490,7 @@
       halo.className = 'halo ' + tone;
       halo.style.setProperty('--p', finalScore);
       $('#p-halo-num').textContent = String(pct);
+      if (window.UI2080) UI2080.playVerdictChime(tone);
       const vLbl = $('#p-verdict-label');
       vLbl.className = 'verdict-big center ' + tone;
       vLbl.textContent = finalScore >= 0.65 ? 'Om viu confirmat' : finalScore >= 0.4 ? 'Incert' : 'Sintetic / Respins';

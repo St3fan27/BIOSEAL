@@ -185,6 +185,19 @@
    *   allowCreate = true
    * }
    */
+  // Avatar: inițiala contului; conturile-exemplu „robot” și „om” au iconiță proprie.
+  const DEMO_ICONS = {
+    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3"/><circle cx="12" cy="2.6" r=".9" fill="currentColor"/><rect x="4.5" y="6" width="15" height="12" rx="3"/><circle cx="9.2" cy="11.2" r="1.4" fill="currentColor"/><circle cx="14.8" cy="11.2" r="1.4" fill="currentColor"/><path d="M9.5 15h5"/><path d="M2.5 10.5v3M21.5 10.5v3"/><path d="M8 18v2.5M16 18v2.5"/></svg>',
+    om: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5"/></svg>',
+  };
+  function avatarOf(user) {
+    const hue = 205 + [...user].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 997, 7) % 80;
+    const span = el('span', { class: 'avatar' + (DEMO_ICONS[user] ? ' avatar-demo avatar-' + user : ''), style: `--h:${hue}` });
+    if (DEMO_ICONS[user]) span.innerHTML = DEMO_ICONS[user];
+    else span.textContent = user[0].toUpperCase();
+    return span;
+  }
+
   function renderLogin(rootEl, opts) {
     const o = Object.assign({ allowCreate: true, title: 'Conectează-te', subtitle: 'Alege contul și introdu parola.' }, opts);
     let selected = o.lockUser || null;
@@ -196,9 +209,9 @@
       rootEl.replaceChildren(
         el('div', { class: 'eyebrow' }, 'Cont'),
         el('h2', {}, mode === 'create' ? 'Cont nou' : o.title),
-        el('p', { class: 'muted' }, mode === 'create'
+        mode === 'create' || o.subtitle ? el('p', { class: 'muted' }, mode === 'create'
           ? 'Contul păstrează reputația, istoricul testelor și telefonul legat.'
-          : o.subtitle),
+          : o.subtitle) : '',
       );
       if (mode === 'create') return drawCreate();
 
@@ -208,7 +221,7 @@
       for (const a of accs) {
         const on = a.user === selected;
         const head = el('button', { class: 'acct-head', type: 'button' },
-          el('span', { class: 'avatar' }, a.user[0].toUpperCase()),
+          avatarOf(a.user),
           el('span', { class: 'acct-name' }, a.user,
             el('small', {}, o.meta ? o.meta(a) : a.lastLogin ? `ultima conectare: ${fmtDate(a.lastLogin)}` : 'niciodată conectat aici')),
           o.lockUser ? null : el('span', { class: 'acct-chev' }, on ? '–' : '›'));
@@ -224,9 +237,16 @@
           const btn = el('button', { class: 'primary', type: 'button' }, 'Conectează-te');
           const go = async () => {
             btn.disabled = true;
+            btn.textContent = 'Se verifică…';
             const r = await verify(a.user, pw.value);
             btn.disabled = false;
-            if (!r.ok) { setMsg(r.msg); pw.select(); return; }
+            btn.textContent = 'Conectează-te';
+            if (!r.ok) {
+              setMsg(r.msg);
+              card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+              pw.select();
+              return;
+            }
             login(a.user);
             o.onLogin(a.user);
           };
@@ -282,5 +302,6 @@
     list, get, update, create, verify, login, logout, current,
     isAdmin, isRootAdmin, setAdmin, remove, viewOnly,
     exportCreds, importCreds, renderLogin, validUser: (u) => USER_RE.test(u),
+    validateNew: (u, p1, p2) => validateNew(normUser(u), p1, p2), normUser,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

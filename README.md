@@ -1,7 +1,7 @@
-# DB-Hackathon: Consciousness · Active Biophysical Liveness & Continuity
+# DB-Hackathon: BIOSEAL · Active Biophysical Liveness & Continuity
 
 > Hackathon 2080 · *Ești uman? CAPTCHA a murit, dovedește-o altfel.*
-> Nu propunem un alt CAPTCHA. Consciousness este o **metodă științifică de atestare bio-fizică a unui om viu**:
+> Nu propunem un alt CAPTCHA. BIOSEAL este o **metodă științifică de atestare bio-fizică a unui om viu**:
 > orice laptop sau telefon devine un instrument de măsură care dovedește că în fața lui se află un **organism uman viu**
 > (nu un AI, un deepfake în timp real sau un agent autonom) și că este **același om** în timp.
 > Măsurăm fizică pe care un model nu o poate genera: condensul respirației, reflexul pupilar și felul în care un sistem nervos simte un ritm.

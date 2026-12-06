@@ -177,7 +177,7 @@
         el('span', { class: 'pill' }, g.duration)),
       el('p', { class: 'tg-principle small muted' }, g.principle),
       el('div', { class: 'tg-prep' }, el('b', {}, 'Pregătire: '), g.prep),
-      devNote ? el('p', { class: 'small muted tg-dev' }, devNote) : null,
+      devNote ? el('p', { class: 'small muted tg-dev' }, devNote) : '',
       ol,
       el('div', { class: 'tg-avoid' }, el('b', {}, 'De evitat:'), ul),
     );
@@ -1549,16 +1549,34 @@
       const x = xOf(fr.t), y = yOf(fr.s / S0);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
+    ctx.save();
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.2;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 10;
     ctx.stroke();
+    ctx.restore();
     ctx.lineTo(xOf(frames[frames.length - 1].t), h - padB);
     ctx.lineTo(xOf(frames[0].t), h - padB);
     ctx.closePath();
-    ctx.fillStyle = accent;
-    ctx.globalAlpha = 0.12;
+    // umplere în gradient sub curbă (se stinge spre bază)
+    const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+    grad.addColorStop(0, accent);
+    grad.addColorStop(1, 'transparent');
+    ctx.fillStyle = grad;
+    ctx.globalAlpha = 0.22;
     ctx.fill();
     ctx.globalAlpha = 1;
+    // punctul luminos din vârful curbei (ultimul eșantion)
+    const lf = frames[frames.length - 1];
+    ctx.save();
+    ctx.fillStyle = '#fff';
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(xOf(lf.t), yOf(lf.s / S0), 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // ---------- Testul „Ochi viu”: reflexul pupilar la lumină (PLR) ----------

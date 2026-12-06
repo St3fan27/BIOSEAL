@@ -1,4 +1,4 @@
-# Consciousness (atestare bio-fizică) — puncte forte & idei pentru prezentare
+# BIOSEAL (atestare bio-fizică) — puncte forte & idei pentru prezentare
 
 > *Hackathon 2080 · „Ești uman? CAPTCHA a murit, dovedește-o altfel.”*
 >
