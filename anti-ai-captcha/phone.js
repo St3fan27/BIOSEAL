@@ -123,10 +123,10 @@
           : 'Faci un singur test (~15 s): aerul cald din plămâni condensează pe lentila rece și apoi se evaporă treptat.';
     if (isRhythm) {
       $('#p-note').textContent = Ritm.canVibrate()
-        ? 'Ritmul vine prin vibrație. Atingerile și senzorii de mișcare sunt analizați local pe telefon; nimic nu se trimite pe server fără confirmarea ta.'
-        : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Analiza e locală; nimic nu se trimite pe server fără confirmarea ta.';
+        ? 'Ritmul vine prin vibrație. Pe server (/api/score) pleacă doar seriile numerice pentru scor; salvarea în setul de date rămâne opțională.'
+        : 'Pe acest telefon ritmul vine prin sunet: pornește sunetul. Pe server (/api/score) pleacă doar seriile numerice pentru scor.';
     } else {
-      $('#p-note').textContent = 'Camera și microfonul sunt analizate local pe telefon; nimic nu e trimis pe server fără confirmarea ta.';
+      $('#p-note').textContent = 'Imaginile și sunetul brut nu părăsesc telefonul; pe server (/api/score) pleacă doar seriile numerice pentru calculul scorului.';
     }
     if (!window.isSecureContext) {
       $('#p-note').textContent = 'Atenție: pagina nu e deschisă prin HTTPS, iar browserul blochează camera și microfonul.';
