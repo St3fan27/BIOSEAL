@@ -307,4 +307,3 @@ Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`,
 ## Documentele din repo
 
 - **`README.md`** (acesta): ce e implementat acum.
-- **`DEBATE_POZITIONARE.md`:** poziționarea pentru pitch (succesorul CAPTCHA; banca doar ca exemplu de impact).
