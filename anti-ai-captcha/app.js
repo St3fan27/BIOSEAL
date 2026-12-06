@@ -1350,18 +1350,18 @@ function applyTestUi(round, thrPct) {
       : `Prag de convingere pentru nivelul tău: ${thrPct}/100. Expiră continuu cel puțin ${fmt(personalMinExhale('laptop') / 1000, 1)} s pe camera laptopului (${fmt(personalMinExhale('phone') / 1000, 1)} s pe telefon). După test primești certificatul complet.`)
     : `Primul test nu a fost suficient de convingător. Confirmă acum că ești om (prag ${thrPct}/100).`;
   // Testul cu ritm: doar pe telefon (vibrație / sunet + senzori de mișcare)
-  const optA = $('#b-go').closest('.breath-card');
-  if (optA) optA.hidden = rhythm;
   if (rhythm) {
+    $('#b-optA-text').textContent = 'Fă testul aici: ritmul vine prin sunet (pornește difuzoarele sau căștile), iar tu bați cu mouse-ul, touchpad-ul sau tasta Space.';
+    $('#b-go').textContent = 'Pornește testul pe calculator (~25 s)';
     $('#b-title').textContent = round === 1 ? 'Testul cu ritm' : 'Test suplimentar de confirmare';
-    $('#b-tip').innerHTML = '<b>Instrucțiune (~25 s, pe telefon):</b> telefonul îți transmite un ritm, prin <b>vibrație</b> pe Android sau prin <b>sunet</b> pe iPhone. Întâi bați pe ecran <b>odată cu</b> ritmul, apoi <b>repeți din memorie</b> două ritmuri scurte. Nu contează cât de bine ții ritmul: un AI îl bate perfect, un om îl greșește în moduri foarte specifice.';
+    $('#b-tip').innerHTML = '<b>Instrucțiune (~25 s):</b> telefonul îți transmite un ritm, prin <b>vibrație</b> pe Android sau prin <b>sunet</b> pe iPhone. Întâi bați pe ecran <b>odată cu</b> ritmul, apoi <b>repeți din memorie</b> două ritmuri scurte. Nu contează cât de bine ții ritmul: un AI îl bate perfect, un om îl greșește în moduri foarte specifice.';
     $('#b-amb-row').hidden = true;
     $('#b-amb-fine').hidden = true;
     $('#b-optB-text').textContent = 'Scanează cu telefonul, fă testul cu ritm și scrie codul de 12 caractere.';
     $('#b-sim-human').textContent = 'Simulează Om (ritm uman)';
     $('#b-sim-unsure').textContent = 'Simulează bot cu zgomot (incert)';
     $('#b-sim-finger').textContent = 'Simulează atingeri injectate (respins)';
-    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Testul se face doar pe telefon; certificatul îl primești aici.`;
+    if (round === 1) $('#b-sub').textContent = `Prag de convingere pentru nivelul tău: ${thrPct}/100. Poți face testul aici pe calculator sau pe telefon (QR); certificatul îl primești aici.`;
   } else $('#b-sim-unsure').textContent = 'Simulează Incert (cere al 2-lea test)';
 }
 
@@ -1560,8 +1560,93 @@ async function launchDesktopPupil() {
   });
 }
 
+// Testul cu ritm pe calculator: aceeași captură ca pe telefon (rhythm.js), cu sunet și click / tasta Space.
+function desktopRhythmUi() {
+  const pad = $('#b-rh-pad');
+  const steps = $('#b-rh-steps').querySelectorAll('i');
+  return {
+    pad,
+    setTitle: (t) => { $('#b-rh-title').textContent = t; },
+    setSub: (t) => { $('#b-rh-sub').textContent = t; },
+    setStep: (i) => steps.forEach((el, k) => { el.classList.toggle('done', k < i); el.classList.toggle('cur', k === i); }),
+    progress: (k) => { $('#b-rh-prog').style.width = `${Math.round(Math.max(0, Math.min(1, k)) * 100)}%`; },
+    dots: (n, filled) => {
+      $('#b-rh-dots').replaceChildren(...Array.from({ length: n }, (_, i) => Object.assign(document.createElement('i'), { className: i < filled ? 'on' : '' })));
+    },
+    ripple: (e) => {
+      const r = pad.getBoundingClientRect();
+      const el = Object.assign(document.createElement('span'), { className: 'rh-ripple' });
+      el.style.left = `${e.clientX - r.left}px`;
+      el.style.top = `${e.clientY - r.top}px`;
+      pad.append(el);
+      setTimeout(() => el.remove(), 500);
+      pad.classList.add('hit');
+      setTimeout(() => pad.classList.remove('hit'), 90);
+    },
+    pulse: () => { pad.classList.remove('beat'); void pad.offsetWidth; pad.classList.add('beat'); },
+    cue: () => { pad.classList.remove('cue'); void pad.offsetWidth; pad.classList.add('cue'); },
+    showAlt: (label, fn) => { const b = $('#b-rh-alt'); b.textContent = label; b.hidden = false; b.onclick = () => { b.hidden = true; fn(); }; },
+    hideAlt: () => { $('#b-rh-alt').hidden = true; },
+    confirm: (label) => new Promise((resolve) => {
+      const b = $('#b-rh-confirm');
+      b.textContent = label;
+      b.hidden = false;
+      b.onclick = () => { b.hidden = true; resolve(); };
+    }),
+  };
+}
+function backFromDesktopRhythm() {
+  stopDesktopBreath();
+  $('#b-rhythm').hidden = true;
+  $('#b-ready').hidden = false;
+}
+async function launchDesktopRhythm() {
+  const prep = Ritm.prepare(); // sunetul trebuie pornit din click-ul utilizatorului
+  stopDesktopBreath();
+  $('#b-ready').hidden = true;
+  $('#b-err').hidden = true;
+  $('#b-err-ds').hidden = true;
+  $('#b-live').hidden = true;
+  $('#b-rhythm').hidden = false;
+  $('#b-rh-dots').replaceChildren();
+  $('#b-rh-prog').style.width = '0';
+  $('#b-rh-alt').hidden = true;
+  $('#b-rh-confirm').hidden = true;
+  const ui = desktopRhythmUi();
+  ui.setStep(-1);
+  ui.setTitle('Pregătim ritmul…');
+  ui.setSub('');
+  $('#b-rhythm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const runner = Ritm.run({ ui, prep, nonce: CC.randomToken(6) + '|ritm', device: 'desktop' });
+  desktopBreathRunner = runner;
+  const out = await runner.promise;
+  if (desktopBreathRunner === runner) desktopBreathRunner = null;
+  if (prep.audio && prep.audio.close) prep.audio.close().catch(() => {});
+  if (prep.wake) prep.wake.then((w) => w && w.release && w.release()).catch(() => {});
+  if (out.error === 'cancelled') return;
+  $('#b-rhythm').hidden = true;
+  if (out.error) {
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = out.message || 'Testul cu ritm nu a putut rula.';
+    return;
+  }
+  const sum = await scoreOrError(Ritm.summarize(out.rec));
+  if (!sum) return;
+  if (sum.skipped) {
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = sum.message;
+    return;
+  }
+  const testMeta = state.activeTest || CC.testById('rhythm');
+  onAttemptDone({
+    round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
+    source: 'Calculator (sunet + click / tastatură)', score: sum.score, features: sum.features, tel: sum.tel,
+    env: ambient, breath: null, rhythm: sum, diag: sum.diag, at: clock(),
+  });
+}
+
 async function launchDesktopBreath() {
-  if (isRhythmTest()) return; // doar pe telefon
+  if (isRhythmTest()) return launchDesktopRhythm();
   if (isIrisTest()) return launchDesktopPupil();
   stopDesktopBreath();
   $('#b-ready').hidden = true;
@@ -2956,7 +3041,8 @@ $('#b-go').addEventListener('click', async () => {
   if (await UI2080.confirmInstructions(guide, $('#b-title').textContent)) launchDesktopBreath();
 });
 $('#b-retry').addEventListener('click', launchDesktopBreath);
-$('#b-back-ready').addEventListener('click', () => { stopDesktopBreath(); $('#b-ready').hidden = false; $('#b-live').hidden = true; $('#b-err').hidden = true; });
+$('#b-back-ready').addEventListener('click', () => { stopDesktopBreath(); $('#b-ready').hidden = false; $('#b-live').hidden = true; $('#b-rhythm').hidden = true; $('#b-err').hidden = true; });
+$('#b-rh-cancel').addEventListener('click', backFromDesktopRhythm);
 $('#b-verify').addEventListener('click', verifyBreathCode);
 $('#b-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyBreathCode(); });
 for (const [id, place] of [['#amb-in', 'in'], ['#amb-out', 'out']]) {

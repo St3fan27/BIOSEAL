@@ -1207,11 +1207,16 @@ const Ritm = (function () {
         else if (j.accel) accelOnly++;
       }
     }
-    const touchOk = taps.length > 0 && taps.every((t) => t.pointerType === 'touch');
+    // Pe telefon: doar atingeri cu degetul. Pe calculator: mouse, touchpad, ecran tactil sau tastatură,
+    // dar numai evenimente generate de om (isTrusted), nu injectate din pagină.
+    const desktop = rec.device === 'desktop';
+    const touchOk = taps.length > 0 && taps.every((t) => (desktop
+      ? t.trusted !== false && ['touch', 'mouse', 'pen', 'keyboard'].includes(t.pointerType)
+      : t.pointerType === 'touch'));
     const withArea = taps.filter((t) => t.areaVar != null);
     const areaDyn = withArea.length ? withArea.filter((t) => t.areaVar > 0.04).length / withArea.length : null;
     const untrusted = taps.filter((t) => t.trusted === false).length;
-    return { tested, coherent, accelOnly, joltRate: tested ? coherent / tested : null, touchOk, areaDyn, untrusted, n: taps.length };
+    return { tested, coherent, accelOnly, joltRate: tested ? coherent / tested : null, touchOk, areaDyn, untrusted, n: taps.length, desktop };
   }
 
   function analyze(rec) {
@@ -1281,7 +1286,7 @@ const Ritm = (function () {
       f.push(feature('Șoc fizic la atingere', `${T.coherent} / ${T.tested}`, ramp(T.joltRate, 0.2, 0.6),
         T.joltRate >= 0.6 ? 'Fiecare atingere a mișcat puțin telefonul (accelerometru + giroscop).' : T.joltRate > 0 ? 'Doar unele atingeri au produs un șoc.' : 'Atingeri fără niciun șoc fizic: tipic atingerilor injectate din software.', W.joltRate));
     } else {
-      f.push(feature('Șoc fizic la atingere', 'fără senzori', 0.5, 'Senzorii de mișcare nu sunt disponibili: verificarea e sărită, nu penalizată.', 0));
+      f.push(feature('Șoc fizic la atingere', T.desktop ? 'calculator' : 'fără senzori', 0.5, T.desktop ? 'Calculatorul nu are accelerometru: verificarea e sărită, nu penalizată. Contează semnătura ritmului.' : 'Senzorii de mișcare nu sunt disponibili: verificarea e sărită, nu penalizată.', 0));
     }
     if (T.areaDyn != null) f.push(feature('Suprafața de contact', `${fmt(T.areaDyn * 100)}% variază`, 0.5 + 0.5 * ramp(T.areaDyn, 0, 0.3), 'Informativ: un deget real se turtește la apăsare (nu toate browserele raportează).', W.contact * (T.areaDyn > 0 ? 1 : 0)));
     f.push(feature('Canal de transmitere', modeName, 1, rec.mode === 'vibration' && rec.vib && rec.vib.latency != null ? `Vibrația detectată în accelerometru, cu ~${fmt(rec.vib.latency)} ms întârziere a motorului.` : 'Ritmul a fost transmis pe acest canal.', 0));
@@ -1295,7 +1300,7 @@ const Ritm = (function () {
     if (core < CONFIG.hard.coreGate) score = Math.min(score, CONFIG.hard.coreCap);
     // Reguli dure
     const hard = [];
-    if (!T.touchOk) hard.push('atingeri care nu vin de la un deget (pointerType ≠ touch)');
+    if (!T.touchOk) hard.push(T.desktop ? 'bătăi generate din software (isTrusted = false)' : 'atingeri care nu vin de la un deget (pointerType ≠ touch)');
     if (T.tested >= 4 && T.coherent === 0) hard.push('nicio atingere cu șoc fizic');
     if (R && R.n && R.relMean < CONFIG.hard.perfectRelErr) hard.push('proporțiile reproduse perfect');
     if (hard.length) score = Math.min(score, CONFIG.hard.botCap);

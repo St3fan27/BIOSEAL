@@ -264,6 +264,23 @@
         <div class="chips" id="b-chips"></div>
       </div>
 
+      <!-- Testul cu ritm pe calculator: sunet + mouse / touchpad / tasta Space (vezi rhythm.js, device: 'desktop') -->
+      <div id="b-rhythm" class="b-rhythm" hidden>
+        <h3 id="b-rh-title">Pregătim ritmul…</h3>
+        <p class="muted" id="b-rh-sub"></p>
+        <div class="rh-steps" id="b-rh-steps"><i></i><i></i><i></i></div>
+        <div class="rh-pad" id="b-rh-pad" role="button" aria-label="Bate ritmul aici (click sau tasta Space)">
+          <div class="rh-core"><span>CLICK / SPACE</span></div>
+        </div>
+        <div class="rh-dots" id="b-rh-dots"></div>
+        <div class="rh-progress"><i id="b-rh-prog"></i></div>
+        <div class="actions center-actions">
+          <button id="b-rh-confirm" class="primary" hidden></button>
+          <button id="b-rh-alt" class="ghost sm" hidden></button>
+          <button id="b-rh-cancel" class="ghost sm">Renunță</button>
+        </div>
+      </div>
+
       <div id="b-err" hidden>
         <p class="small msg bad" id="b-err-msg"></p>
         <div class="layer ds-box" id="b-err-ds" hidden></div>

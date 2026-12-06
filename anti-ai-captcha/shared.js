@@ -71,7 +71,7 @@
     { id: 'breath', name: 'Testul aburirii (Condens termodinamic)', short: 'Aburire cameră', duration: '~15 s', active: true, ready: true, where: 'laptop + telefon', zone: 'mouth' },
     { id: 'newton', name: 'Legea a III-a a lui Newton (Touch + Recul Z)', short: 'Newton', duration: '~6 s', active: false, ready: false, where: 'telefon', zone: 'hand' },
     { id: 'iris', name: 'Ochi viu (reflex pupilar la lumină)', short: 'Ochi viu', duration: '~12 s', active: true, ready: true, where: 'laptop + telefon', zone: 'eyes' },
-    { id: 'rhythm', name: 'Ritm tactil (vibrație / sunet + atingeri)', short: 'Ritm', duration: '~25 s', active: true, ready: true, where: 'telefon', phoneOnly: true, zone: 'hand' },
+    { id: 'rhythm', name: 'Ritm tactil (vibrație / sunet + atingeri)', short: 'Ritm', duration: '~25 s', active: true, ready: true, where: 'telefon sau calculator', zone: 'hand' },
   ];
   // Adminul poate activa/dezactiva testele în ciclu (salvat în browser, peste valorile implicite).
   const TEST_STATE_KEY = 'cc_tests_active';
@@ -169,7 +169,7 @@
     const ul = el('ul', { class: 'tg-donts' });
     g.donts.forEach((d) => ul.append(el('li', {}, d)));
     const devNote = device === 'laptop' && testId === 'rhythm'
-      ? 'Notă: acest test folosește senzorii de mișcare și ecranul tactil, deci se execută pe telefon (scanează codul QR de mai jos).'
+      ? 'Pe calculator: ritmul vine prin sunet (pornește difuzoarele sau căștile), iar tu bați cu mouse-ul, touchpad-ul sau tasta Space. Pe telefon (QR) se adaugă și vibrația și accelerometrul.'
       : null;
     box.replaceChildren(
       el('div', { class: 'tg-head' },

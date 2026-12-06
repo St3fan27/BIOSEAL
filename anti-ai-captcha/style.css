@@ -2234,3 +2234,8 @@ body.lx-leaving .lx-corner { transform: translateY(30px); opacity: 0; animation:
 @keyframes ci-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ci-flash { 0%, 40% { box-shadow: 0 0 0 3px var(--unsure, #c27c00); } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .ci-overlay, .ci-flash { animation: none; } }
+
+/* Testul cu ritm pe calculator (#b-rhythm) */
+.b-rhythm { text-align: center; margin: 8px 0 4px; }
+.b-rhythm h3 { margin: 6px 0 4px; }
+.b-rhythm .rh-pad { width: min(60vw, 280px); cursor: pointer; user-select: none; -webkit-user-select: none; }

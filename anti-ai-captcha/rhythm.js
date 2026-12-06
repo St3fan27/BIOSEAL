@@ -338,11 +338,13 @@
       const plan = generate(opts.nonce || 'ritm-' + Math.random());
       const bot = opts.bot || null;
       const rng = mulberry32(hashSeed(plan.seed + (bot || '')));
+      // Pe calculator: ritmul vine prin sunet, bătăile prin mouse / touchpad / ecran tactil / tasta Space; fără accelerometru.
+      const desktop = opts.device === 'desktop';
       const motion = motionRecorder();
       const perm = await prep.motionPerm;
-      let hasMotion = perm === 'granted' && !bot;
+      let hasMotion = perm === 'granted' && !bot && !desktop;
       if (hasMotion) { motion.start(); cancelFns.push(() => motion.stop()); }
-      const ch = { mode: canVibrate() ? 'vibration' : (prep.audio ? 'audio' : 'visual'), audio: prep.audio, switchedFrom: [] };
+      const ch = { mode: !desktop && canVibrate() ? 'vibration' : (prep.audio ? 'audio' : 'visual'), audio: prep.audio, switchedFrom: [] };
       const taps = [];
       const vibOnsets = [];
       let phase = 0, pattern = -1;
@@ -370,6 +372,25 @@
       ui.pad.addEventListener('pointermove', onMove);
       ui.pad.addEventListener('pointerup', onUp);
       cancelFns.push(() => { ui.pad.removeEventListener('pointerdown', onDown); ui.pad.removeEventListener('pointermove', onMove); ui.pad.removeEventListener('pointerup', onUp); });
+      if (desktop) {
+        // Tasta Space (sau Enter) bate ca un click pe cerc. Repetarea automată a tastei ținute apăsat e ignorată.
+        const keyDown = new Map();
+        const onKey = (e) => {
+          if (!phase || e.repeat || (e.code !== 'Space' && e.key !== 'Enter')) return;
+          e.preventDefault();
+          const r = ui.pad.getBoundingClientRect();
+          const tap = { t: e.timeStamp, phase, pattern: phase === 2 ? pattern : undefined, pointerType: 'keyboard', trusted: e.isTrusted,
+            w: 0, h: 0, pressure: 0, areaVar: null };
+          keyDown.set(e.code, tap);
+          taps.push(tap);
+          ui.ripple({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+          if (phase === 2) ui.dots(plan.patterns[pattern].intervals.length + 1, taps.filter((x) => x.phase === 2 && x.pattern === pattern).length);
+        };
+        const onKeyUp = (e) => { const tp = keyDown.get(e.code); if (tp) { tp.dur = e.timeStamp - tp.t; keyDown.delete(e.code); } };
+        root.addEventListener('keydown', onKey);
+        root.addEventListener('keyup', onKeyUp);
+        cancelFns.push(() => { root.removeEventListener('keydown', onKey); root.removeEventListener('keyup', onKeyUp); });
+      }
 
       // ---------- simulare bot: atingeri injectate + senzori sintetici ----------
       const botMotion = [];
@@ -398,7 +419,7 @@
         // ---------- canalul: verificăm vibrația cu accelerometrul ----------
         if (ch.mode === 'audio' && !bot) {
           ui.setTitle('Pornește sunetul');
-          ui.setSub('Pe iPhone, ritmul vine prin sunet. Verifică să nu fie pe silențios și dă volumul mai sus.');
+          ui.setSub(desktop ? 'Pe calculator, ritmul vine prin sunet. Pornește difuzoarele sau căștile și dă volumul mai sus.' : 'Pe iPhone, ritmul vine prin sunet. Verifică să nu fie pe silențios și dă volumul mai sus.');
           ui.setStep(0);
           await ui.confirm('Am pornit sunetul');
         }
@@ -498,7 +519,7 @@
         motion.stop();
         if (navigator.vibrate) navigator.vibrate(0);
         const rec = {
-          v: 1, plan, mode: ch.mode, switched: ch.switchedFrom, bot, hasMotion: hasMotion || !!bot,
+          v: 1, plan, mode: ch.mode, switched: ch.switchedFrom, bot, hasMotion: hasMotion || !!bot, device: desktop ? 'desktop' : 'phone',
           p1, vib: ch.vib || ch.probe || null, vibOnsets, audioLatencyMs: ch.audioLatencyMs || null,
           taps: taps.map((tp) => ({ ...tp, t: Math.round(tp.t * 10) / 10 })),
           motion: (bot ? botMotion : motion.buf).map((m) => ({ t: Math.round(m.t * 10) / 10, ax: +(+m.ax).toFixed(3), ay: +(+m.ay).toFixed(3), az: +(+m.az).toFixed(3), ra: m.ra == null ? null : +(+m.ra).toFixed(2), rb: m.rb == null ? null : +(+m.rb).toFixed(2), rg: m.rg == null ? null : +(+m.rg).toFixed(2) })),
@@ -506,7 +527,7 @@
         return { rec };
       } catch (err) {
         if (err && err.message === 'cancelled') return { error: 'cancelled' };
-        return { error: 'failed', message: 'Testul cu ritm nu a putut rula pe acest telefon.' };
+        return { error: 'failed', message: `Testul cu ritm nu a putut rula pe ${opts.device === 'desktop' ? 'acest calculator' : 'acest telefon'}.` };
       } finally {
         motion.stop();
         cancelFns.forEach((f) => { try { f(); } catch { /* ignorat */ } });
