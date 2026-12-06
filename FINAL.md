@@ -41,7 +41,9 @@ Nu un singur test, ci un **sistem pe straturi** legat de un **cont cu reputație
 
 ---
 
-## 4. Protecția codului / „encoder” (de făcut la FINAL)
+## 4. Protecția codului / „encoder”
+
+> **Stare (6 dec. 2026): pasul 1 e făcut.** Algoritmii și pragurile testelor (aburire, Ochi viu, ritm, comparația cu istoricul) rulează pe server (`/api/score`, cod în `api/_lib/scoring.js`); browserul și telefonul trimit doar datele brute. Rămân pe client politica, reputația și verdictul final (conturile sunt locale).
 
 **Problema reală:** acum toată logica testelor e în JavaScript-ul din browser. Oricine o poate citi — și un AI poate învăța *exact* criteriile de trecere.
 
@@ -75,7 +77,7 @@ Ordonate după raport impact / efort.
 
 - **Un om plătit, cu un telefon real, lângă laptop, trece testele fizice.** Corp ≠ proprietarul contului ≠ intenție bună. Acoperim parțial prin reputație + integritate + comparație personală.
 - **Pragurile sunt euristice,** calibrate pe date sintetice; cifrele din simulări sunt optimiste.
-- **Acum logica e pe client** (de rezolvat prin separarea backend, vezi secțiunea 4).
+- **Scorul testelor e pe server**, dar reputația, politica și verdictul final sunt încă pe client, iar rezultatul nu e semnat de server (vezi secțiunea 4).
 - **Conturile sunt locale**, nu sincronizate (fără backend încă). Datele biometrice (amprenta comportamentală, senzori) ar cere consimțământ și GDPR în producție.
 - **Accesibilitate:** testele fizice trebuie să aibă mereu o alternativă pentru persoane cu dizabilități.
 

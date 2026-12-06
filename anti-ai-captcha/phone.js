@@ -315,7 +315,8 @@
       $('#p-breath-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
       return;
     }
-    const sum = CC.summarizePupil(out.pupil);
+    let sum;
+    try { sum = await CC.summarizePupil(out.pupil); } catch (e) { return fail('Scorul nu a putut fi calculat', e.message); }
     if (sum.conditions) {
       // Nu am putut măsura: cerem reluarea, fără verdict. Încercarea intră totuși în setul de date.
       $('#p-breath-live').hidden = true;
@@ -401,7 +402,8 @@
     if (prep.wake) prep.wake.then((w) => w && w.release && w.release()).catch(() => {});
     if (out.error === 'cancelled') return;
     if (out.error) return fail('Testul cu ritm nu a putut rula', out.message || 'Încearcă din nou.');
-    const sum = Ritm.summarize(out.rec);
+    let sum;
+    try { sum = await Ritm.summarize(out.rec); } catch (e) { return fail('Scorul nu a putut fi calculat', e.message); }
     if (sum.skipped) {
       recordPhone({ test: 'rhythm', title: 'Ritm tactil', result: 'reluare', sum, raw: out.rec, message: sum.message });
       return runRhythmTest(sum.message);
@@ -417,7 +419,8 @@
   };
 
   async function onBreathComplete(breath) {
-    const sum = CC.summarizeBreath(breath);
+    let sum;
+    try { sum = await CC.summarizeBreath(breath); } catch (e) { return fail('Scorul nu a putut fi calculat', e.message); }
     finishTest(sum, {
       hasCam: !!(breath && breath.frames && breath.frames.length >= 25),
       hasMic: !!(breath && breath.audio && breath.audio.length >= 10),
@@ -447,8 +450,9 @@
         eyeName: o.eye.name, eyeContrast: o.eye.contrast,
       } : {}),
     };
+    // Comparația cu istoricul se calculează pe server; dacă nu răspunde, continuăm fără ea.
     const cmp = Object.keys(mergedTel).length && CC.compareTestHistory
-      ? CC.compareTestHistory(activeTestId, mergedTel, phonePastSamples(activeTestId), 'phone')
+      ? await CC.compareTestHistory(activeTestId, mergedTel, phonePastSamples(activeTestId), 'phone').catch(() => null)
       : null;
     const feats = [...(sum.features || [])];
     let adjScore = sum.score;

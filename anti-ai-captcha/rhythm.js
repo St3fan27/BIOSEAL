@@ -8,11 +8,11 @@
    Nu măsurăm cât de bine ții ritmul, ci CUM îl greșești: anticipare, corecție parțială după
    perturbare, simplificare spre proporții muzicale, eroare proporțională cu intervalul,
    plus șocul fizic al fiecărei atingeri în accelerometru.
-   Totul rulează local. Analiza (analyze / summarize) e pură și deterministă.
+   Captura (ritmul, atingerile, mișcarea) rulează aici; analiza și scorul rulează pe server (/api/score).
    Expune window.Ritm.
    ============================================================ */
 (function (root) {
-  // ---------- Configurare (praguri, ponderi, durate) ----------
+  // ---------- Configurare (durate și captură; pragurile și ponderile scorului sunt pe server) ----------
   const CONFIG = {
     sync: {
       ibiMin: 450, ibiMax: 700,          // intervalul de bază (ms)
@@ -42,30 +42,13 @@
       probePulses: 3, probeGapMs: 420,
       probeMinDetected: 2,
     },
-    jolt: {
-      baseline: [-220, -30], search: [-20, 120],
-      k: 3, absMin: 0.06,                // m/s² (magnitudinea accelerației)
-      gyroK: 3, gyroAbsMin: 1.2,         // °/s
-      vibGuardMs: [-90, 160],            // ignorăm atingerile suprapuse peste o vibrație
-    },
     vibDetect: { window: [-10, 170], k: 1.6, absMin: 0.15 },
     probeDelayMs: 1400,                  // după tap mâna încă se mișcă: așteptăm înainte de calibrarea vibrației
-    weights: {
-      ratioPull: 0.3, phaseCorrection: 0.22, scalarVariability: 0.08, joltRate: 0.14,
-      asyncSD: 0.1, asyncMean: 0.06, tempoDrift: 0.03, contact: 0.04,
-    },
-    verdict: { human: 0.65, unsure: 0.4 },
-    hard: { perfectRelErr: 0.006, botCap: 0.18, coreGate: 0.55, coreCap: 0.58 },
   };
 
   // ---------- Utilitare ----------
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
-  const ramp = (v, lo, hi) => clamp01((v - lo) / (hi - lo));
-  const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
-  const sd = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
   const median = (a) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
-  const fmt = (v, d = 0) => (Math.round(v * 10 ** d) / 10 ** d).toFixed(d).replace('.', ',');
-  const feature = (name, value, score, note, w = 0) => ({ name, value, score: clamp01(score), note, w });
   function hashSeed(str) {
     let h = 2166136261 >>> 0;
     for (const ch of String(str)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
@@ -136,39 +119,8 @@
       hasG: m.ra != null,
     }));
   }
-  function windowVals(ms, t0, t1, key) {
-    const out = [];
-    for (const s of ms) if (s.t >= t0 && s.t <= t1) out.push(s[key]);
-    return out;
-  }
 
   // Șocul fizic al unei atingeri: vârf în accelerometru (și micro-rotație în giroscop) imediat după touch.
-  function detectJolt(ms, t) {
-    const j = CONFIG.jolt;
-    const baseA = windowVals(ms, t + j.baseline[0], t + j.baseline[1], 'a');
-    const winA = windowVals(ms, t + j.search[0], t + j.search[1], 'a');
-    if (baseA.length < 3 || winA.length < 2) return null;
-    const mb = median(baseA);
-    const sb = Math.max(sd(baseA), 0.004);
-    const peak = Math.max(...winA.map((v) => Math.abs(v - mb)));
-    const thr = Math.max(j.k * sb, j.absMin);
-    const accel = peak > thr;
-    let gyro = null;
-    if (ms.some((s) => s.hasG)) {
-      const baseG = windowVals(ms, t + j.baseline[0], t + j.baseline[1], 'g');
-      const winG = windowVals(ms, t + j.search[0], t + j.search[1], 'g');
-      if (baseG.length >= 3 && winG.length >= 2) {
-        const mg = median(baseG), sg = Math.max(sd(baseG), 0.05);
-        gyro = Math.max(...winG.map((v) => Math.abs(v - mg))) > Math.max(j.gyroK * sg, j.gyroAbsMin);
-      }
-    }
-    return { accel, gyro, peak, thr, coherent: accel && (gyro !== false || peak > 2 * thr) };
-  }
-
-  // Momentul real al vibrațiilor, din accelerometru (motorul pornește cu întârziere).
-  // Motorul vibrează la ~150–200 Hz: la ~60 Hz apare ca salturi mari de la un eșantion la altul,
-  // pe când mișcarea mâinii e lentă. De aceea detectăm pe diferența dintre eșantioane consecutive,
-  // cu pragul calculat chiar înaintea primei vibrații (date reale: mâna se mișcă mult imediat după tap).
   function detectVibration(ms, onsets) {
     const c = CONFIG.vibDetect;
     if (ms.length < 10 || !onsets.length) return { detected: 0, total: onsets.length, latency: null };
@@ -188,242 +140,8 @@
   }
 
   // Potrivește atingerile cu bătăile: cea mai apropiată atingere, fiecare folosită o singură dată.
-  function matchTaps(beats, taps, ibi) {
-    const used = new Set();
-    return beats.map((b, i) => {
-      const w = CONFIG.sync.matchWindow * (i > 0 ? beats[i] - beats[i - 1] : ibi);
-      let best = -1, bestD = Infinity;
-      taps.forEach((t, k) => {
-        if (used.has(k)) return;
-        const d = Math.abs(t - b);
-        if (d <= w && d < bestD) { best = k; bestD = d; }
-      });
-      if (best < 0) return null;
-      used.add(best);
-      return taps[best] - b;
-    });
-  }
+  // Analiza (sincronizare, reproducere din memorie, șocul atingerilor) și scorul rulează pe server: /api/score (kind "rhythm").
 
-  // Regresie liniară simplă y = c + b·x.
-  function linfit(xs, ys) {
-    const mx = mean(xs), my = mean(ys);
-    let sxx = 0, sxy = 0;
-    for (let i = 0; i < xs.length; i++) { sxx += (xs[i] - mx) ** 2; sxy += (xs[i] - mx) * (ys[i] - my); }
-    return { b: sxx > 0 ? sxy / sxx : NaN, c: my - (sxx > 0 ? sxy / sxx : 0) * mx, sxx };
-  }
-
-  function analyzeSync(rec) {
-    const plan = rec.plan.sync;
-    const p1 = rec.p1;
-    if (!p1 || !p1.beats || !p1.beats.length) return null;
-    // Bătăile „reale”: programate + latența de ieșire (vibrație detectată sau latența audio).
-    const shift = p1.latencyMs || 0;
-    const beats = p1.beats.map((b) => b + shift);
-    const taps = rec.taps.filter((t) => t.phase === 1).map((t) => t.t);
-    const asyn = matchTaps(beats, taps, plan.ibi);
-    const matched = asyn.filter((a) => a != null).length;
-    const pre = asyn.slice(CONFIG.sync.warmup, plan.perturbIdx).filter((a) => a != null);
-    // α din modelul de corecție liniară: A[n+1] = (1 − α)·A[n] + zgomot.
-    // Perechile de dinainte și de după perturbare sunt centrate separat (fiecare segment are media lui);
-    // perechea care traversează perturbarea e exclusă.
-    const xs = [], ys = [];
-    let sxx = 0, sxy = 0;
-    const seg = (from, to) => {
-      const px = [], py = [];
-      for (let n = from; n < to; n++) if (asyn[n] != null && asyn[n + 1] != null) { px.push(asyn[n]); py.push(asyn[n + 1]); }
-      if (px.length < 2) return;
-      const mx = mean(px), my = mean(py);
-      px.forEach((x, i) => { sxx += (x - mx) ** 2; sxy += (x - mx) * (py[i] - my); xs.push(x); ys.push(py[i]); });
-    };
-    seg(CONFIG.sync.warmup, plan.perturbIdx - 1);
-    seg(plan.perturbIdx, asyn.length - 1);
-    const postSd = xs.length >= 2 ? Math.sqrt(sxx / Math.max(1, xs.length - 1)) : 0;
-    // Prea puține perechi potrivite (atingeri ratate): α nu se poate estima, dar nici nu e „corecție instantă”.
-    const fewPairs = xs.length < 4 && postSd >= 2.5;
-    const degenerate = xs.length < 4 || postSd < 2.5;
-    const alpha = degenerate ? 1 : 1 - sxy / sxx;
-    return { fewPairs,
-      asyn, matched, total: beats.length,
-      asyncMean: pre.length ? mean(pre) : null,
-      asyncSD: pre.length >= 3 ? sd(pre) : null,
-      alpha, degenerate, pairs: xs.length, postSd,
-    };
-  }
-
-  function analyzeRepro(rec) {
-    const out = [];
-    for (const [k, pat] of rec.plan.patterns.entries()) {
-      const taps = rec.taps.filter((t) => t.phase === 2 && t.pattern === k).map((t) => t.t).sort((a, b) => a - b);
-      const need = pat.intervals.length;
-      if (taps.length < need + 1) { out.push({ k, ok: false, taps: taps.length, need: need + 1 }); continue; }
-      const prod = [];
-      for (let i = 0; i < need; i++) prod.push(taps[i + 1] - taps[i]);
-      const s = pat.intervals;
-      const lg = (a) => { const l = a.map((x) => Math.log(Math.max(1, x))); const m = mean(l); return l.map((x) => x - m); };
-      const Ls = lg(s), Lp = lg(prod), Lt = lg(pat.template);
-      let dot = 0, vv = 0, agree = 0, dirN = 0;
-      for (let i = 0; i < need; i++) {
-        const v = Lt[i] - Ls[i];
-        dot += (Lp[i] - Ls[i]) * v; vv += v * v;
-        // direcția: intervalul s-a mișcat spre șablon?
-        if (Math.abs(v) > 0.05) { dirN++; if ((Lp[i] - Ls[i]) * v > 0) agree++; }
-      }
-      const sumS = s.reduce((a, b) => a + b, 0), sumP = prod.reduce((a, b) => a + b, 0);
-      const scaled = prod.map((x) => (x * sumS) / sumP);
-      out.push({ k, ok: true, stim: s, prod, template: pat.template, dot, vv, pull: vv > 0 ? dot / vv : 0, agree, dirN, tempo: sumP / sumS - 1,
-        errs: scaled.map((x, i) => ({ s: s[i], e: Math.abs(x - s[i]) })) });
-    }
-    const ok = out.filter((r) => r.ok);
-    if (!ok.length) return { patterns: out, n: 0 };
-    const dotS = ok.reduce((a, r) => a + r.dot, 0), vvS = ok.reduce((a, r) => a + r.vv, 0);
-    const errs = ok.flatMap((r) => r.errs);
-    const relMean = mean(errs.map((x) => x.e / x.s));
-    const med = median(errs.map((x) => x.s));
-    const long = errs.filter((x) => x.s > med), short = errs.filter((x) => x.s <= med);
-    let scalarK = null;
-    if (long.length >= 2 && short.length >= 2) {
-      const eL = mean(long.map((x) => x.e)), eS = Math.max(0.5, mean(short.map((x) => x.e)));
-      const sL = mean(long.map((x) => x.s)), sS = mean(short.map((x) => x.s));
-      scalarK = (eL / eS) / (sL / sS);
-    }
-    const agreeN = ok.reduce((a, r) => a + r.agree, 0), dirN = ok.reduce((a, r) => a + r.dirN, 0);
-    // media pe ritmuri, cu fiecare ritm limitat la [−1, 1,5]: un singur ritm repetat foarte greșit nu mai domină
-    const pullRobust = mean(ok.map((r) => Math.max(-1, Math.min(1.5, r.pull))));
-    return { patterns: out, n: ok.length, pull: pullRobust, pullWeighted: vvS > 0 ? dotS / vvS : 0, dirAgree: dirN ? agreeN / dirN : null, dirN, relMean, scalarK, tempo: mean(ok.map((r) => r.tempo)) };
-  }
-
-  function analyzeTouch(rec) {
-    const taps = rec.taps;
-    const ms = motionSeries(rec.motion);
-    const vibOnsets = rec.mode === 'vibration' ? (rec.vibOnsets || []) : [];
-    const g = CONFIG.jolt.vibGuardMs;
-    let tested = 0, coherent = 0, accelOnly = 0;
-    if (rec.hasMotion && ms.length > 20) {
-      for (const tp of taps) {
-        if (vibOnsets.some((o) => tp.t - o > g[0] && tp.t - o < g[1])) continue; // motorul vibra: semnal „murdar”
-        const j = detectJolt(ms, tp.t);
-        if (!j) continue;
-        tested++;
-        if (j.coherent) coherent++;
-        else if (j.accel) accelOnly++;
-      }
-    }
-    const touchOk = taps.length > 0 && taps.every((t) => t.pointerType === 'touch');
-    const withArea = taps.filter((t) => t.areaVar != null);
-    const areaDyn = withArea.length ? withArea.filter((t) => t.areaVar > 0.04).length / withArea.length : null;
-    const untrusted = taps.filter((t) => t.trusted === false).length;
-    return { tested, coherent, accelOnly, joltRate: tested ? coherent / tested : null, touchOk, areaDyn, untrusted, n: taps.length };
-  }
-
-  function analyze(rec) {
-    return { sync: analyzeSync(rec), repro: analyzeRepro(rec), touch: analyzeTouch(rec) };
-  }
-
-  // ---------- Scorul ----------
-  function summarize(rec) {
-    const A = analyze(rec);
-    const W = CONFIG.weights;
-    const f = [];
-    const S = A.sync, R = A.repro, T = A.touch;
-    const modeName = { vibration: 'vibrație', audio: 'sunet', visual: 'puls vizual' }[rec.mode] || rec.mode;
-    const enough = (S && S.matched >= S.total * 0.5) || (R && R.n >= 1);
-    if (!enough) {
-      return { score: 0, skipped: true, message: 'Nu am primit destule atingeri. Bate pe cercul mare, odată cu ritmul.', features: [], tel: null, analysis: A, diag: diagOf(rec, A) };
-    }
-
-    // Faza 2: simplificarea ritmului (cel mai important)
-    if (R && R.n) {
-      const agreeS = R.dirAgree == null ? 0.5 : ramp(R.dirAgree, 0.55, 0.8);
-      // Reproducere foarte liberă (date reale: oameni cu 30–60% eroare): tiparul fin nu se poate măsura → neutru.
-      const sloppy = R.relMean > CONFIG.repro.sloppyRelErr;
-      f.push(feature('Simplificarea ritmului (spre proporții muzicale)', `${fmt(R.pull * 100)}% · ${R.dirAgree == null ? '—' : fmt(R.dirAgree * 100) + '% intervale'}`, sloppy ? Math.max(0.55, 0.1 + 0.9 * (0.5 * ramp(R.pull, 0.04, 0.22) + 0.5 * agreeS)) : 0.1 + 0.9 * (0.5 * ramp(R.pull, 0.04, 0.22) + 0.5 * agreeS),
-        sloppy ? 'Ai repetat ritmul destul de liber, deci simplificarea nu se poate măsura sigur (nu penalizăm).'
-          : R.pull >= 0.12 ? 'Ai reprodus ritmul „mai muzical” decât era: exact ce face creierul uman.'
-          : R.pull > 0.03 ? 'Ușoară tragere spre proporții simple.' : 'Proporțiile au rămas exact ca în stimul (tipic pentru un bot) sau au deviat aleator.', W.ratioPull));
-      const k = R.scalarK;
-      const kScore = R.relMean < CONFIG.hard.perfectRelErr
-        ? 0
-        : (k == null || sloppy)
-          ? 0.65
-          : (R.relMean >= 0.055 && k >= 0.22 && k <= 1.45)
-            ? 0.65 + 0.35 * ramp(k, 0.22, 0.65)
-            : ramp(k, 0.15, 0.55);
-      f.push(feature('Eroarea crește cu intervalul', k == null ? '—' : `k = ${fmt(k, 2)}`, kScore,
-        R.relMean < CONFIG.hard.perfectRelErr ? 'Intervale reproduse perfect: niciun om nu face asta.'
-          : k == null ? 'Prea puține intervale.' : kScore >= 0.65 ? 'Greșeala variază natural cu lungimea intervalului (legea scalară a timpului).' : 'Greșeala nu depinde de lungimea intervalului (zgomot constant, artificial).', W.scalarVariability));
-      f.push(feature('Viteza reproducerii', `${R.tempo >= 0 ? '+' : '−'}${fmt(Math.abs(R.tempo) * 100)}%`, Math.abs(R.tempo) < 0.003 ? 0.6 : Math.abs(R.tempo) <= 0.3 ? 1 : 0.5,
-        'Informativ: oamenii reproduc des puțin mai repede sau mai încet.', W.tempoDrift));
-    }
-    // Faza 1: sincronizare
-    if (S) {
-      if (S.asyncSD != null) {
-        f.push(feature('Variabilitatea sincronizării', `±${fmt(S.asyncSD)} ms`, S.asyncSD < 3 ? 0.05 : S.asyncSD > 160 ? 0.5 : ramp(S.asyncSD, 3, 12),
-          S.asyncSD < 3 ? 'Atingeri perfect egale cu bătaia: nu e un ritm uman.' : 'Variație naturală de la o bătaie la alta.', W.asyncSD));
-      }
-      if (S.asyncMean != null) {
-        f.push(feature('Anticiparea bătăii', `${S.asyncMean >= 0 ? '+' : '−'}${fmt(Math.abs(S.asyncMean))} ms`, S.asyncMean < 90 ? 1 : 1 - 0.9 * ramp(S.asyncMean, 90, 170),
-          S.asyncMean < 0 ? 'Bați puțin ÎNAINTE de bătaie: o anticipezi, ca orice om.' : S.asyncMean < 90 ? 'Aproape de bătaie (latența ecranului adaugă câteva zeci de ms).' : 'Atingerile vin DUPĂ bătaie: reacție, nu anticipare.', W.asyncMean));
-      }
-      const a = S.alpha;
-      const pert = rec.plan.sync.perturb;
-      const pertTxt = pert.type === 'tempo' ? `tempo ${pert.amount > 0 ? '+' : '−'}${fmt(Math.abs(pert.amount) * 100)}%` : `decalaj ${pert.amount > 0 ? '+' : '−'}${Math.abs(pert.amount)} ms`;
-      const looseSync = S.asyncSD != null && S.asyncSD > CONFIG.sync.sloppySd;
-      const humanOver = a > 0.8 && a <= 1.45 && S.asyncSD != null && S.asyncSD >= 35 && (S.asyncMean == null || S.asyncMean < 110);
-      const sA0 = S.fewPairs ? 0.55 : S.degenerate ? 0.05 : a >= 0.1 && a <= 0.8 ? 1 : humanOver ? 0.65 : a < 0.1 ? ramp(a, -0.25, 0.1) : 1 - ramp(a, 0.8, 0.97);
-      const sA = looseSync && !S.degenerate ? Math.max(sA0, 0.55) : sA0;
-      f.push(feature('Corecția după perturbare (α)', S.fewPairs ? 'nemăsurabilă' : S.degenerate ? 'instantă' : fmt(a, 2), sA,
-        S.fewPairs ? 'Prea puține atingeri potrivite după perturbare ca să estimăm corecția (nu penalizăm).'
-          : S.degenerate ? `După ${pertTxt}, atingerile n-au deviat deloc: corecție instantă, ca un bot.`
-          : looseSync && sA0 < 0.55 ? 'Sincronizare foarte liberă: corecția nu se poate estima sigur (nu penalizăm).'
-          : sA >= 0.65 ? `După ${pertTxt} ai corectat treptat, pe câteva bătăi.` : a > 0.8 ? 'Corecție prea rapidă sau fără legătură între bătăi.' : 'Aproape nicio corecție după perturbare.', W.phaseCorrection));
-    }
-    // Coerența fizică
-    if (T.joltRate != null) {
-      f.push(feature('Șoc fizic la atingere', `${T.coherent} / ${T.tested}`, ramp(T.joltRate, 0.2, 0.6),
-        T.joltRate >= 0.6 ? 'Fiecare atingere a mișcat puțin telefonul (accelerometru + giroscop).' : T.joltRate > 0 ? 'Doar unele atingeri au produs un șoc.' : 'Atingeri fără niciun șoc fizic: tipic atingerilor injectate din software.', W.joltRate));
-    } else {
-      f.push(feature('Șoc fizic la atingere', 'fără senzori', 0.5, 'Senzorii de mișcare nu sunt disponibili: verificarea e sărită, nu penalizată.', 0));
-    }
-    if (T.areaDyn != null) f.push(feature('Suprafața de contact', `${fmt(T.areaDyn * 100)}% variază`, 0.5 + 0.5 * ramp(T.areaDyn, 0, 0.3), 'Informativ: un deget real se turtește la apăsare (nu toate browserele raportează).', W.contact * (T.areaDyn > 0 ? 1 : 0)));
-    f.push(feature('Canal de transmitere', modeName, 1, rec.mode === 'vibration' && rec.vib && rec.vib.latency != null ? `Vibrația detectată în accelerometru, cu ~${fmt(rec.vib.latency)} ms întârziere a motorului.` : 'Ritmul a fost transmis pe acest canal.', 0));
-
-    let wsum = 0, ssum = 0;
-    for (const x of f) if (x.w > 0) { wsum += x.w; ssum += x.w * x.score; }
-    let score = wsum ? ssum / wsum : 0;
-    // Semnătura de ritm (simplificare + corecție) trebuie să fie umană ca să ajungi la HUMAN.
-    const coreF = f.filter((x) => x.w === W.ratioPull || x.w === W.phaseCorrection);
-    const core = coreF.length ? coreF.reduce((a, x) => a + x.w * x.score, 0) / coreF.reduce((a, x) => a + x.w, 0) : 1;
-    if (core < CONFIG.hard.coreGate) score = Math.min(score, CONFIG.hard.coreCap);
-    // Reguli dure
-    const hard = [];
-    if (!T.touchOk) hard.push('atingeri care nu vin de la un deget (pointerType ≠ touch)');
-    if (T.tested >= 4 && T.coherent === 0) hard.push('nicio atingere cu șoc fizic');
-    if (R && R.n && R.relMean < CONFIG.hard.perfectRelErr) hard.push('proporțiile reproduse perfect');
-    if (hard.length) score = Math.min(score, CONFIG.hard.botCap);
-    const tel = {
-      pullPct: R && R.n ? Math.round(R.pull * 100) : null,
-      alpha: S && !S.degenerate ? +S.alpha.toFixed(2) : null,
-      joltPct: T.joltRate != null ? Math.round(T.joltRate * 100) : null,
-      asyncSdMs: S && S.asyncSD != null ? Math.round(S.asyncSD) : null,
-      asyncMeanMs: S && S.asyncMean != null ? Math.round(S.asyncMean) : null,
-      scalarK: R && R.scalarK != null ? +R.scalarK.toFixed(2) : null,
-      mode: rec.mode,
-    };
-    return { score, hard, features: f, tel, analysis: A, perturbIdx: rec.plan.sync.perturbIdx, diag: diagOf(rec, A) };
-  }
-  const verdictOf = (s) => (s >= CONFIG.verdict.human ? 'HUMAN' : s >= CONFIG.verdict.unsure ? 'UNSURE' : 'BOT');
-
-  function diagOf(rec, A) {
-    return {
-      mod: rec.mode, bot: rec.bot || null, seed: rec.plan.seed,
-      perturbare: rec.plan.sync.perturb, ibi: rec.plan.sync.ibi,
-      vibratie: rec.vib || null, latentaIesireMs: rec.p1 ? Math.round(rec.p1.latencyMs || 0) : null,
-      asincronii: A.sync ? A.sync.asyn.map((a) => (a == null ? null : Math.round(a))) : null,
-      alfa: A.sync ? A.sync.alpha : null,
-      ritmuri: (A.repro.patterns || []).map((p) => (p.ok ? { stimul: p.stim, produs: p.prod.map(Math.round), sablon: p.template, tragere: +p.pull.toFixed(2) } : { incomplet: `${p.taps}/${p.need}` })),
-      atingeri: A.touch,
-    };
-  }
 
   // ============================================================
   //  Simulări (boți + om sintetic), fără telefon
@@ -873,5 +591,7 @@
     });
   }
 
-  root.Ritm = { CONFIG, generate, analyze, summarize, verdictOf, simulate, prepare, run, drawChart, canVibrate, isIOS, BOTS: ['perfect', 'reactive', 'noisy', 'injectedTaps', 'simhuman'] };
+  // Scorul vine de la server (algoritmul nu e livrat browserului).
+  const summarize = (rec) => root.CC.score('rhythm', rec);
+  root.Ritm = { CONFIG, generate, summarize, simulate, prepare, run, drawChart, canVibrate, isIOS, BOTS: ['perfect', 'reactive', 'noisy', 'injectedTaps', 'simhuman'] };
 })(typeof window !== 'undefined' ? window : globalThis);

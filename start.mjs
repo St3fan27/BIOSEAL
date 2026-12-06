@@ -143,6 +143,21 @@ function sendCA(res) {
 // fiecare test trimis de aplicație ajunge în date-calibrare/local/teste/AAAA-LL-ZZ/, etichetele în .../etichete/.
 const DATASET_DIR = path.join(ROOT, 'date-calibrare', 'local');
 const dsSafe = (s, n) => String(s == null ? '' : s).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, n);
+// Scorul testelor, calculat pe server (același modul ca funcția Vercel api/score.js).
+const scoring = createRequire(import.meta.url)(path.join(APP, 'api', '_lib', 'scoring.js'));
+function localScore(req, res) {
+  const reply = (st, o) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
+  if (req.method !== 'POST') return reply(405, { error: 'doar POST' });
+  const chunks = []; let size = 0;
+  req.on('data', (c) => { size += c.length; if (size > 4_500_000) req.destroy(); else chunks.push(c); });
+  req.on('end', () => {
+    let b;
+    try { b = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reply(400, { error: 'cerere invalidă' }); }
+    if (!b || !scoring.KINDS.includes(b.kind) || !b.data || typeof b.data !== 'object') return reply(400, { error: 'cerere invalidă' });
+    try { reply(200, scoring.score(b.kind, b.data)); } catch { reply(500, { error: 'scorul nu a putut fi calculat' }); }
+  });
+}
+
 function localDataset(req, res) {
   const reply = (st, o) => res.writeHead(st, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(o));
   if (req.method !== 'POST') return reply(405, { error: 'doar POST local' });
@@ -176,6 +191,9 @@ function handler(req, res) {
   try { p = decodeURIComponent(new URL(req.url, 'https://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/ca.crt') return sendCA(res);
   if (p === '/api/dataset') return localDataset(req, res);
+  if (p === '/api/score') return localScore(req, res);
+  // Codul serverului (api/, inclusiv algoritmii de scor) nu se servește niciodată ca fișier.
+  if (p.startsWith('/api/')) { res.writeHead(404).end('404'); return; }
   if (p === '/db' || p === '/db/') p = '/bank.html'; // aceeași adresă ca pe Vercel pentru demo-ul DB Vault
   if (p.endsWith('/')) p += 'index.html';
   // Fișierele ascunse (.env, .vercel, .gitignore …) nu se servesc niciodată.

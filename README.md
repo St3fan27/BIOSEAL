@@ -77,7 +77,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
 
 - **Ce face utilizatorul:** ține un ochi la ~10–20 cm de cameră. La un moment aleatoriu (din `nonce`) ecranul devine **alb**, apoi **negru**; ecranul e sursa de lumină.
 - **Cheia anti-fals:** o poză urmează doar luminozitatea globală. O pupilă vie **continuă să se contracte după ce lumina s-a stabilizat** (latență ~0,2–0,9 s) și se dilată din nou la întuneric. Se măsoară doar schimbarea treptată, fără primele ~90 ms după fiecare salt de lumină.
-- **Lumina din încăpere** (măsurată la fiecare test): ponderea ecranului S / (A + S) arată cât de luminoasă e camera, independent de expunerea camerei: ≥ 45% întunecată, 25–45% normală, 12–25% luminoasă, sub 12% foarte luminoasă (`ROOM` în `shared.js`).
+- **Lumina din încăpere** (măsurată la fiecare test): ponderea ecranului S / (A + S) arată cât de luminoasă e camera, independent de expunerea camerei: ≥ 45% întunecată, 25–45% normală, 12–25% luminoasă, sub 12% foarte luminoasă (`ROOM` în `api/_lib/scoring.js`).
   - Reacția așteptată scalează cu ln((A + S) / A), deci pragurile coboară în încăperile luminoase.
   - Sub 12% lumină de la ecran, reflexul e sub zgomotul camerei: testul cere **reluare cu sfaturi**, nu dă verdict de robot.
 - **Detalii reale:** momentul flash-ului se ia din cadrele camerei (telefoanele întârzie 120–230 ms); reflexia ecranului pe cornee e o dovadă în plus de ochi viu; peste 28% cadre cu pupila „sărită” → reluare (imagine instabilă).
@@ -95,7 +95,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
 - **Reguli dure → BOT:** atingeri fără niciun șoc fizic, `pointerType ≠ touch`, proporții reproduse perfect. Senzorii lipsă înseamnă verificare sărită, nu penalizată.
 - **Vibrația e verificată cu accelerometrul;** dacă motorul nu apare în senzor, testul trece pe sunet.
 - **Boți pentru demo:** `phone.html?bot=perfect|reactive|noisy|injectedTaps|simhuman#x=rhythm`.
-- Toate pragurile sunt în `CONFIG`, la începutul `rhythm.js`.
+- Pragurile și ponderile scorului sunt în `CONFIG` din `api/_lib/scoring.js` (pe server); `rhythm.js` păstrează doar duratele și captura.
 
 ---
 
@@ -179,7 +179,7 @@ După primele teste, fiecare rezultat e comparat cu obiceiul contului, separat p
 | Ritm (14 teste) | 6 din 12 oameni rămâneau la 58 | 12 din 12 trec (67–100); boții au aceleași verdicte |
 | Ochi viu (25 de teste, toate în încăperi luminoase) | 6 oameni primeau „robot” | 5 trec, 3 cer confirmare, 15 cer reluare cu motivul corect, inclusiv proba cu poza |
 
-Analiza se poate repeta: `summarizeBreath` / `summarizePupil` (`shared.js`) și `Ritm.summarize` (`rhythm.js`) rulează în Node pe câmpul `brut` al fiecărui test descărcat.
+Analiza se poate repeta în Node pe câmpul `brut` al fiecărui test descărcat: `require('./anti-ai-captcha/api/_lib/scoring.js').score('breath' | 'pupil' | 'rhythm', brut)`.
 
 ---
 
@@ -210,6 +210,14 @@ Plafonul e de 3 teste, iar o singură încercare ratată e tolerată. Dacă ceri
 
 **Legătura cu pagina care cere atestarea** (de făcut când pagina e gata): pagina pune `sessionStorage['bioseal-request'] = { purpose, label?, returnUrl?, startedAt }` și trimite la `index.html`. Utilizatorul se conectează, apoi planul se calculează la primul test. Pentru probe merge și `index.html?purpose=account_recovery`. Demo-ul DB Vault e deja mapat: `kyc` = ridicată, `transfer` și `agent` = critică.
 
+## Frontend și backend: unde se calculează scorul
+
+Aplicația e împărțită în două:
+- **Frontend (browser și telefon):** capturează semnalele brute (cadrele camerei, sunetul, atingerile, mișcarea), afișează testul, graficele și certificatul. Nu conține algoritmii de scor.
+- **Backend (`/api/score`):** primește datele brute și întoarce scorul, caracteristicile, telemetria și diagnosticul. Algoritmii și pragurile sunt în `api/_lib/scoring.js`. Pe Vercel rulează ca funcție serverless (`api/score.js`); local, același modul e servit de `start.mjs`. Fișierele din `api/` nu se pot descărca din browser.
+
+Scorurile sunt identice cu cele de dinainte de separare (verificat automat pe peste 200 de cazuri sintetice). Fără server, testele nu pot primi verdict: aplicația spune că serverul de verificare nu răspunde. Rămân pe client politica de atestare (`policy.js`), reputația și verdictul final, pentru că depind de contul păstrat local; următorul pas e ca serverul să semneze rezultatul, ca să nu poată fi falsificat în browser.
+
 ## Rulare și deploy
 
 ### Online
@@ -235,15 +243,15 @@ node start.mjs --port 9443
 ## Structura codului
 
 ```
-start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset local
+start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset și /api/score locale
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── bank.html              # demo-ul DB Vault (servit la /db), demo de integrare a atestării în 3 operațiuni
 ├── policy.js              # politica de atestare: câte teste și ce prag, după cerere și încrederea în cont
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
 ├── phone.html / phone.js  # telefon: legare, test cerut de laptop, mod solo, cod semnat
-├── shared.js              # comun: coduri HMAC, registrul testelor, aburirea, Ochi viu, date sintetice, setul de date
-├── rhythm.js              # testul cu ritm: generare, transmitere, analiză, boți, grafic
+├── shared.js              # comun: coduri HMAC, registrul testelor, captura (aburire, Ochi viu), grafice, date sintetice, setul de date
+├── rhythm.js              # testul cu ritm: generare, transmitere, captură, boți, grafic (analiza e pe server)
 ├── auth.js                # conturi (PBKDF2), conturile echipei și cele doar de vizualizare, roluri
 ├── profile.html / profile.js  # profilul 3D, preluarea codului venit de pe telefon
 ├── body3d.js              # scena 3D: manechinul, zonele, animațiile, transformarea cyborg ↔ om
@@ -251,12 +259,14 @@ anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
 ├── bodydata.js            # datele pe zone și factorul de încredere
 ├── admin.html / admin.js  # panoul de admin
 ├── api/dataset.js         # funcția Vercel care salvează testele în Blob
+├── api/score.js           # funcția Vercel care calculează scorul testelor (POST { kind, data })
+├── api/_lib/scoring.js    # algoritmii și pragurile testelor: doar pe server, nu sunt livrați browserului
 ├── qr.html                # cod QR mare pentru telefon (folosit de start.mjs --qr)
 ├── style.css              # temă luminoasă / întunecată, interfața de telefon
 └── vendor/                # qrcode-generator 1.4.4 și three.js r170 (MIT), incluse local
 ```
 
-Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`, `PERSONAL` în `app.js`; `BREATH`, `ROOM` în `shared.js`; `CONFIG` în `rhythm.js`.
+Configurarea e la începutul fișierelor: `THRESHOLDS`, `TIERS`, `REP`, `PHONE`, `PERSONAL` în `app.js`; `BREATH` (captură) în `shared.js`; pragurile de scor (`BREATH`, `ROOM`, `CONFIG` al ritmului) în `api/_lib/scoring.js`.
 
 ---
 

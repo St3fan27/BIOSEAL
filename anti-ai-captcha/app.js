@@ -952,7 +952,7 @@ const randomDev = () => ({ hw: Math.floor(Math.random() * 64), id: Math.floor(Ma
 // kind: 'human' | 'emulator' | 'other' (alt telefon decât cel cunoscut)
 async function simulatePhone(kind, input, msgEl, ctx = phoneCtx) {
   const breath = kind === 'emulator' ? CC.synthBreathOccluded() : CC.synthBreathHuman();
-  const sum = CC.summarizeBreath(breath);
+  const sum = await CC.summarizeBreath(breath);
   const dev = kind === 'other' || !profile.lastDevice ? randomDev() : { hw: profile.lastDevice.hw, id: profile.lastDevice.id };
   input.value = await CC.makeCode(ctx.secret, ctx.nonce, sum.score, { caps: kind === 'emulator' ? 32 : 40, dev, tel: sum.tel });
   setMsg(msgEl, `${kind === 'emulator' ? 'Deget / emulator simulat' : kind === 'other' ? 'Alt telefon simulat' : 'Telefon simulat (aburire)'}: scor ${Math.round(sum.score * 100)}/100. `
@@ -1212,12 +1212,22 @@ function mergeAttemptTel(attempt) {
   return Object.keys(tel).length ? tel : null;
 }
 
-function comparePersonal(attempt) {
+async function comparePersonal(attempt) {
   const tel = mergeAttemptTel(attempt);
   if (!tel || !CC.compareTestHistory) return null;
   const kind = sourceKind(attempt);
   const hist = personalSamples(attempt.testId, kind);
-  return CC.compareTestHistory(attempt.testId, tel, hist, kind);
+  try { return await CC.compareTestHistory(attempt.testId, tel, hist, kind); } catch { return null; }
+}
+// Scorul vine de la server (/api/score). Dacă nu răspunde, arătăm eroarea pe ecranul testului, fără verdict.
+async function scoreOrError(promise) {
+  try { return await promise; } catch (e) {
+    $('#b-live').hidden = true;
+    $('#b-ready').hidden = false;
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = e.message || 'Serverul de verificare nu a putut calcula scorul.';
+    return null;
+  }
 }
 // Parametri personalizați: minimul de expirație cerut crește odată cu obiceiul contului (2–4 s).
 function personalMinExhale(kind) {
@@ -1514,7 +1524,8 @@ async function launchDesktopPupil() {
     $('#b-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
     return;
   }
-  const sum = CC.summarizePupil(out.pupil);
+  const sum = await scoreOrError(CC.summarizePupil(out.pupil));
+  if (!sum) return;
   if (sum.conditions) {
     // Nu am putut măsura (flash invizibil pe față): cerem reluarea, fără verdict și fără efect asupra reputației.
     state.lastRaw = { test: 'iris', source: 'Camera laptopului (live)', diag: sum.diag, pupil: out.pupil };
@@ -1532,6 +1543,7 @@ async function launchDesktopPupil() {
     round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
     source: 'Camera laptopului (live)', score: sum.score, features: sum.features, tel: sum.tel,
     env: ambient, breath: null, pupil: out.pupil, diag: sum.diag, eye: sum.eye, at: clock(),
+    chart: { p0: sum.p0 },
   });
 }
 
@@ -1599,7 +1611,8 @@ async function launchDesktopBreath() {
     $('#b-err-msg').textContent = out.message || 'Camera nu a putut fi pornită.';
     return;
   }
-  const sum = CC.summarizeBreath(out.breath);
+  const sum = await scoreOrError(CC.summarizeBreath(out.breath));
+  if (!sum) return;
   const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
   onAttemptDone({
     round: state.attempts.length + 1,
@@ -1613,15 +1626,23 @@ async function launchDesktopBreath() {
     breath: out.breath,
     diag: sum.diag,
     at: clock(),
+    chart: { S0: sum.S0, B0: sum.B0 },
   });
 }
 
-function runSimBreath(kind) {
+let simBusy = false;
+async function runSimBreath(kind) {
+  if (simBusy) return; // scorul vine de la server: un singur test simulat odată
+  simBusy = true;
+  try { await runSimBreathInner(kind); } finally { simBusy = false; }
+}
+async function runSimBreathInner(kind) {
   if (isRhythmTest()) {
     // Ritm: om sintetic / bot cu zgomot (incert) / atingeri injectate fără șoc fizic
     const botKind = kind === 'human' ? 'simhuman' : kind === 'finger' ? 'injectedTaps' : 'noisy';
     const rec = Ritm.simulate(botKind, 'adm-' + CC.randomToken(6));
-    const sum = Ritm.summarize(rec);
+    const sum = await scoreOrError(Ritm.summarize(rec));
+    if (!sum) return;
     const testMeta = state.activeTest;
     onAttemptDone({
       round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
@@ -1632,12 +1653,14 @@ function runSimBreath(kind) {
   }
   if (isIrisTest()) {
     const pupil = kind === 'human' ? CC.synthPupilHuman() : kind === 'finger' ? CC.synthPupilStatic() : CC.synthPupilUnsure();
-    const sum = CC.summarizePupil(pupil);
+    const sum = await scoreOrError(CC.summarizePupil(pupil));
+    if (!sum) return;
     const testMeta = state.activeTest;
     onAttemptDone({
       round: state.attempts.length + 1, testId: testMeta.id, testName: testMeta.name,
       source: `Simulare Admin (${kind === 'finger' ? 'poză / ecran' : kind})`, score: sum.score,
       env: ambient, features: sum.features, tel: sum.tel, breath: null, pupil, diag: sum.diag, at: clock(),
+      chart: { p0: sum.p0 },
     });
     return;
   }
@@ -1650,7 +1673,8 @@ function runSimBreath(kind) {
     const base = breath.frames[0].s;
     for (const fr of breath.frames) if (fr.t > breath.promptAt) fr.s = base * 0.65 + (fr.s - base) * 0.2;
   }
-  const sum = CC.summarizeBreath(breath);
+  const sum = await scoreOrError(CC.summarizeBreath(breath));
+  if (!sum) return;
   const score = kind === 'unsure' ? 0.52 : sum.score;
   const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
   onAttemptDone({
@@ -1665,6 +1689,7 @@ function runSimBreath(kind) {
     breath,
     diag: sum.diag,
     at: clock(),
+    chart: { S0: sum.S0, B0: sum.B0 },
   });
 }
 
@@ -1679,14 +1704,14 @@ function recordDataset({ testId, testName, source, result, score, features, diag
   });
 }
 
-function onAttemptDone(attempt) {
+async function onAttemptDone(attempt) {
   if (attempt.diag && !/simulare/i.test(attempt.source || '') && (attempt.breath || attempt.pupil)) {
     attempt.dsId = recordDataset({ testId: attempt.testId, testName: attempt.testName, source: attempt.source, result: 'verdict',
       score: attempt.score, features: attempt.features, diag: attempt.diag, env: attempt.env, eye: attempt.eye,
       raw: attempt.breath || attempt.pupil });
   }
   // Comparăm rezultatul cu testele anterioare ale contului (inclusiv culoarea irisului la Ochi viu).
-  const cmp = comparePersonal(attempt);
+  const cmp = await comparePersonal(attempt);
   attempt.personal = cmp;
   if (cmp) {
     const extra = [cmp.feature];
@@ -1777,6 +1802,7 @@ function finalizeVerification() {
     chartBreath: lastAttempt.breath || null,
     chartPupil: lastAttempt.pupil || null,
     chartRhythm: lastAttempt.rhythm || null,
+    chartRef: lastAttempt.chart || null,
     testId: lastAttempt.testId,
     diag: state.attempts.map((a) => ({ runda: a.round, test: a.testId, sursa: a.source, scor: Math.round(a.score * 100), diag: a.diag || null })),
     chartTel: lastAttempt.pupil || lastAttempt.testId === 'rhythm' || lastAttempt.testId === 'iris' ? null : (lastAttempt.tel || null),
@@ -1984,8 +2010,7 @@ function renderReport(rpt, repObj) {
   let plot = null;
   let pupilPlot = null;
   if (rpt.chartPupil && rpt.chartPupil.frames && rpt.chartPupil.frames.length >= 10) {
-    const ps = CC.summarizePupil(rpt.chartPupil);
-    pupilPlot = { ...rpt.chartPupil, p0: ps.p0 };
+    pupilPlot = { ...rpt.chartPupil, p0: (rpt.chartRef || {}).p0 };
   }
   // Setul de date pentru calibrare: eticheta testului (ce a fost de fapt), notă, export.
   const lastA = state.attempts[state.attempts.length - 1] || {};
@@ -2013,9 +2038,9 @@ function renderReport(rpt, repObj) {
     chartCard.hidden = false;
     $('#r-chart-src').textContent = 'Primul marcaj = ecranul devine alb, al doilea = negru. O pupilă vie se micșorează după flash și crește la întuneric.';
     requestAnimationFrame(() => CC.drawPupilChart(chartCanvas, pupilPlot.frames, pupilPlot.flashAt, pupilPlot.darkAt, pupilPlot.p0));
-  } else if (rpt.chartBreath && rpt.chartBreath.frames && rpt.chartBreath.frames.length >= 10) {
-    const sum = CC.summarizeBreath(rpt.chartBreath);
-    plot = { frames: rpt.chartBreath.frames, calEnd: rpt.chartBreath.calEnd, promptAt: rpt.chartBreath.promptAt, S0: sum.S0, B0: sum.B0, src: 'Date live capturate pe laptop' };
+  } else if (rpt.chartBreath && rpt.chartBreath.frames && rpt.chartBreath.frames.length >= 10 && rpt.chartRef && rpt.chartRef.S0 != null) {
+    const ref = rpt.chartRef;
+    plot = { frames: rpt.chartBreath.frames, calEnd: rpt.chartBreath.calEnd, promptAt: rpt.chartBreath.promptAt, S0: ref.S0, B0: ref.B0, src: 'Date live capturate pe laptop' };
   } else if (rpt.chartTel) {
     const f = CC.framesFromTel(rpt.chartTel);
     if (f) plot = { ...f, src: 'Curbă reconstruită din telemetria semnată de telefon' };

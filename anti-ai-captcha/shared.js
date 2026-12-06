@@ -2,7 +2,7 @@
 
 /* ============================================================
    Cod comun pentru calculator (app.js) și telefon (phone.js).
-   Script simplu (nu modul), ca să meargă și din file://.
+   Script simplu (nu modul). Scorul testelor vine de la server (/api/score, vezi api/_lib/scoring.js).
    Expune `CC` global.
 
    1. Semnătură: telefonul legat are un secret primit prin QR.
@@ -985,80 +985,6 @@
   };
   const audioThreshold = (floor) => Math.max(2.5 * floor, floor + 0.003);
 
-  // Detectează expirația din date (offline): microfon dacă există, altfel optic.
-  // Camerele de telefon trimit uneori cadre „goale” (claritate ~0) sau dublate: le eliminăm cu o
-  // mediană glisantă pe 5 cadre înainte de netezire, ca să nu pară abur sau o reacție instantă.
-  function despike(arr, k = 2) {
-    const out = new Array(arr.length);
-    for (let i = 0; i < arr.length; i++) {
-      const w = arr.slice(Math.max(0, i - k), Math.min(arr.length, i + k + 1)).sort((x, y) => x - y);
-      out[i] = w[w.length >> 1];
-    }
-    return out;
-  }
-  const smoothSeries = (arr) => movingAvg(despike(arr), 3);
-
-  function detectExhale(breath, sSm, S0) {
-    const frames = breath.frames || [];
-    const promptAt = breath.promptAt ?? 2500;
-    const au = breath.audio || [];
-    let micEx = null;
-    if (au.length >= 10) {
-      const pre = au.filter((b) => b.t < promptAt).map((b) => b.rms);
-      const floor = Math.max(1e-5, pre.length ? median(pre) : 1e-5);
-      const thr = audioThreshold(floor);
-      const active = au.filter((b) => b.t >= promptAt - 300 && b.rms > thr && (b.hf ?? 0.3) < 0.65);
-      if (active.length >= 3) {
-        let start = active[0].t, end = active[0].t;
-        for (let i = 1; i < active.length; i++) {
-          if (active[i].t - end > BREATH.endQuietMs) break;
-          end = active[i].t;
-        }
-        if (end - start >= BREATH.minAudioExhaleMs) micEx = { startT: start, endT: end, durMs: end - start, source: 'microfon' };
-      }
-    }
-    // Optic: începe când claritatea scade sub 92%, se termină când revenirea devine susținută.
-    let start = null, sMinSoFar = Infinity, riseFrom = null, optEx = null;
-    for (let i = 0; i < frames.length; i++) {
-      const t = frames[i].t;
-      if (t < promptAt) continue;
-      if (start == null) { if (sSm[i] < 0.92 * S0) start = t; else continue; }
-      if (sSm[i] < sMinSoFar) { sMinSoFar = sSm[i]; riseFrom = null; continue; }
-      if (sSm[i] > sMinSoFar * (1 + BREATH.opticRise)) {
-        if (riseFrom == null) riseFrom = t;
-        if (t - riseFrom >= 300) { optEx = { startT: start, endT: riseFrom, durMs: riseFrom - start, source: 'cameră' }; break; }
-      } else riseFrom = null;
-    }
-    if (!optEx && start != null) optEx = { startT: start, endT: frames[frames.length - 1].t, durMs: frames[frames.length - 1].t - start, source: 'cameră' };
-    // Pe telefoane microfonul de jos pierde uneori o parte din suflul cald către camera frontală: păstrăm durata mai mare.
-    if (micEx && optEx) return optEx.durMs > micEx.durMs ? optEx : micEx;
-    return micEx || optEx;
-  }
-
-  // Ajustează curba de evaporare s(t) = S0 − (S0 − sMin)·e^(−(t−t₀)/τ) prin regresie pe ln(deficit).
-  function fitRecovery(frames, sSm, tStart, S0) {
-    let i0 = frames.findIndex((fr) => fr.t >= tStart);
-    if (i0 < 0) return null;
-    const sStart = Math.min(...sSm.slice(i0, i0 + 4));
-    const deficit0 = S0 - sStart;
-    if (deficit0 <= 0.05 * S0) return null;
-    const xs = [], ys = [];
-    for (let i = i0; i < frames.length; i++) {
-      const y = (S0 - sSm[i]) / deficit0;
-      if (y <= 0.06) break;      // aproape revenit: zgomotul domină
-      if (y > 1.05) continue;
-      xs.push((frames[i].t - frames[i0].t) / 1000);
-      ys.push(Math.log(Math.min(1, y)));
-    }
-    if (xs.length < 6) return { tau: xs.length ? Math.max(0.05, xs[xs.length - 1] / 3) : 0.05, r2: 0, n: xs.length };
-    const n = xs.length, mx = avg(xs), my = avg(ys);
-    let sxy = 0, sxx = 0, syy = 0;
-    for (let i = 0; i < n; i++) { sxy += (xs[i] - mx) * (ys[i] - my); sxx += (xs[i] - mx) ** 2; syy += (ys[i] - my) ** 2; }
-    const slope = sxx > 0 ? sxy / sxx : 0;
-    const r2 = sxx > 0 && syy > 0 ? (sxy * sxy) / (sxx * syy) : 0;
-    const tau = slope < 0 ? -1 / slope : 99;
-    return { tau, r2, n };
-  }
   // Fizic: mai mult abur depus (expirație mai lungă) ⇒ evaporare puțin mai lentă.
   const expectedTau = (exhaleS, laptopLike) => (laptopLike ? 0.55 : 0.9) + 0.22 * Math.min(8, exhaleS || 0);
 
@@ -1131,321 +1057,23 @@
     return 600 + (h % 1301);
   }
 
-  function analyzeBreath(breath) {
-    if (!breath || breath.skipped) return [];
-    const frames = breath.frames || [];
-    const calEnd = breath.calEnd ?? 1500;
-    const promptAt = breath.promptAt ?? (calEnd + 1000);
-    if (frames.length < 25) {
-      return [
-        feature('Condens la semnal (claritate)', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.08),
-        feature('Stabilitatea luminozității', 'insuficient', 0.25, 'Date insuficiente.', 0.05),
-        feature('Curba de evaporare', 'insuficient', 0.25, 'Date insuficiente.', 0.06),
-      ];
+  // ---------- Scorul testelor: calculat pe server ----------
+  // Algoritmii (aburire, ochi viu, ritm, comparația cu istoricul) și pragurile lor nu sunt livrate browserului:
+  // clientul capturează semnalele brute și le trimite la /api/score (funcție Vercel sau serverul local start.mjs).
+  async function score(kind, data) {
+    let r;
+    try {
+      r = await fetch('api/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, data }) });
+    } catch {
+      throw new Error('Serverul de verificare nu răspunde. Verifică conexiunea și încearcă din nou.');
     }
-
-    const sSm = smoothSeries(frames.map((fr) => fr.s));
-    const bSm = smoothSeries(frames.map((fr) => fr.b));
-    const scSm = smoothSeries(frames.map((fr) => fr.sc ?? fr.s));
-    const seSm = smoothSeries(frames.map((fr) => fr.se ?? fr.s));
-
-    const calIdx = [];
-    for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
-    if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
-
-    const S0 = median(calIdx.map((i) => sSm[i]));
-    const B0 = median(calIdx.map((i) => bSm[i]));
-    const Sc0 = Math.max(0.5, median(calIdx.map((i) => scSm[i])));
-    const Se0 = Math.max(0.5, median(calIdx.map((i) => seSm[i])));
-    const red0 = Math.max(0.2, median(calIdx.map((i) => frames[i].red ?? 0.5)));
-
-    if (S0 < 0.8 || B0 < 15) {
-      return [
-        feature('Condens la semnal (claritate)', 'lumină slabă', 0.25, 'Imagine prea întunecată sau fără textură la calibrare.', 0.08),
-        feature('Stabilitatea luminozității', `B₀ ${fmt(B0, 0)}`, 0.25, 'Cameră acoperită sau întuneric complet.', 0.05),
-        feature('Curba de evaporare', 'lipsă', 0.25, 'Calibrarea nu a putut stabili un reper.', 0.06),
-      ];
-    }
-
-    const f = [];
-
-    // 1. Condens sincronizat cu semnalul
-    let preMin = S0;
-    const preWin = [];
-    for (let i = 0; i < frames.length; i++) {
-      if (frames[i].t > calEnd && frames[i].t < promptAt + 120 && sSm[i] < preMin) preMin = sSm[i];
-      if (frames[i].t >= Math.max(calEnd, promptAt - 350) && frames[i].t <= promptAt) preWin.push(sSm[i]);
-    }
-    const sPre = preWin.length ? median(preWin) : S0;
-    const onsetThr = Math.min(0.92 * S0, 0.88 * sPre);
-    let onsetIdx = -1, minIdx = -1, sMin = S0;
-    for (let i = 0; i < frames.length; i++) {
-      if (frames[i].t < promptAt) continue;
-      if (onsetIdx < 0 && sSm[i] < onsetThr) onsetIdx = i;
-      if (frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
-    }
-    const rS = sMin / S0;
-    // Claritatea exact la semnal: dacă era deja sub 92%, „reacția” nu se poate cronometra.
-    const atPrompt = frames.findIndex((fr) => fr.t >= promptAt);
-    const clearAtPrompt = atPrompt < 0 || sSm[atPrompt] >= 0.92 * S0;
-    const amb = ambientFactors(breath.env, !!breath.laptop);
-    const fogLimit = amb.fogLimit;
-    const tOnset = onsetIdx >= 0 ? frames[onsetIdx].t : null;
-    const tMin = minIdx >= 0 ? frames[minIdx].t : promptAt + 1000;
-    const strongPostDrop = sPre >= 0.32 * S0 && sMin <= 0.55 * sPre && rS <= fogLimit;
-    let dropScore, dropNote;
-    // Telefon adus la gură înainte de semnal: claritatea era deja jos, deci momentul suflului nu se vede.
-    // Dovada fizică rămâne curba de revenire (abur care se evaporă lent), verificată mai jos.
-    const earlyBlind = preMin < 0.65 * S0 && !strongPostDrop;
-    if (preMin < 0.65 * S0) {
-      if (strongPostDrop) {
-        dropScore = 0.85;
-        dropNote = 'Telefon apropiat devreme de gură (defocalizare), urmat de aburire puternică după semnal.';
-      } else {
-        dropScore = 0.45;
-        dropNote = 'Claritatea scăzuse deja înainte de semnal (telefon apropiat prea devreme), deci sincronizarea nu poate fi verificată.';
-      }
-    } else if (tOnset != null && tOnset - promptAt < 120 && clearAtPrompt) {
-      dropScore = 0.05;
-      dropNote = 'Reacție prea rapidă (< 120 ms) după semnal.';
-    } else if (!clearAtPrompt && rS <= fogLimit) {
-      dropScore = strongPostDrop ? 0.85 : 0.5;
-      dropNote = strongPostDrop
-        ? 'Telefon apropiat ușor devreme de gură, urmat de condens clar după semnal.'
-        : 'Imaginea începuse deja să se încețoșeze la semnal (telefon apropiat devreme); condensul a urmat.';
-    } else if (rS > fogLimit) {
-      dropScore = 0.10;
-      dropNote = 'Lentila nu s-a aburit suficient. Suflă aer cald cu gura deschisă („haaa”) aproape de cameră.';
-    } else {
-      dropScore = 1 - ramp(rS, fogLimit - 0.30, fogLimit) * 0.85;
-      dropNote = 'Claritatea a scăzut brusc după semnal, tipic condensului de micro-picături.';
-    }
-    f.push(feature('Condens la semnal (claritate)', `−${Math.round((1 - rS) * 100)}% claritate`, dropScore, dropNote, 0.08));
-
-    // 2. Stabilitatea luminozității (distinge aburul difuz de acoperirea lentilei)
-    const fogThr = sMin + 0.5 * (S0 - sMin);   // faza de abur, relativ la cât de mult s-a aburit efectiv
-    const fogIdx = [];
-    let milkyCount = 0;
-    for (let i = 0; i < frames.length; i++) {
-      if (frames[i].t >= promptAt && sSm[i] <= fogThr) {
-        fogIdx.push(i);
-        if (sSm[i] <= fogThr && bSm[i] > 0.52 * B0) milkyCount++;
-      }
-    }
-    if (!fogIdx.length || rS > fogLimit) {
-      f.push(feature('Stabilitatea luminozității', 'fără abur', 0.25, 'Nu s-a detectat o fază clară de neclaritate.', 0.05));
-    } else {
-      const bFogRatio = median(fogIdx.map((i) => bSm[i])) / B0;
-      const bMinRatio = Math.min(...fogIdx.map((i) => bSm[i])) / B0;
-      const redSpike = median(fogIdx.map((i) => frames[i].red ?? red0)) / red0;
-      const hasMilky = milkyCount >= 5;
-      let bScore, bNote;
-      // Aburul împrăștie lumina (imaginea rămâne la fel de luminoasă sau crește: la oameni 95–127%),
-      // un deget sau un obiect o blochează (≈ 76% în datele colectate).
-      if (bFogRatio < BREATH.fingerBright || (bMinRatio < 0.28 && !hasMilky) || (redSpike > 1.35 && bFogRatio < 0.65)) {
-        bScore = 0.05;
-        bNote = 'Luminozitatea s-a prăbușit sau imaginea a devenit roșiatică — lentila a fost acoperită, nu aburită.';
-        if (f[0] && f[0].score > 0.15) {
-          f[0].score = 0.10;
-          f[0].note = 'Scăderea clarității a fost cauzată de acoperirea lentilei, nu de condens.';
-        }
-      } else {
-        bScore = clamp01(0.3 + 0.7 * ramp(bFogRatio, BREATH.fingerBright, 0.92));
-        bNote = 'Imaginea a rămas luminoasă și lăptoasă în timpul neclarității (condens difuz).';
-      }
-      f.push(feature('Stabilitatea luminozității', `${Math.round(bFogRatio * 100)}% din B₀`, bScore, bNote, 0.05));
-    }
-
-    // 3. Durata expirației (măsurată automat, cu minim)
-    const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
-    const ex = detectExhale(breath, sSm, S0);
-    if (!ex || rS > fogLimit) {
-      f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
-    } else {
-      const exS = ex.durMs / 1000;
-      let exScore, exNote;
-      if (earlyBlind && ex.durMs < minEx) {
-        exScore = 0.5;
-        exNote = `Telefonul era deja lângă gură la semnal, deci expirația nu se poate măsura optic (${fmt(exS, 1)} s văzute); nu contează împotrivă.`;
-      } else if (ex.durMs >= minEx) {
-        exScore = exS > 8.5 ? 0.8 : 1;
-        exNote = `Expirație continuă de ${fmt(exS, 1)} s (minim ${fmt(minEx / 1000, 1)} s), măsurată din ${ex.source}.`;
-      } else {
-        exScore = 0.25 + 0.6 * ramp(ex.durMs, 0.4 * minEx, minEx);
-        exNote = `Expirație prea scurtă: ${fmt(exS, 1)} s din minimul de ${fmt(minEx / 1000, 1)} s.`;
-      }
-      f.push(feature('Durata expirației', `${fmt(exS, 1)} s`, exScore, exNote, 0.05));
-    }
-
-    // 4. Curba de revenire (evaporare exponențială ajustată, după ce se termină expirația)
-    const drop = S0 - sMin;
-    if (drop < (1 - fogLimit) * S0 || minIdx < 0) {
-      f.push(feature('Curba de revenire', 'fără condens', 0.15, 'Nu există o scădere suficientă pentru a analiza evaporarea.', 0.07));
-    } else {
-      // Afară, la frig, norul de respirație din aer dispare în ~0,3 s: îl sărim, ca să rămână doar lentila.
-      const tStart = Math.max(tMin, ex ? ex.endT : tMin) + (amb.plume ? 350 : 0);
-      const fit = fitRecovery(frames, sSm, tStart, S0);
-      let maxJump = 0;
-      const radialDiffs = [];
-      const i0 = frames.findIndex((fr) => fr.t >= tStart);
-      for (let i = Math.max(0, i0); i < frames.length; i++) {
-        const si = sSm[i];
-        if (si >= sMin + 0.25 * drop && si <= sMin + 0.75 * drop) radialDiffs.push((seSm[i] / Se0) - (scSm[i] / Sc0));
-        for (let j = i + 1; j < frames.length; j++) {
-          if (frames[j].t - frames[i].t > 130) break;
-          maxJump = Math.max(maxJump, (sSm[j] - si) / drop);
-        }
-      }
-      const lastRec = (sSm[sSm.length - 1] - sMin) / drop;
-      const laptopLike = !!breath.laptop;
-      let evScore, evVal, evNote;
-      if (!fit || fit.n < 6) {
-        evScore = lastRec < 0.4 ? 0.35 : 0.5;
-        evVal = lastRec < 0.4 ? `revenire ${Math.round(lastRec * 100)}%` : 'prea puține puncte';
-        evNote = lastRec < 0.4 ? 'Imaginea nu s-a limpezit în timp util.' : 'Revenirea a fost prea scurtă pentru a ajusta curba.';
-      } else if (fit.tau < 0.28 || maxJump > 0.72) {
-        evScore = 0.05;
-        evVal = `τ = ${fmt(fit.tau, 2)} s (brusc)`;
-        evNote = 'Revenire bruscă: un obiect a fost îndepărtat din fața lentilei, nu s-a evaporat condens.';
-      } else {
-        // Calitatea formei exponențiale (R²) + plauzibilitatea lui τ + consecvența cu durata expirației
-        // Revenire lentă și continuă (medii pe 300 ms care urcă aproape mereu): forma evaporării, chiar dacă
-        // începutul e zgomotos (mâna se mișcă) și R² iese mic.
-        const bins = [];
-        for (let t = tStart; t < frames[frames.length - 1].t; t += 300) {
-          const w = []; for (let i = 0; i < frames.length; i++) if (frames[i].t >= t && frames[i].t < t + 300) w.push(sSm[i]);
-          if (w.length) bins.push(median(w));
-        }
-        let up = 0; for (let i = 1; i < bins.length; i++) if (bins[i] >= bins[i - 1] - 0.01 * S0) up++;
-        const mono = bins.length >= 8 ? up / (bins.length - 1) : 0;
-        const slowRise = fit.tau >= 1.5 && mono >= 0.8;
-        const shape = Math.max(ramp(fit.r2, 0.25, 0.75), slowRise ? ramp(mono, 0.8, 0.95) : 0);   // curbele reale au zgomot: pe telefoane R² ~0,4–0,9
-        const slowClean = fit.r2 >= 0.75 && fit.tau >= 0.35;
-        const tauOk = slowClean ? (fit.tau <= 22 ? 1 : 0.8) : (fit.tau <= 9 * Math.max(1, amb.tauMult) ? 1 : 0.75);
-        // τ așteptat ține cont de durata expirației ȘI de temperatura/umiditatea aerului
-        const expT = expectedTau(ex ? ex.durMs / 1000 : 2, laptopLike) * amb.tauMult;
-        const ratio = fit.tau / expT;
-        const consist = earlyBlind ? 1 : slowClean
-          ? (ratio >= 0.25 && ratio <= 8 ? 1 : ratio >= 0.18 && ratio <= 12 ? 0.85 : 0.70)
-          : (ratio >= 0.3 && ratio <= 4 ? 1 : ratio >= 0.2 && ratio <= 6 ? 0.85 : 0.65);
-        const radial = radialDiffs.length >= 3 && median(radialDiffs) > 0.02;
-        evScore = clamp01((0.35 + 0.6 * shape) * tauOk * consist + (radial ? 0.05 : 0));
-        evVal = `τ = ${fmt(fit.tau, 1)} s · R² ${fmt(fit.r2, 2)}`;
-        evNote = fit.r2 < 0.40
-          ? 'Revenirea nu urmează o evaporare exponențială (formă neregulată).'
-          : consist < 1
-            ? `Evaporare exponențială, dar τ nu se potrivește cu durata expirației (așteptat ~${fmt(expT, 1)} s).`
-            : radial
-              ? 'Evaporare exponențială continuă; marginile s-au limpezit înaintea centrului.'
-              : 'Evaporare exponențială continuă, consecventă cu durata expirației.';
-      }
-      f.push(feature('Curba de revenire', evVal, evScore, evNote, 0.07));
-      // Telefon apropiat devreme: dacă lentila s-a limpezit lent, ca un abur care se evaporă, condensul e dovedit
-      // (o defocalizare sau un deget revin brusc), chiar dacă momentul suflului nu se poate cronometra.
-      if (earlyBlind && f[0].score === 0.45 && evScore >= 0.7) {
-        f[0].score = 0.75;
-        f[0].note = 'Telefon apropiat de gură înainte de semnal; lentila s-a limpezit apoi lent, ca un abur care se evaporă — condens real, deși momentul suflului nu se poate cronometra.';
-      }
-    }
-
-    // 4. Sincronizare audio → optic (turbulența aerului în microfon)
-    const au = breath.audio;
-    if (!au || au.length < 10) {
-      f.push(feature('Sincronizare audio → optic', 'fără microfon', 0.5, 'Microfon indisponibil la aburire; validat optic.', 0));
-    } else if (tOnset == null && earlyBlind && rS <= fogLimit) {
-      f.push(feature('Sincronizare audio → optic', 'nu se poate măsura', 0.5, 'Telefonul era deja lângă gură la semnal, deci momentul aburirii nu se vede pe cameră.', 0));
-    } else if (tOnset == null || rS > fogLimit) {
-      f.push(feature('Sincronizare audio → optic', 'lipsă abur', 0.25, 'Nu s-a produs scăderea clarității.', 0.03));
-    } else {
-      const preAu = au.filter((b) => b.t < promptAt).map((b) => b.rms);
-      const floor = Math.max(1e-5, preAu.length ? median(preAu) : 1e-5);
-      const winAu = au.filter((b) => b.t >= tOnset - 450 && b.t <= tOnset + 250 && b.rms > 2.0 * floor && (b.hf ?? 0.3) < 0.65);
-      if (winAu.length) {
-        let pk = winAu[0];
-        for (const b of winAu) if (b.rms > pk.rms) pk = b;
-        const leadMs = Math.round(tOnset - pk.t);
-        f.push(feature('Sincronizare audio → optic', `${leadMs >= 0 ? '−' + leadMs : '+' + Math.abs(leadMs)} ms`, 1.0,
-          'Turbulența aerului cald în microfon precede scăderea clarității pe cameră.', 0.03));
-      } else if (floor > 0.03) {
-        f.push(feature('Sincronizare audio → optic', 'zgomot ambiental', 0.65,
-          'Zgomot ambiental ridicat în sală; validat pe baza semnăturii optice.', 0.03));
-      } else {
-        f.push(feature('Sincronizare audio → optic', 'fără suflu', 0.45,
-          'Nu s-a auzit turbulența aerului în microfon la momentul aburirii.', 0.03));
-      }
-    }
-
-    const envInfo = describeEnv(breath.env, !!breath.laptop);
-    f.push(feature('Condiții ambientale', envInfo.text, 1,
-      `Evaporare așteptată ×${fmt(amb.tauMult, 1)} față de o cameră obișnuită (lentilă ~${fmt(amb.tLens, 0)} °C)`
-      + (amb.plume ? '; afară la frig respirația face nor în aer, ignorat la analiza curbei.' : '.'), 0));
-    return f;
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error((j && j.error) || 'Serverul de verificare nu a putut calcula scorul.');
+    return j;
   }
-
-  function summarizeBreath(breath) {
-    const features = analyzeBreath(breath);
-    let wsum = 0, ssum = 0;
-    for (const ft of features) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
-    const score = wsum > 0 ? ssum / wsum : 0;
-    const frames = (breath && breath.frames) || [];
-    const calEnd = (breath && breath.calEnd) ?? 1500;
-    const promptAt = (breath && breath.promptAt) ?? (calEnd + 1000);
-    if (frames.length < 10) return { features, score, tel: null, S0: 0, B0: 0 };
-
-    const sSm = smoothSeries(frames.map((fr) => fr.s));
-    const bSm = smoothSeries(frames.map((fr) => fr.b));
-    const calIdx = [];
-    for (let i = 0; i < frames.length; i++) if (frames[i].t <= calEnd) calIdx.push(i);
-    if (calIdx.length < 5) for (let i = 0; i < Math.min(15, frames.length); i++) calIdx.push(i);
-    const S0 = Math.max(0.1, median(calIdx.map((i) => sSm[i])));
-    const B0 = Math.max(1, median(calIdx.map((i) => bSm[i])));
-
-    let minIdx = -1, sMin = S0;
-    for (let i = 0; i < frames.length; i++) {
-      if (frames[i].t >= promptAt && frames[i].t <= promptAt + BREATH.maxExhaleMs + 1000 && sSm[i] < sMin) { sMin = sSm[i]; minIdx = i; }
-    }
-    const dropPct = Math.max(0, Math.min(100, Math.round((1 - sMin / S0) * 100)));
-    const fogLim = ambientFactors(breath.env, !!breath.laptop).fogLimit;
-    const fogThr = sMin + 0.5 * (S0 - sMin);
-    const fogB = [];
-    for (let i = 0; i < frames.length; i++) if (frames[i].t >= promptAt && sSm[i] <= fogThr) fogB.push(bSm[i]);
-    const brightPct = Math.round((fogB.length ? median(fogB) : B0) / B0 * 100);
-    const drop = S0 - sMin;
-    let evapS = 0;
-    if (minIdx >= 0 && drop >= (1 - fogLim) * S0) {
-      let t75 = null;
-      for (let i = minIdx; i < frames.length; i++) {
-        if (sSm[i] >= sMin + 0.75 * drop) { t75 = frames[i].t; break; }
-      }
-      evapS = +((((t75 != null ? t75 : frames[frames.length - 1].t) - frames[minIdx].t) / 1000).toFixed(1));
-    }
-    const audioFt = features.find((x) => x.name.includes('audio'));
-    const brightFt = features.find((x) => x.name.includes('luminozității'));
-    const evapFt = features.find((x) => x.name.includes('revenire'));
-    const ex = detectExhale(breath, sSm, S0);
-    const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
-    const fit = minIdx >= 0 && drop >= (1 - fogLim) * S0 ? fitRecovery(frames, sSm, Math.max(frames[minIdx].t, ex ? ex.endT : 0), S0) : null;
-    const tel = {
-      dropPct,
-      brightPct,
-      evapS,
-      tauS: fit && fit.n >= 6 ? +Math.min(6, fit.tau).toFixed(1) : 0,
-      r2: fit ? +fit.r2.toFixed(2) : 0,
-      exhaleS: ex ? +(ex.durMs / 1000).toFixed(1) : 0,
-      shortExhale: !ex || ex.durMs < minEx,
-      audioSync: !!(audioFt && audioFt.score >= 0.9),
-      anomaly: !!((brightFt && brightFt.score <= 0.15) || (evapFt && evapFt.score <= 0.15)),
-    };
-    // Expirația sub minim scade scorul (penalizare ușoară), fără să-l blocheze sub prag.
-    const capped = ex && tel.shortExhale ? score * 0.85 : score;
-    const diag = {
-      cadre: frames.length, esantioaneAudio: (breath.audio || []).length, claritate0: +S0.toFixed(2), luminozitate0: Math.round(B0),
-      claritateMinRaport: +(sMin / S0).toFixed(3), pragAbur: fogLim, scadereClaritatePct: dropPct, luminozitateInAburPct: brightPct,
-      expiratieMs: ex ? Math.round(ex.durMs) : 0, expiratieSursa: ex ? ex.source : 'nedetectată', minimExpiratieMs: minEx,
-      tauS: fit ? +fit.tau.toFixed(2) : null, r2: fit ? +fit.r2.toFixed(2) : null, laptop: !!breath.laptop,
-    };
-    return { features, score: capped, tel, S0, B0, diag };
-  }
+  const summarizeBreath = (breath) => score('breath', breath);
+  const summarizePupil = (data) => score('pupil', data);
+  const compareTestHistory = (testId, tel, hist, kind = 'laptop') => score('history', { testId, tel, hist, kind });
 
   function framesFromTel(tel) {
     if (!tel) return null;
@@ -1650,18 +1278,7 @@
     return { p: area / n, b: sum / n, ir, ig, ib, ct };
   }
 
-  // Culoare RGB → nuanță (0–360), saturație și luminozitate (0–1), plus un nume aproximativ.
-  function rgbToHsl(r, g, b) {
-    r /= 255; g /= 255; b /= 255;
-    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-    let h = 0, s = 0;
-    if (d > 1e-6) {
-      s = d / (1 - Math.abs(2 * l - 1));
-      h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-      h = (h * 60 + 360) % 360;
-    }
-    return { h, s, l };
-  }
+  // Nume aproximativ pentru culoarea irisului (din nuanță, saturație, luminozitate).
   function eyeColorName(h, s, l) {
     if (l < 0.18) return 'foarte închis';
     const warmBrown = h <= 42 || h >= 335;
@@ -1673,182 +1290,6 @@
     return 'nedefinit';
   }
 
-  // Lumina din încăpere: cât din lumina de pe față vine de la ecran când acesta e alb.
-  // La negru rămâne doar lumina camerei (A); la alb se adaugă ecranul (S). Ponderea ecranului S / (A + S)
-  // nu depinde de expunerea camerei, deci e o măsură directă a cât de luminoasă e încăperea față de ecran.
-  // Reflexul pupilar crește cu logaritmul raportului de lumină, ln((A + S) / A): într-o cameră luminoasă
-  // flash-ul schimbă puțin lumina de pe retină, iar reacția așteptată e proporțional mai mică.
-  const ROOM = {
-    tooBright: 0.12,   // sub 12% din lumină de la ecran: reflexul nu se poate măsura → reluare cu sfaturi
-    levels: [[0.45, 'întunecată'], [0.25, 'normală'], [0.12, 'luminoasă'], [0, 'foarte luminoasă']],
-    fullLnR: 0.7,      // ln(raport) de la care așteptăm reacția completă (ecranul cel puțin dublează lumina)
-    maxOutliers: 0.28, // peste 28% cadre cu pupila „sărită” (gene, ochelari, reflexii) → imagine instabilă
-  };
-  const roomName = (share) => ROOM.levels.find(([v]) => share >= v)[1];
-
-  function summarizePupil(data) {
-    const frames = data.frames || [];
-    const calEnd = data.calEnd ?? PUPIL.calMs;
-    const flashAt = data.flashAt ?? (calEnd + 1000);
-    const darkAt = data.darkAt ?? (flashAt + PUPIL.flashMs);
-    const F = (name, value, score, note, w) => feature(name, value, score, note, w);
-    if (frames.length < 20) {
-      return { score: 0.25, tel: null, p0: 0, b0: 0, flashAt, darkAt, features: [
-        F('Contracția pupilei la lumină', `${frames.length} cadre`, 0.25, 'Prea puține cadre de la cameră.', 0.12)] };
-    }
-    // Pupila: mediană glisantă (elimină cadrele în care pata „curge” peste gene sau dispare o clipă).
-    const pS = despike(frames.map((f) => f.p), 2);
-    const bS = frames.map((f) => f.b);
-    const pick = (arr, t0, t1) => arr.filter((_, i) => frames[i].t >= t0 && frames[i].t < t1);
-    const medIn = (arr, t0, t1, fb) => { const v = pick(arr, t0, t1); return v.length ? median(v) : fb; };
-
-    // Momentele reale în care camera vede flash-ul și întunericul (telefoanele întârzie cadrele cu ~150–250 ms).
-    const bPre = Math.max(1, medIn(bS, flashAt - 700, flashAt, median(bS.slice(0, 12))));
-    const bWhiteRough = medIn(bS, flashAt + 400, darkAt, bPre);
-    const bBlackRough = medIn(bS, darkAt + 300, darkAt + 700, bWhiteRough);
-    const onset = (from, test) => {
-      for (let i = 0; i < frames.length; i++) {
-        if (frames[i].t >= from - 50 && frames[i].t <= from + 500 && test(bS[i])) return frames[i].t;
-      }
-      return from;
-    };
-    const tF = onset(flashAt, (v) => v >= bPre + 0.5 * (bWhiteRough - bPre));
-    const tD = Math.max(tF + 300, onset(darkAt, (v) => v <= bWhiteRough - 0.5 * (bWhiteRough - bBlackRough)));
-    const bWhite = Math.max(1, medIn(bS, tF + 60, tD - 30, bWhiteRough));
-    const bBlack = Math.max(1, medIn(bS, tD + 60, tD + 400, bBlackRough));
-    const screenShare = clamp01((bWhite - bBlack) / bWhite);
-    const lnR = Math.log(bWhite / bBlack);
-    const flashLift = (bWhite - bPre) / bPre;
-    const roomLabel = roomName(screenShare);
-    const expected = clamp01(lnR / ROOM.fullLnR);   // 1 = reacție completă; mai mic în încăperi luminoase
-    // Auto-expunerea care „mănâncă” flash-ul (camera nu a putut fi blocată): luminozitatea scade în timpul flash-ului.
-    const bDrift = Math.abs(medIn(bS, tD - 400, tD - 30, bWhite) - medIn(bS, tF + 60, tF + 300, bWhite)) / bWhite;
-
-    const p0 = Math.max(1e-4, medIn(pS, tF - 650, tF - 30, median(pS.slice(0, 12))));
-    const b0 = bPre;
-    const outliers = frames.filter((f) => f.p > 2.2 * p0 || f.p < 0.3 * p0).length / frames.length;
-    const calB = pick(bS, tF - 650, tF - 30).sort((x, y) => x - y);
-    const calSpread = calB.length > 3 ? (calB[Math.floor(0.9 * (calB.length - 1))] - calB[Math.floor(0.1 * (calB.length - 1))]) / b0 : 0;
-    const pupilFound = p0 > 0.0012 && p0 < 0.112;
-
-    // Pupila în ferestre aliniate la momentele reale. Primele ~90 ms după schimbarea luminii sunt excluse:
-    // acolo apare doar saltul optic instantaneu (reflexia ecranului), reflexul are latență ≥ 200 ms.
-    const pF1 = medIn(pS, tF + 90, tF + 300, p0), pF2 = medIn(pS, tF + 700, tD - 30, pF1);
-    const pD1 = medIn(pS, tD + 90, tD + 300, pF2), pD2 = medIn(pS, tD + 800, tD + 1400, pD1);
-    const conPct = (pF1 - pF2) / p0 * 100;     // contracția treptată la lumină
-    const dilPct = (pD2 - pD1) / p0 * 100;     // dilatarea treptată la întuneric
-    // Reflexia ecranului pe cornee: corneea vie, umedă și curbată reflectă ecranul alb ca o pată luminoasă
-    // chiar în pupilă, deci pata întunecată se micșorează instant, mult mai mult decât crește lumina globală,
-    // și revine instant la negru. O poză mată se luminează doar proporțional (salt mic).
-    const glintStep = (p0 - pF1) / p0;
-    const glintRatio = glintStep * 100 / Math.max(3, flashLift * 100);
-    const glint = glintStep >= 0.2 && glintRatio >= 1.5 && (pD1 - pF2) / p0 >= 0.5 * glintStep;
-
-    // Latența: de la momentul real al flash-ului până la 90% din contracția treptată.
-    let latencyMs = 0;
-    if (conPct >= 3 && !glint) {
-      const target = pF1 - 0.9 * (pF1 - pF2);
-      for (let i = 0; i < frames.length; i++) {
-        if (frames[i].t < tF + 90 || frames[i].t >= tD) continue;
-        if (pS[i] <= target) { latencyMs = Math.round(frames[i].t - tF); break; }
-      }
-    }
-
-    // Profilul ochiului: culoarea irisului (RGB, HSL, cromaticitate normalizată) și contrastul pupilă–iris.
-    const eyeFrames = frames.filter((f) => f.t >= tF - 650 && f.t < tF - 30 && (f.ir || f.ig || f.ib));
-    const eye = eyeFrames.length >= 3 ? (() => {
-      const r = median(eyeFrames.map((f) => f.ir)), g = median(eyeFrames.map((f) => f.ig)), bl = median(eyeFrames.map((f) => f.ib));
-      const hsl = rgbToHsl(r, g, bl);
-      const rgbSum = Math.max(1, r + g + bl);
-      const rad = hsl.h * Math.PI / 180;
-      return {
-        r: Math.round(r), g: Math.round(g), b: Math.round(bl),
-        hue: Math.round(hsl.h), sat: +hsl.s.toFixed(2), lum: +hsl.l.toFixed(2),
-        rg: +((r - g) / rgbSum).toFixed(3), yb: +((0.5 * (r + g) - bl) / rgbSum).toFixed(3),
-        cx: +(hsl.s * Math.cos(rad)).toFixed(3), cy: +(hsl.s * Math.sin(rad)).toFixed(3),
-        contrast: Math.round(median(eyeFrames.map((f) => f.ct || 0))),
-        name: eyeColorName(hsl.h, hsl.s, hsl.l),
-      };
-    })() : null;
-
-    // Pragurile reacției scalate după lumina din încăpere (reacția așteptată).
-    const respLo = Math.max(4, 6 * expected), respHi = Math.max(10, 24 * expected);
-    const diag = {
-      cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0), incapere: roomLabel,
-      lumineEcranPct: Math.round(screenShare * 100), raportLumina: +Math.exp(lnR).toFixed(2), reactieAsteptataPct: Math.round(expected * 100),
-      pragReactie: `${fmt(respLo, 1)}–${fmt(respHi, 1)}%`, modLuminos: expected < 1,
-      cresteLuminaPct: +(flashLift * 100).toFixed(1),
-      intarziereCameraMs: Math.round(tF - flashAt), fluctuatieCalibrarePct: +(calSpread * 100).toFixed(1),
-      cadreInstabilePct: Math.round(outliers * 100), pupilaGasita: pupilFound,
-      contractieTreptata: +conPct.toFixed(1), dilatareTreptata: +dilPct.toFixed(1), latentaMs: latencyMs,
-      reflexieCornee: glint, saltReflexiePct: Math.round(glintStep * 100), derivaExpunereFlash: +(bDrift * 100).toFixed(1),
-      expunereBlocata: !!data.expoLocked, ochi: eye,
-    };
-    const base = { conditions: true, diag, eye, p0, b0, flashAt, darkAt, score: 0, tel: null, features: [] };
-    if (!pupilFound) {
-      return { ...base, message: 'Nu am găsit pupila în centrul imaginii. Ține un ochi deschis în mijlocul imaginii, la ~10–15 cm de cameră, privind drept în lentilă, și reîncearcă.' };
-    }
-    if (screenShare < ROOM.tooBright) {
-      return { ...base, message: `Încăperea e prea luminoasă: ecranul aduce doar ${Math.round(screenShare * 100)}% din lumina de pe ochi, așa că pupila aproape nu are la ce să reacționeze. Stinge sau micșorează lumina (sau stai cu spatele la fereastră / lampă), pune luminozitatea ecranului la maxim, apropie ochiul la ~8–10 cm și reîncearcă. Dacă nu se poate, alege alt test.` };
-    }
-    if (outliers > ROOM.maxOutliers) {
-      return { ...base, message: 'Imaginea pupilei a fost instabilă (gene, ochelari sau reflexii o acoperă des). Scoate ochelarii dacă poți, deschide bine ochiul, ține telefonul nemișcat și reîncearcă.' };
-    }
-
-    // Cu reflexia pe cornee, pata din pupilă e acoperită cât timp ecranul e alb, deci contracția nu se poate
-    // citi; rămâne dilatarea de la întuneric (reflexia dispare) plus reflexia însăși ca dovadă de cornee vie.
-    const resp = glint ? 2 * Math.max(0, dilPct) : conPct + dilPct;
-    const aeFactor = bDrift > 0.08 ? 0.85 : 1;
-    const f = [];
-    const rScore = resp < respLo ? 0.1 : clamp01(0.3 + 0.7 * ramp(resp, respLo, respHi)) * aeFactor;
-    f.push(F('Reacția pupilei (contracție + dilatare)', `${fmt(resp, 1)}%`, rScore,
-      (resp < respLo
-        ? 'Pupila nu a reacționat treptat peste zgomotul camerei — tipic unei imagini plate (poză/ecran).'
-        : 'Pupila s-a schimbat treptat după schimbarea luminii — reflex fiziologic.')
-        + ` Prag adaptat luminii din încăpere: reacție „plină” de la ${fmt(respHi, 0)}%.`
-        + (glint ? ' Contracția e ascunsă de reflexia ecranului, așa că se folosește dilatarea la întuneric.' : '')
-        + (aeFactor < 1 ? ' Camera și-a ajustat singură expunerea în timpul flash-ului (încredere redusă).' : ''), 0.14));
-    const gScore = glint ? clamp01(0.6 + 0.4 * ramp(glintStep, 0.2, 0.5)) : 0.4;
-    f.push(F('Reflexia ecranului pe cornee', glint ? `pupila acoperită ${Math.round(glintStep * 100)}%` : 'nu s-a văzut', gScore,
-      glint ? 'Ecranul alb s-a reflectat instant în pupilă și a dispărut la negru: suprafață curbă și lucioasă, ca o cornee vie.'
-        : 'Reflexia nu a căzut peste pupilă (depinde de unghi); nu contează împotrivă.', 0.04 + 0.10 * (1 - expected)));
-    f.push(F('Contracția pupilei la lumină', glint ? 'ascunsă de reflexie' : `−${Math.max(0, Math.round(conPct))}% pupilă`,
-      glint ? 0.5 : conPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(conPct, 2, Math.max(4, 12 * expected))),
-      glint ? 'Reflexia ecranului acoperă pupila cât timp ecranul e alb.' : conPct < 2 ? 'Nicio contracție treptată după flash.' : 'Pupila s-a micșorat treptat după flash.', 0.04));
-    f.push(F('Dilatare la întuneric', `+${Math.max(0, Math.round(dilPct))}% pupilă`, dilPct < 2 ? 0.2 : clamp01(0.3 + 0.7 * ramp(dilPct, 2, Math.max(4, 12 * expected))),
-      dilPct < 2 ? 'Nicio dilatare treptată după stingerea ecranului.' : 'Pupila s-a lărgit treptat după ce ecranul s-a stins.', 0.04));
-    const latOk = latencyMs >= 140 && latencyMs <= 1100;
-    f.push(F('Latență umană', latencyMs ? `${latencyMs} ms` : 'n/a', latencyMs ? (latOk ? 1 : 0.4) : 0.4,
-      !latencyMs ? 'Contracție prea mică (sau ascunsă) pentru a măsura latența.' : latOk ? 'Întârziere între flash și contracție, specifică reflexului uman.' : 'Latență în afara intervalului fiziologic.', 0.04));
-    f.push(F('Lumina din încăpere', `${roomLabel} · ecranul ${Math.round(screenShare * 100)}%`, 1,
-      `Ecranul alb a adus ${Math.round(screenShare * 100)}% din lumina de pe ochi (lumina a crescut de ${fmt(Math.exp(lnR), 2)}×). `
-        + (expected < 1 ? `Reacția așteptată e ~${Math.round(expected * 100)}% din cea dintr-o cameră întunecată, iar pragurile s-au scalat la fel.` : 'Condiții bune: se cere reacția completă.'), 0));
-    if (eye) f.push(F('Profilul ochiului', `${eye.name} · contrast ${eye.contrast}`, 1,
-      `Culoarea irisului rgb(${eye.r}, ${eye.g}, ${eye.b}), nuanță ${eye.hue}°. Se compară cu testele tale anterioare (lumina și camera o pot modifica ușor).`, 0));
-
-    let wsum = 0, ssum = 0;
-    for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
-    const score = wsum ? ssum / wsum : 0;
-    const tel = {
-      constrictPct: glint ? 0 : Math.max(0, Math.round(conPct)),
-      latencyMs,
-      dilatePct: Math.max(0, Math.round(dilPct)),
-      flat: resp < respLo,
-      irisHue: eye ? eye.hue : null,
-      irisSat: eye ? Math.round(eye.sat * 100) : null,
-      irisLum: eye ? Math.round(eye.lum * 100) : null,
-      irisCx: eye ? eye.cx : null,
-      irisCy: eye ? eye.cy : null,
-      irisR: eye ? eye.r : null,
-      irisG: eye ? eye.g : null,
-      irisB: eye ? eye.b : null,
-      eyeName: eye ? eye.name : null,
-      eyeContrast: eye ? eye.contrast : null,
-      room: roomLabel,
-      screenPct: Math.round(screenShare * 100),
-    };
-    return { score, tel, eye, p0, b0, flashAt, darkAt, features: f, diag };
-  }
 
   function drawPupilChart(canvas, frames, flashAt, darkAt, p0) {
     if (!canvas || !p0) return;
@@ -2234,7 +1675,6 @@
       ...(data.prompts ? analyzePrompts(data.prompts, data.hasGyro) : []),
       ...(data.taps ? analyzeTaps(data.taps, env) : []),
       ...(data.draw ? analyzeDraw(data.draw, env) : []),
-      ...(data.breath ? analyzeBreath(data.breath) : []),
       ...(data.still ? [feature('Mediu', env.moving ? 'vehicul / mers detectat' : 'calm', env.moving ? 0.5 : 1,
         `vibrații ${fmt(env.vib, 2)} m/s² · balans ${fmt(env.sway, 2)} m/s²`, 0)] : []),
     ];
@@ -2522,105 +1962,14 @@
       { k: 'eyeContrast', label: 'Contrastul pupilă–iris', unit: '', d: 0, rel: 0.35, abs: 12 },
     ],
   };
-  const circDiff = (a, b) => ((a - b + 540) % 360) - 180;
-  function circStats(vals) {
-    const r = Math.PI / 180;
-    const mean = (Math.atan2(avg(vals.map((v) => Math.sin(v * r))), avg(vals.map((v) => Math.cos(v * r)))) / r + 360) % 360;
-    const sd = Math.sqrt(avg(vals.map((v) => circDiff(v, mean) ** 2)));
-    return { mean, sd };
-  }
-  function extractEyeVec(sample) {
-    if (!sample) return null;
-    const h = sample.irisHue ?? sample.hue;
-    if (h == null || !Number.isFinite(h)) return null;
-    const sat = sample.irisSat != null ? sample.irisSat / 100 : (sample.sat != null ? sample.sat : 0.14);
-    const lum = sample.irisLum != null ? sample.irisLum / 100 : (sample.lum != null ? sample.lum : 0.48);
-    const rad = h * Math.PI / 180;
-    const cx = sample.irisCx != null ? sample.irisCx : sat * Math.cos(rad);
-    const cy = sample.irisCy != null ? sample.irisCy : sat * Math.sin(rad);
-    const name = sample.eyeName || sample.name || eyeColorName(h, sat, lum);
-    return { hue: Math.round(h), sat, lum, cx, cy, name, r: sample.irisR ?? sample.r ?? null, g: sample.irisG ?? sample.g ?? null, b: sample.irisB ?? sample.b ?? null };
-  }
-  function compareEyeColor(curSample, histSamples) {
-    const cur = extractEyeVec(curSample);
-    const past = (histSamples || []).map(extractEyeVec).filter(Boolean);
-    if (!cur || !past.length) return null;
-    const meanCx = avg(past.map((p) => p.cx));
-    const meanCy = avg(past.map((p) => p.cy));
-    const meanHue = Math.round(circStats(past.map((p) => p.hue)).mean);
-    const meanSat = avg(past.map((p) => p.sat));
-    const meanLum = avg(past.map((p) => p.lum));
-    const chromaDist = Math.hypot(cur.cx - meanCx, cur.cy - meanCy);
-    const hueDiff = Math.abs(circDiff(cur.hue, meanHue));
-    const pastName = eyeColorName(meanHue, meanSat, meanLum);
-    const vividShift = cur.sat >= 0.10 && meanSat >= 0.10 && hueDiff > 45;
-    const mismatch = chromaDist > 0.22 || (vividShift && chromaDist > 0.15);
-    const slight = !mismatch && (chromaDist > 0.14 || (cur.sat >= 0.12 && meanSat >= 0.12 && hueDiff > 32));
-    const score = mismatch ? 0.05 : slight ? 0.65 : 1.0;
-    const note = mismatch
-      ? `Culoarea irisului diferă puternic de istoricul tău (acum: ${cur.name} · ${cur.hue}°, în trecut: ${pastName} · ${meanHue}°). Posibil alt om sau o poză.`
-      : slight
-        ? `Culoarea irisului (${cur.name} · ${cur.hue}°) e apropiată de istoric (${pastName} · ${meanHue}°), cu o mică diferență de lumină ambientală.`
-        : `Aceeași culoare a irisului ca în testele trecute (${cur.name} · ${cur.hue}° vs. istoric ${pastName} · ${meanHue}°).`;
-    return {
-      cur, pastName, meanHue, meanSat, chromaDist: +chromaDist.toFixed(3), hueDiff: Math.round(hueDiff),
-      mismatch, slight, score,
-      feature: feature('Culoarea irisului (față de istoric)', mismatch ? `${cur.name} ≠ ${pastName}` : `${cur.name} ≈ ${pastName}`, score, note, 0),
-    };
-  }
-  function compareTestHistory(testId, curTel, histSamples, kind = 'laptop') {
-    const defs = HIST_METRICS[testId];
-    if (!defs || !curTel) return null;
-    const hist = (histSamples || []).slice(-10);
-    const where = kind === 'phone' ? 'pe telefon' : 'pe laptop';
-    if (!hist.length) {
-      return {
-        hasPast: false, ready: false, n: 0, kind, rows: [], eyeCmp: null, suspicious: false, eyeMismatch: false,
-        feature: feature('Comparație cu testele tale', 'primul test', 0.85,
-          `Acesta este primul tău test de acest tip ${where}. Rezultatul a fost salvat ca reper pentru testele viitoare.`),
-      };
-    }
-    const rows = [];
-    for (const d of defs) {
-      const vals = hist.map((h) => h[d.k]).filter((v) => v != null && Number.isFinite(v));
-      const cur = curTel[d.k];
-      if (cur == null || !Number.isFinite(cur) || !vals.length) continue;
-      if (!d.circular && d.k === 'latencyMs' && cur === 0) continue;
-      const st = d.circular ? circStats(vals) : { mean: avg(vals), sd: Math.sqrt(avg(vals.map((x) => (x - avg(vals)) ** 2))) };
-      const floor = Math.max(d.abs || 0, (d.rel || 0) * Math.abs(st.mean));
-      const diff = d.circular ? circDiff(cur, st.mean) : cur - st.mean;
-      rows.push({ ...d, cur, mean: st.mean, z: diff / Math.max(st.sd, floor) });
-    }
-    const strong = rows.filter((r) => Math.abs(r.z) > 3).length;
-    const meanZ = rows.length ? avg(rows.map((r) => Math.min(Math.abs(r.z), 5))) : 0;
-    const eyeCmp = testId === 'iris' ? compareEyeColor(curTel, hist) : null;
-    const eyeMismatch = !!(eyeCmp && eyeCmp.mismatch);
-    const behavioralSusp = hist.length >= 2 && rows.length >= 2 && (strong >= 2 || meanZ > 2.5 || (strong >= 1 && meanZ > 1.8));
-    const suspicious = behavioralSusp || eyeMismatch;
-    const dev = rows.filter((r) => Math.abs(r.z) > 2).map((r) => `${r.label.toLowerCase()} ${fmt(r.cur, r.d)}${r.unit} (în trecut ${fmt(r.mean, r.d)}${r.unit})`);
-    const score = eyeMismatch ? 0.1 : suspicious ? 0.15 : meanZ < 1.3 ? 1 : 0.78;
-    const note = eyeMismatch
-      ? eyeCmp.feature.note
-      : suspicious
-        ? `Diferă mult față de ultimele ${hist.length} ${hist.length === 1 ? 'test' : 'teste'} ${where}: ${dev.join(', ')}.`
-        : dev.length
-          ? `Comparat cu ${hist.length} ${hist.length === 1 ? 'test anterior' : 'teste anterioare'} ${where}; mici variații: ${dev.join(', ')}.`
-          : `Consecvent cu ultimele ${hist.length} ${hist.length === 1 ? 'test' : 'teste'} ${where} (abatere medie ${fmt(meanZ, 1)}σ).`;
-    return {
-      hasPast: true, ready: hist.length >= 2 || eyeMismatch, n: hist.length, kind, rows, strong, meanZ,
-      suspicious, eyeMismatch, eyeCmp,
-      feature: feature('Comparație cu testele tale', `${fmt(meanZ, 1)}σ · ${hist.length} ${hist.length === 1 ? 'test' : 'teste'}`, score, note),
-    };
-  }
-
   root.CC = {
     cryptoReady, randomToken, makeCode, verifyCode, parseCode, packTel, unpackTel, BREATH, CODE,
     getAmbient, envFrom, ambientFactors, describeEnv, DEFAULT_ENV,
     TESTS, readyTests, activeTests, pickNextTest, pickRandomTest, testById, isTestActive, setTestActive,
-    TEST_GUIDES, renderTestGuide, compareTestHistory, compareEyeColor, HIST_METRICS, eyeColorName,
+    TEST_GUIDES, renderTestGuide, compareTestHistory, HIST_METRICS, eyeColorName, score,
     CAPS, capsList, missingRequired, deviceTag,
     PROMPTS, PROMPT, pickPrompts, makeShape, nonceDelayMs,
-    analyzeEnv, analyzeTaps, analyzeDraw, analyzeBreath, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,
+    analyzeEnv, analyzeTaps, analyzeDraw, summarizeBreath, framesFromTel, drawBreathChart, analyzeBody,
     runBreathCapture, runPupilCapture, summarizePupil, drawPupilChart,
     synthPupilHuman: () => synthPupil('human'), synthPupilStatic: () => synthPupil('static'), synthPupilUnsure: () => synthPupil('unsure'),
     synthPupilBright: () => synthPupil('bright'), synthPupilBrightStatic: () => synthPupil('brightStatic'),
