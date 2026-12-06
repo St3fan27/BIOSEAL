@@ -58,6 +58,7 @@
       for (let i = 0; i < 4; i++) {
         const c = document.createElement('input');
         c.className = 'code-cell';
+        c.placeholder = ' ';
         c.maxLength = 1;
         c.autocomplete = 'off';
         c.spellcheck = false;
@@ -150,50 +151,6 @@
     dc.addEventListener('click', trip);
     setTimeout(trip, 1100);
     decodeText(document.getElementById('hero-sub'), null, 700);
-  }
-
-  // ---------- Micro-parallax + ochiul care urmărește cursorul + butoane magnetice ----------
-  function initPointerFx() {
-    if (reduceMotion() || !matchMedia('(pointer: fine)').matches) return;
-    let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
-    const rootEl = document.documentElement;
-    const tick = () => {
-      raf = 0;
-      if (measuring()) { rootEl.style.setProperty('--mx', '0'); rootEl.style.setProperty('--my', '0'); return; }
-      cx += (tx - cx) * 0.14; cy += (ty - cy) * 0.14;
-      rootEl.style.setProperty('--mx', cx.toFixed(3));
-      rootEl.style.setProperty('--my', cy.toFixed(3));
-      if (Math.abs(tx - cx) > 0.002 || Math.abs(ty - cy) > 0.002) raf = requestAnimationFrame(tick);
-    };
-    addEventListener('pointermove', (e) => {
-      if (measuring()) return;
-      tx = (e.clientX / innerWidth) * 2 - 1;
-      ty = (e.clientY / innerHeight) * 2 - 1;
-      const eye = document.querySelector('.eye-2080');
-      if (eye && eye.offsetParent) {
-        const r = eye.getBoundingClientRect();
-        const ex = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (innerWidth / 2)));
-        const ey = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (innerHeight / 2)));
-        eye.style.setProperty('--ex', ex.toFixed(3));
-        eye.style.setProperty('--ey', ey.toFixed(3));
-      }
-      if (!raf) raf = requestAnimationFrame(tick);
-    }, { passive: true });
-
-    // Butoane magnetice (delegat, ca să meargă și pentru butoane create mai târziu)
-    document.addEventListener('pointermove', (e) => {
-      const btn = e.target.closest && e.target.closest('.mag, .b3-go');
-      if (!btn || measuring() || btn.disabled) return;
-      const r = btn.getBoundingClientRect();
-      const dx = (e.clientX - (r.left + r.width / 2)) * 0.18;
-      const dy = (e.clientY - (r.top + r.height / 2)) * 0.24;
-      btn.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-      btn.dataset.magOn = '1';
-    }, { passive: true });
-    document.addEventListener('pointerout', (e) => {
-      const btn = e.target.closest && e.target.closest('[data-mag-on]');
-      if (btn && !btn.contains(e.relatedTarget)) { btn.style.transform = ''; delete btn.dataset.magOn; }
-    });
   }
 
   // ---------- Semnătura sonoră: DOAR la verdict, după ce senzorii sunt închiși ----------
@@ -329,7 +286,6 @@
   function init() {
     document.querySelectorAll('input.code-input').forEach(upgradeCodeInput);
     initDeadCaptcha();
-    initPointerFx();
     initSoundChip();
     refreshSensorPills();
   }

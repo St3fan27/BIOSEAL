@@ -29,43 +29,37 @@
     <!-- INTRO + PROFIL -->
     <!-- CONECTARE -->
     <section id="s-login" class="screen active">
-      <div class="hero-2080" id="hero-2080">
-        <div class="jp-tag" aria-hidden="true">人間ですか</div>
-        <div class="eyebrow">Hackathon 2080 · Protocol biometric</div>
-        <div class="eye-2080" aria-hidden="true">
-          <svg viewBox="0 0 240 100">
-            <defs>
-              <clipPath id="eye-clip"><path d="M8 50 Q120 -16 232 50 Q120 116 8 50Z"/></clipPath>
-              <radialGradient id="eye-iris-g" cx="50%" cy="50%" r="50%">
-                <stop offset="0" stop-color="#ffd27a"/><stop offset=".38" stop-color="#ff9f1c"/>
-                <stop offset=".72" stop-color="#2aa8a0"/><stop offset="1" stop-color="#0b3b44"/>
-              </radialGradient>
-            </defs>
-            <path d="M8 50 Q120 -16 232 50 Q120 116 8 50Z" fill="#0b1118" stroke="rgba(63,224,255,.28)" stroke-width="1"/>
-            <g clip-path="url(#eye-clip)">
-              <g class="eye-iris">
-                <circle cx="120" cy="50" r="31" fill="url(#eye-iris-g)"/>
-                <circle cx="120" cy="50" r="31" fill="none" stroke="#06232a" stroke-width="2"/>
-                <circle class="eye-pupil" cx="120" cy="50" r="12" fill="#030507"/>
-                <circle cx="112" cy="42" r="3.2" fill="#fff" opacity=".9"/>
-              </g>
-            </g>
-            <circle class="eye-reticle" cx="120" cy="50" r="44" fill="none" stroke="rgba(63,224,255,.55)" stroke-width=".8" stroke-dasharray="3 5"/>
-            <path d="M120 2v8M120 90v8M70 50h-8M178 50h-8" stroke="rgba(63,224,255,.7)" stroke-width="1"/>
-            <path d="M84 18h-8v8M156 18h8v8M84 82h-8v-8M156 82h8v-8" fill="none" stroke="#3fe0ff" stroke-width="1.2"/>
-          </svg>
-          <div class="eye-callout">Analiză iris<b>răspuns empatic…?</b></div>
+      <div class="lx">
+        <div class="lx-stage" id="lx-stage" aria-hidden="true"></div>
+        <div class="lx-panel">
+          <form class="lx-card" id="lx-form" novalidate>
+            <div class="lx-tabs" role="tablist">
+              <button type="button" class="lx-tab on" data-mode="login" role="tab" aria-selected="true">Conectare</button>
+              <button type="button" class="lx-tab" data-mode="create" role="tab" aria-selected="false">Creare cont</button>
+            </div>
+            <h1 class="lx-title" id="lx-title">Bine ai revenit</h1>
+            <p class="lx-sub" id="lx-sub">Introdu datele contului pentru verificare.</p>
+            <label class="lx-field"><span>Utilizator</span>
+              <input id="lx-user" class="lx-input" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="ex: tavi" required>
+            </label>
+            <label class="lx-field"><span>Parolă</span>
+              <input id="lx-pw" class="lx-input" type="password" autocomplete="current-password" placeholder="••••••••" required>
+            </label>
+            <label class="lx-field" id="lx-pw2-wrap" hidden><span>Confirmă parola</span>
+              <input id="lx-pw2" class="lx-input" type="password" autocomplete="new-password" placeholder="••••••••">
+            </label>
+            <div class="lx-row" id="lx-forgot-row"><button type="button" class="lx-link" id="lx-forgot">Ai uitat parola?</button></div>
+            <p class="lx-msg" id="lx-msg" role="alert"></p>
+            <button type="submit" class="lx-submit" id="lx-submit"><span>Verificare client</span></button>
+            <p class="lx-note" id="lx-note">Conexiune verificată biometric · datele rămân pe acest dispozitiv</p>
+          </form>
         </div>
-        <h1 class="display-2080">EȘTI <span class="neon-uman">UMAN?</span></h1>
-        <p class="hero-sub" id="hero-sub">CAPTCHA a murit · Dovedește-o altfel</p>
-        <button type="button" class="dead-captcha" id="dead-captcha" aria-label="Căsuța clasică Nu sunt un robot">
-          <span class="dc-box" aria-hidden="true"></span>
-          <span class="dc-txt"><span>Nu sunt un robot</span><small>Și mașinile bifează căsuța. Testul nu mai separă oamenii de AI.</small></span>
-          <span class="dc-stamp" id="dc-stamp">RESPINS · AI 0.04 s</span>
-          <span class="dc-cursor" aria-hidden="true"></span>
-        </button>
+        <aside class="lx-corner">
+          <div class="lx-service"><span id="lx-service-name">Verificare client</span></div>
+          <p class="lx-motto">Software-ul poate fi imitat. Termodinamica și biologia nu.</p>
+          <p class="lx-about">Curios? <a href="despre.html" id="lx-about-link">Despre noi →</a></p>
+        </aside>
       </div>
-      <div class="login-wrap" id="login-root"></div>
     </section>
 
     <section id="s-intro" class="screen">
@@ -75,7 +69,10 @@
         <h1>Leagă-ți telefonul</h1>
         <p class="lead">Telefonul dovedește că în spatele contului e un om real printr-un singur test rapid: aburirea camerei (~15 secunde).</p>
         <div class="link-hero">
-          <div class="qr-box qr-xl" id="pair-qr"></div>
+          <div class="qr-col">
+            <div class="qr-box qr-xl" id="pair-qr"></div>
+            <div class="pair-status"><i></i>Aștept telefonul…</div>
+          </div>
           <div class="link-side">
             <ol class="steps-big">
               <li><span><b>Scanează</b> codul cu camera telefonului.</span></li>
@@ -107,7 +104,10 @@
         <h1>Verifică-ți telefonul</h1>
         <p class="lead">Din când în când verificăm că telefonul legat e tot același printr-un singur test din ciclu (~15 secunde).</p>
         <div class="link-hero">
-          <div class="qr-box qr-xl" id="check-qr"></div>
+          <div class="qr-col">
+            <div class="qr-box qr-xl" id="check-qr"></div>
+            <div class="pair-status"><i></i>Aștept telefonul legat…</div>
+          </div>
           <div class="link-side">
             <ol class="steps-big">
               <li><span><b>Scanează</b> codul cu telefonul legat.</span></li>
@@ -198,9 +198,9 @@
 
       <div id="b-ready">
         <div class="ready-strip" id="sensor-ready" aria-label="Starea senzorilor">
-          <span class="r-pill" data-s="cam"><i></i>CAMERĂ <b>—</b></span>
-          <span class="r-pill" data-s="mic"><i></i>MICROFON <b>—</b></span>
-          <span class="r-pill" data-s="lux"><i></i>LUMINĂ <b>—</b></span>
+          <span class="r-pill" data-s="cam"><i></i>Cameră <b>—</b></span>
+          <span class="r-pill" data-s="mic"><i></i>Microfon <b>—</b></span>
+          <span class="r-pill" data-s="lux"><i></i>Lumină <b>—</b></span>
         </div>
         <div class="test-guide" id="b-guide"></div>
         <div class="breath-tip" id="b-tip" hidden></div>

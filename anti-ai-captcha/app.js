@@ -218,6 +218,98 @@ function enterAccount(user) {
   show('intro');
   if (pendingAdminAction) { runAdminAction(pendingAdminAction); pendingAdminAction = null; }
 }
+// ---------- Ecranul de conectare: formular + portretul cyborgului ----------
+let lxMode = 'login', lxPortrait = null, lxBusy = false, introNext = false;
+function lxSetMode(mode) {
+  lxMode = mode;
+  document.querySelectorAll('.lx-tab').forEach((b) => { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  const create = mode === 'create';
+  $('#lx-title').textContent = create ? 'Creează un cont' : 'Bine ai revenit';
+  $('#lx-sub').textContent = create ? 'Contul păstrează reputația, istoricul testelor și telefonul legat.' : 'Introdu datele contului pentru verificare.';
+  $('#lx-pw2-wrap').hidden = !create;
+  $('#lx-forgot-row').hidden = create;
+  $('#lx-pw').autocomplete = create ? 'new-password' : 'current-password';
+  $('#lx-submit').firstChild.textContent = create ? 'Creează contul' : 'Verificare client';
+  lxMsg('');
+}
+function lxMsg(text, kind = 'bad') {
+  const m = $('#lx-msg');
+  m.textContent = text || '';
+  m.className = 'lx-msg ' + (text ? kind : '');
+  if (text && kind === 'bad') { const c = $('#lx-form'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); }
+}
+function lxMountPortrait() {
+  if (lxPortrait || !window.Body3D || !Body3D.mountPortrait) return;
+  lxPortrait = Body3D.mountPortrait($('#lx-stage'));
+}
+function initLoginScreen() {
+  lxSetMode('login');
+  $('#lx-pw').value = '';
+  $('#lx-pw2').value = '';
+  document.body.classList.remove('lx-leaving');
+  if (window.Body3D) lxMountPortrait();
+  else window.addEventListener('body3d-ready', lxMountPortrait, { once: true });
+  setTimeout(() => { if (document.body.classList.contains('login-mode')) $('#lx-user').focus(); }, 400);
+}
+async function lxSubmit(e) {
+  e.preventDefault();
+  if (lxBusy) return;
+  const user = Auth.normUser($('#lx-user').value);
+  const pw = $('#lx-pw').value;
+  const btn = $('#lx-submit');
+  if (!user || !pw) { lxMsg('Completează utilizatorul și parola.'); return; }
+  lxBusy = true;
+  btn.disabled = true;
+  btn.classList.add('busy');
+  try {
+    if (lxMode === 'create') {
+      const err = Auth.validateNew(user, pw, $('#lx-pw2').value);
+      if (err) { lxMsg(err); return; }
+      await Auth.create(user, pw);
+    } else {
+      const r = await Auth.verify(user, pw);
+      if (!r.ok) { lxMsg(r.msg); $('#lx-pw').select(); return; }
+    }
+    Auth.login(user);
+    lxMsg('');
+    await lxTransition(user);
+  } finally {
+    lxBusy = false;
+    btn.disabled = false;
+    btn.classList.remove('busy');
+  }
+}
+// Tranziția: formularul pleacă, portretul face zoom out până la manechinul întreg,
+// apoi pagina cu manechinul apare peste el.
+async function lxTransition(user) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!lxPortrait || reduce || Auth.viewOnly(user)) { lxDisposePortrait(); enterAccount(user); return; }
+  document.body.classList.add('lx-leaving');
+  await lxPortrait.zoomOut(1.7);
+  introNext = true;
+  const stage = $('#lx-stage');
+  // scena rămâne deasupra cât apare pagina nouă, apoi se stinge
+  stage.classList.add('lx-handoff');
+  document.body.appendChild(stage);
+  enterAccount(user);
+  // scena de conectare se așază exact peste scena manechinului: același cadru, apoi se stinge
+  const target = $('#home-ready').hidden ? null : $('#body-stage');
+  if (target) {
+    const r = target.getBoundingClientRect();
+    Object.assign(stage.style, { inset: 'auto', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  }
+  setTimeout(() => { introNext = false; }, 1500);
+  document.body.classList.remove('lx-leaving');
+  requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.add('lx-fade')));
+  setTimeout(() => { lxDisposePortrait(); stage.classList.remove('lx-handoff', 'lx-fade'); stage.removeAttribute('style'); $('#s-login .lx').prepend(stage); }, 900);
+}
+function lxDisposePortrait() {
+  if (lxPortrait) { lxPortrait.dispose(); lxPortrait = null; }
+}
+$('#lx-form').addEventListener('submit', lxSubmit);
+document.querySelectorAll('.lx-tab').forEach((b) => b.addEventListener('click', () => lxSetMode(b.dataset.mode)));
+$('#lx-forgot').addEventListener('click', () => lxMsg('Parola nu poate fi recuperată: pe dispozitiv rămâne doar un hash. Cere unui administrator să-ți reseteze contul.', 'info'));
+
 function showLogin() {
   cancelAnimationFrame(raf);
   currentUser = null;
@@ -226,17 +318,7 @@ function showLogin() {
   $('#rep-chip').hidden = true;
   $('#admin-link').hidden = true;
   setNotice(null);
-  Auth.renderLogin($('#login-root'), {
-    title: 'Conectează-te la cont',
-    subtitle: 'Reputația, istoricul și telefonul legat țin de cont. Alege-l și introdu parola.',
-    meta: (a) => {
-      const p = a.profile;
-      if (!p) return 'cont nou, fără teste';
-      const tier = tierOf(p.rep || 0);
-      return `${tier.name} · ${Math.round(p.rep || 0)} reputație · ${(p.history || []).length} teste${p.phone ? ' · 📱 telefon legat' : ''}`;
-    },
-    onLogin: enterAccount,
-  });
+  initLoginScreen();
   show('login');
 }
 const clock = () => Date.now() + profile.timeOffset; // timeOffset = „avansează timpul” pentru demo
@@ -410,6 +492,8 @@ const SCAN_SCREENS = new Set(['breath', 'result', 'phone', 'type', 'dilemma', 'b
 function show(name) {
   document.querySelectorAll('.screen').forEach((el) => el.classList.toggle('active', el.id === 's-' + name));
   document.body.classList.toggle('scan', SCAN_SCREENS.has(name));
+  document.body.classList.toggle('login-mode', name === 'login');
+  syncProMode(name);
   document.body.classList.toggle('home-full', name === 'intro' && !$('#home-ready').hidden);
   const screen = name === 'breath' && state.attempts && state.attempts.length > 0 ? 'confirm' : name;
   const inTest = screen in STEP_OF || screen === 'confirm';
@@ -424,6 +508,14 @@ function show(name) {
     li.classList.toggle('skipped', skipped);
   });
   window.scrollTo({ top: 0 });
+}
+// Stilul „pro” (luminos, sobru): conectarea și ecranele de legare / verificare a telefonului.
+let shownScreen = 'login';
+function syncProMode(name) {
+  if (name) shownScreen = name;
+  // tot ce e în index în afară de manechin (care are propriul stil întunecat)
+  const mannequin = shownScreen === 'intro' && !$('#home-ready').hidden;
+  document.body.classList.toggle('pro', !mannequin);
 }
 function setNotice(text, kind = 'warn') {
   const n = $('#notice');
@@ -2117,6 +2209,7 @@ function renderChrome() {
   $('#home-link').hidden = !needLink;
   $('#home-check').hidden = !needCheck;
   $('#home-ready').hidden = needLink || needCheck;
+  syncProMode();
   // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
   $('#skip-wrap').hidden = true;
   $('#check-skip-wrap').hidden = true;
@@ -2288,8 +2381,10 @@ function renderBody(focusZone) {
     const data = bodyData();
     if (body3d) body3d.update(data);
     else {
+      const wasIntro = introNext;
+      introNext = false;
       body3d = Body3D.mount(host, data, {
-        onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(),
+        onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(), intro: wasIntro,
         primary: { label: '▶ Începe verificarea', onClick: () => startTest() },
         onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
       });
