@@ -670,7 +670,8 @@ const CC = (function () {
   // Reflexul pupilar crește cu logaritmul raportului de lumină, ln((A + S) / A): într-o cameră luminoasă
   // flash-ul schimbă puțin lumina de pe retină, iar reacția așteptată e proporțional mai mică.
   const ROOM = {
-    tooBright: 0.12,   // sub 12% din lumină de la ecran: reflexul nu se poate măsura → reluare cu sfaturi
+    tooBright: 0.08,   // sub 8% din lumină de la ecran: reflexul nu se poate măsura → reluare cu sfaturi
+    brightExpected: 0.5, // reacție așteptată sub 50% = încăpere luminoasă: reflexia corneei devine dovada principală
     levels: [[0.45, 'întunecată'], [0.25, 'normală'], [0.12, 'luminoasă'], [0, 'foarte luminoasă']],
     fullLnR: 0.7,      // ln(raport) de la care așteptăm reacția completă (ecranul cel puțin dublează lumina)
     maxOutliers: 0.28, // peste 28% cadre cu pupila „sărită” (gene, ochelari, reflexii) → imagine instabilă
@@ -764,11 +765,15 @@ const CC = (function () {
     })() : null;
 
     // Pragurile reacției scalate după lumina din încăpere (reacția așteptată).
-    const respLo = Math.max(4, 6 * expected), respHi = Math.max(10, 24 * expected);
+    // În încăperi luminoase (scena, birouri) pupila e deja strânsă, deci reflexul e mic chiar la oameni:
+    // date reale 5–6 dec., ecranul 14–22% din lumină → contracție 0–1%. Coborâm pragurile la nivelul zgomotului
+    // camerei și ne bazăm pe reflexia ecranului în corneea vie (o poză mată nu o are).
+    const bright = expected < ROOM.brightExpected;
+    const respLo = bright ? 3 : Math.max(4, 6 * expected), respHi = bright ? 8 : Math.max(10, 24 * expected);
     const diag = {
       cadre: frames.length, pupila0: +(p0 * 100).toFixed(2), luminozitate0: Math.round(b0), incapere: roomLabel,
       lumineEcranPct: Math.round(screenShare * 100), raportLumina: +Math.exp(lnR).toFixed(2), reactieAsteptataPct: Math.round(expected * 100),
-      pragReactie: `${fmt(respLo, 1)}–${fmt(respHi, 1)}%`, modLuminos: expected < 1,
+      pragReactie: `${fmt(respLo, 1)}–${fmt(respHi, 1)}%`, modLuminos: expected < 1, incapereLuminoasa: bright,
       cresteLuminaPct: +(flashLift * 100).toFixed(1),
       intarziereCameraMs: Math.round(tF - flashAt), fluctuatieCalibrarePct: +(calSpread * 100).toFixed(1),
       cadreInstabilePct: Math.round(outliers * 100), pupilaGasita: pupilFound,
@@ -820,7 +825,20 @@ const CC = (function () {
 
     let wsum = 0, ssum = 0;
     for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
-    const score = wsum ? ssum / wsum : 0;
+    let score = wsum ? ssum / wsum : 0;
+    if (bright && glint) {
+      // Lumină puternică + reflexia ecranului pe cornee (apare instant la alb și dispare la negru): suprafață curbă,
+      // umedă, ca un ochi viu. Reflexul pupilei e prea mic aici ca să-l cerem, deci reflexia e suficientă pentru „om”.
+      const floor = 0.72 + 0.12 * ramp(glintStep, 0.2, 0.5);
+      if (score < floor) {
+        score = floor;
+        f.push(F('Mod încăpere luminoasă', 'reflexia corneei decide', 1, 'În lumină puternică pupila e deja strânsă și abia reacționează; reflexia ecranului pe corneea vie e dovada principală.', 0));
+      }
+    } else if (bright && resp < respLo && p0 >= ROOM.smallPupil) {
+      // Lumină puternică, fără reflexie și fără reacție: nu putem distinge un ochi de o poză. Nu acuzăm: cerem reluarea.
+      diag.faraReactieInLumina = true;
+      return { ...base, message: 'Încăperea e foarte luminoasă și n-am putut vedea nici reacția pupilei, nici reflexia ecranului în ochi. Pune ecranul la luminozitate maximă, apropie ochiul la ~8–10 cm, privește drept în lentilă (reflexia ecranului trebuie să cadă în pupilă) și reîncearcă. Dacă se poate, stai cu spatele la sursa de lumină.' };
+    }
     // Pupilă mică în imagine (sub ~1,2% din zona centrală, adică o rază de ~8 px): ochi prea departe de cameră sau
     // pupilă deja strânsă de o încăpere luminoasă. Un pixel de margine schimbă atunci suprafața cu zeci de procente,
     // deci zgomotul acoperă reflexul. Date reale (5–6 dec., telefon, încăperi luminoase): trei oameni cu pupila de
