@@ -9,6 +9,12 @@
    Toate scorurile de semnal sunt 0..1 = „cât de uman pare”.
    ============================================================ */
 
+// Cererea de la DB Vault contează doar pe adresa la care trimite banca (index.html?from=bank).
+// Deschisă direct (/), aplicația uită o cerere rămasă în tab, ca să nu apară pe ecranul de conectare și pe profil.
+try {
+  if (new URLSearchParams(location.search).get('from') !== 'bank') sessionStorage.removeItem('cc-bank-gate');
+} catch { /* fără sessionStorage */ }
+
 // ---------- Configurare test ----------
 const PHRASE = 'sunt un om viu, doar am dormit puțin';
 const INTEGRITY_PHRASES = [
