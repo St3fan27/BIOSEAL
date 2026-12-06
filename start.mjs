@@ -8,7 +8,7 @@
    folosită de conturi. Laptopul își face o autoritate de certificare locală;
    telefonul o instalează o dată de la http://IP:8080 și avertismentul dispare.
    Opțiuni: --port 8443   --no-open   --qr (deschide pagina cu QR în loc de aplicație)
-            --page bank.html (deschide altă pagină a aplicației, de ex. demo-ul bancar)
+            --page bd (deschide altă pagină a aplicației, de ex. demo-ul bancar DB Vault)
    Pe Windows se poate porni și cu dublu-click pe start.bat.
    Ctrl+C (sau închiderea acestei ferestre) oprește serverul.
    ============================================================ */
@@ -176,6 +176,7 @@ function handler(req, res) {
   try { p = decodeURIComponent(new URL(req.url, 'https://x').pathname); } catch { res.writeHead(400).end(); return; }
   if (p === '/ca.crt') return sendCA(res);
   if (p === '/api/dataset') return localDataset(req, res);
+  if (p === '/bd' || p === '/bd/') p = '/bank.html'; // aceeași adresă ca pe Vercel pentru demo-ul DB Vault
   if (p.endsWith('/')) p += 'index.html';
   // Fișierele ascunse (.env, .vercel, .gitignore …) nu se servesc niciodată.
   if (p.split('/').some((seg) => seg.startsWith('.'))) { res.writeHead(404).end('404'); return; }
