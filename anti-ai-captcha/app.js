@@ -225,11 +225,11 @@ function lxSetMode(mode) {
   document.querySelectorAll('.lx-tab').forEach((b) => { const on = b.dataset.mode === mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   const create = mode === 'create';
   $('#lx-title').textContent = create ? 'Creează un cont' : 'Bine ai revenit';
-  $('#lx-sub').textContent = create ? 'Contul păstrează reputația, istoricul testelor și telefonul legat.' : 'Introdu datele contului pentru verificare.';
+  $('#lx-sub').textContent = create ? 'Contul păstrează reputația, istoricul testelor și telefonul legat.' : 'Introdu datele contului pentru atestare.';
   $('#lx-pw2-wrap').hidden = !create;
   $('#lx-forgot-row').hidden = create;
   $('#lx-pw').autocomplete = create ? 'new-password' : 'current-password';
-  $('#lx-submit').firstChild.textContent = create ? 'Creează contul' : 'Verificare client';
+  $('#lx-submit').firstChild.textContent = create ? 'Creează contul' : 'Atestare client';
   lxMsg('');
 }
 function lxMsg(text, kind = 'bad') {
@@ -244,6 +244,11 @@ function lxMountPortrait() {
 }
 function initLoginScreen() {
   lxSetMode('login');
+  // portal de verificare: dacă a venit dintr-o aplicație parteneră (bank.html), arătăm cine cere atestarea și pentru ce
+  let gate = null;
+  try { gate = JSON.parse(sessionStorage.getItem('cc-bank-gate') || 'null'); } catch { gate = null; }
+  $('#lx-request').hidden = !gate;
+  if (gate) $('#lx-request-op').textContent = gate.label || 'operațiune critică';
   $('#lx-pw').value = '';
   $('#lx-pw2').value = '';
   document.body.classList.remove('lx-leaving');
@@ -1867,7 +1872,7 @@ function featIcon(tone) {
   span.innerHTML = `<svg class="v-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" pathLength="1"/></svg>`;
   return span.firstChild;
 }
-// Comparația „Bot vs. Deepfake vs. Tu” și „Humanity Pass 2080”, din datele reale ale raportului.
+// „Humanity Pass 2080”: pragul contului față de scorul sesiunii, din datele reale ale raportului.
 async function renderHumanityPass(rpt) {
   const box = $('#humanity-pass');
   if (!box || !rpt) return;
@@ -1893,11 +1898,8 @@ async function renderHumanityPass(rpt) {
   // Cele mai importante 2 semnale ale sesiunii, cu valorile lor reale.
   const feats = (rpt.layers || []).flatMap((l) => l.features || []);
   const youTxt = feats.slice(0, 2).map((f) => String(f.value)).join(' · ') || `${Math.round(rpt.score * 100)}/100`;
-  const rows = rpt.testId === 'rhythm'
-    ? [['Bot perfect', 4, 'zero erori umane'], ['Atingeri injectate', 14, 'fără șoc fizic']]
-    : rpt.testId === 'iris' || rpt.chartPupil
-      ? [['Poză / ecran', 4, 'pupilă fixă'], ['Deepfake video', 18, 'fără latență fiziologică']]
-      : [['Bot / script', 4, '0% condens'], ['Deepfake video', 18, 'R² invalid']];
+  // Doar valori reale ale sesiunii: pragul cerut contului și scorul obținut (fără bare de comparație inventate).
+  const thr = Math.round((rpt.threshold || 0.65) * 100);
   const vs = $('#vs-ai');
   vs.replaceChildren();
   const mk = (label, pct, txt, cls) => {
@@ -1906,7 +1908,7 @@ async function renderHumanityPass(rpt) {
     requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.width = pct + '%'; }));
     return row;
   };
-  rows.forEach(([l, p, t]) => vs.append(mk(l, p, t)));
+  vs.append(mk('Prag de convingere', thr, `${thr}/100 pentru acest cont`, 'thr'));
   vs.append(mk('Sesiunea ta', Math.max(3, Math.round(rpt.score * 100)), youTxt, 'you ' + tone));
   box.hidden = false;
   const hash = window.UI2080 ? await UI2080.shortHash(`${rpt.id}|${rpt.user}|${rpt.at}|${rpt.score}`) : rpt.id;
@@ -2451,7 +2453,7 @@ function renderBody(focusZone) {
       introNext = false;
       body3d = Body3D.mount(host, data, {
         onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(), intro: wasIntro,
-        primary: { label: '▶ Începe verificarea', onClick: () => startTest() },
+        primary: { label: '▶ Începe atestarea', onClick: () => startTest() },
         onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
       });
     }
@@ -2915,7 +2917,7 @@ else showLogin();
     h('a', { href: 'bank.html', class: 'bank-cancel' }, 'Înapoi la bancă'));
   bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(GATE_KEY));
   Object.assign(bar.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap',
-    background: '#0018a8', color: '#fff', padding: '10px 16px', borderRadius: '8px', margin: '0 0 14px', fontSize: '14px' });
+    background: '#0e7c86', color: '#fff', padding: '10px 16px', borderRadius: '8px', margin: '0 0 14px', fontSize: '14px' });
   Object.assign(bar.lastChild.style, { color: '#fff', textDecoration: 'underline' });
   const wrap = document.querySelector('.wrap');
   wrap.insertBefore(bar, wrap.children[1] || null);
@@ -2931,7 +2933,7 @@ else showLogin();
     if (!btn) {
       btn = h('button', { id: 'bank-return', type: 'button' });
       Object.assign(btn.style, { display: 'block', width: '100%', margin: '14px 0', padding: '14px', border: '0', borderRadius: '8px',
-        background: '#0018a8', color: '#fff', fontWeight: '600', fontSize: '15px', cursor: 'pointer' });
+        background: '#0e7c86', color: '#fff', fontWeight: '600', fontSize: '15px', cursor: 'pointer' });
       const v = document.getElementById('verdict');
       v.parentNode.insertBefore(btn, v.nextSibling);
     }
