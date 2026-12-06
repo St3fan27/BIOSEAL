@@ -2291,6 +2291,7 @@ function renderChrome() {
   const nReq = pv ? pv.required : 1;
   $('#start').textContent = `Începe atestarea (${nReq} ${nReq === 1 ? 'test' : 'teste'})`;
   $('#bank-back').hidden = !bankGate();
+  $('#start').hidden = !bankGate();
   // Legarea telefonului e obligatorie pentru toți (și pentru admini): fără ea nu ajungi la profilul 3D.
   $('#skip-wrap').hidden = true;
   $('#check-skip-wrap').hidden = true;
@@ -2444,7 +2445,8 @@ function renderDocks() {
     ln.addEventListener('click', openPair);
     dev.append(ln);
   }
-  right.replaceChildren(next, histBox, dev);
+  // Venit din DB Vault: fără chenarul „Următoarea verificare” (atestarea pornește din butonul de jos).
+  right.replaceChildren(...(bankGate() ? [] : [next]), histBox, dev);
 }
 
 // ---------- Manechinul 3D (body3d.js): profilul arătat pe corp ----------
@@ -2466,7 +2468,8 @@ function renderBody(focusZone) {
       introNext = false;
       body3d = Body3D.mount(host, data, {
         onStartTest: startZoneTest, onRandomTest: startRandomTest, docks: true, sex: accountSex(), intro: wasIntro,
-        primary: { label: '▶ Începe atestarea', onClick: () => startTest() },
+        // „Începe atestarea” și „Înapoi la bancă” apar doar când ai fost trimis aici de DB Vault.
+        primary: bankGate() ? { label: '▶ Începe atestarea', onClick: () => startTest() } : null,
         secondary: bankGate() ? { label: 'Înapoi la bancă', onClick: backToBank } : null,
         onSexChange: (sx) => { profile.sex = sx; saveProfile(); },
       });
