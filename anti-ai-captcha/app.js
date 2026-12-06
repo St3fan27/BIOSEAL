@@ -2929,7 +2929,7 @@ else showLogin();
 
   const bar = h('div', { class: 'bank-bar' },
     h('span', {}, `DB Vault așteaptă atestarea bio-fizică pentru: ${gate.label || 'operațiunea cerută'}.`),
-    h('a', { href: 'bd', class: 'bank-cancel' }, 'Înapoi la bancă'));
+    h('a', { href: 'db', class: 'bank-cancel' }, 'Înapoi la bancă'));
   bar.querySelector('.bank-cancel').addEventListener('click', () => sessionStorage.removeItem(GATE_KEY));
   Object.assign(bar.style, { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap',
     background: '#0e7c86', color: '#fff', padding: '10px 16px', borderRadius: '8px', margin: '0 0 14px', fontSize: '14px' });
@@ -2957,7 +2957,7 @@ else showLogin();
       sessionStorage.setItem(RES_KEY, JSON.stringify({ tone: rpt.tone, score, id: rpt.id, at: rpt.at, scenario: gate.scenario || null,
         required: rpt.plan ? rpt.plan.required : 1, passed: rpt.plan ? rpt.plan.passed : null }));
       sessionStorage.removeItem(GATE_KEY);
-      location.href = 'bd';
+      location.href = 'db';
     };
   };
 })();

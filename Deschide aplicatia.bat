@@ -1,6 +1,6 @@
 @echo off
 rem Dublu-click: porneste serverul local si deschide aplicatia in browser,
-rem incepand cu ecranul de conectare BIOSEAL (demo-ul bancar DB Vault e la /bd).
+rem incepand cu ecranul de conectare BIOSEAL (demo-ul bancar DB Vault e la /db).
 rem Lasa fereastra deschisa cat folosesti aplicatia; inchiderea ei opreste serverul.
 chcp 65001 >nul
 title BIOSEAL - Atestare bio-fizica

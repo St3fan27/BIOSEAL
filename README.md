@@ -183,9 +183,9 @@ Analiza se poate repeta: `summarizeBreath` / `summarizePupil` (`shared.js`) și 
 
 ---
 
-## Demo de integrare DB Vault (`/bd`)
+## Demo de integrare DB Vault (`/db`)
 
-`/` deschide ecranul de conectare BIOSEAL. Demo-ul DB Vault e la **`/bd`** (pe Vercel printr-un rewrite din `anti-ai-captcha/vercel.json`, local prin `start.mjs`): https://db-captcha.vercel.app/bd
+`/` deschide ecranul de conectare BIOSEAL. Demo-ul DB Vault e la **`/db`** (pe Vercel printr-un rewrite din `anti-ai-captcha/vercel.json`, local prin `start.mjs`): https://db-captcha.vercel.app/db
 Pagina arată cum o bancă (DB Vault, fictivă) integrează atestarea bio-fizică în trei operațiuni critice: **deschidere de cont (KYC anti-deepfake)**, **transfer către un beneficiar nou** și **aprobarea unui ordin pregătit de un agent AI** (supraveghere umană, EU AI Act art. 14).
 Butonul operațiunii deschide un dialog care trimite la `index.html?from=bank`; după verdict, certificatul are butonul „Trimite certificatul la DB Vault”, iar operațiunea apare aprobată (om viu) sau respinsă (sintetic / incert), cu câmpurile reale ale certificatului. Doar un verdict obținut după plecarea din bancă contează, nu un certificat vechi.
 Contractul cu `app.js` e descris în comentariul de la începutul fișierului.
@@ -238,7 +238,7 @@ node start.mjs --port 9443
 start.bat / start.mjs      # server HTTPS local + certificat + /api/dataset local
 tools/descarca-teste.mjs   # descarcă testele salvate pe Vercel în date-calibrare/vercel/
 anti-ai-captcha/           # aplicația (doar acest folder ajunge pe Vercel)
-├── bank.html              # demo-ul DB Vault (servit la /bd), demo de integrare a atestării în 3 operațiuni
+├── bank.html              # demo-ul DB Vault (servit la /db), demo de integrare a atestării în 3 operațiuni
 ├── policy.js              # politica de atestare: câte teste și ce prag, după cerere și încrederea în cont
 ├── index.html / app.js    # laptop: cont, legare, testul, confirmare, reputație, raport
 ├── phone.html / phone.js  # telefon: legare, test cerut de laptop, mod solo, cod semnat
