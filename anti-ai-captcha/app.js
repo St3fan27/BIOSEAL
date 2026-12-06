@@ -1553,6 +1553,7 @@ async function launchDesktopBreath() {
   stopDesktopBreath();
   $('#b-ready').hidden = true;
   $('#b-err').hidden = true;
+  $('#b-err-ds').hidden = true;
   $('#b-live').hidden = false;
   const banner = $('#b-banner');
   const hint = $('#b-hint');
@@ -1613,6 +1614,18 @@ async function launchDesktopBreath() {
   }
   const sum = await scoreOrError(CC.summarizeBreath(out.breath));
   if (!sum) return;
+  if (sum.conditions) {
+    // Lentila acoperită fără abur: cerem reluarea cu sfaturi, fără verdict și fără efect asupra reputației.
+    state.lastRaw = { test: 'breath', source: 'Camera laptopului (live)', diag: sum.diag, breath: out.breath };
+    $('#b-live').hidden = true;
+    $('#b-err').hidden = false;
+    $('#b-err-msg').textContent = sum.message;
+    const dsId = recordDataset({ testId: 'breath', testName: (state.activeTest || {}).name, source: 'Camera laptopului (live)', result: 'reluare',
+      score: null, features: sum.features, diag: sum.diag, env: out.breath.env || ambient, raw: out.breath, message: sum.message });
+    $('#b-err-ds').hidden = false;
+    CC.renderDatasetPanel($('#b-err-ds'), dsId, { prefix: `set-date-${currentUser || 'laptop'}` });
+    return;
+  }
   const testMeta = state.activeTest || CC.pickNextTest(profile.testCursor || 0);
   onAttemptDone({
     round: state.attempts.length + 1,

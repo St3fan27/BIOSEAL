@@ -77,6 +77,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
   - **sincronizarea audio → optic**: turbulența din microfon trebuie să preceadă scăderea clarității.
 - **Temperatura și umiditatea:** vremea de afară (Open-Meteo, locație rotunjită la ~10 km, cu permisiune) și alegerea „În interior / Afară” dau τ așteptat (formula Magnus). Laptopul trimite condițiile telefonului prin QR. Fără locație: 21 °C, 45%.
 - **Cazuri reale tratate:** cadrele goale ale camerei sunt eliminate (mediană pe 5 cadre); telefonul apropiat de gură înainte de semnal nu mai e penalizat dacă lentila se limpezește apoi lent și continuu.
+- **Telefon lipit de gură:** cât timp lentila e acoperită (imagine întunecată), expirația nu se consideră încheiată. Dacă după îndepărtare imaginea e clară în cel mult 1 s, nu s-a depus abur: testul cere **reluare cu sfaturi** (3–5 cm de gură, fără să atingi lentila), nu dă verdict. Un deget pe lentilă primește tot reluare, deci nu trece.
 
 ### 2. Ochi viu (`iris` → ochi)
 
@@ -86,6 +87,7 @@ Registrul testelor e `CC.TESTS` în `shared.js`. Un test nou se adaugă acolo cu
   - Reacția așteptată scalează cu ln((A + S) / A), deci pragurile coboară în încăperile luminoase.
   - Sub 12% lumină de la ecran, reflexul e sub zgomotul camerei: testul cere **reluare cu sfaturi**, nu dă verdict de robot.
 - **Detalii reale:** momentul flash-ului se ia din cadrele camerei (telefoanele întârzie 120–230 ms); reflexia ecranului pe cornee e o dovadă în plus de ochi viu; peste 28% cadre cu pupila „sărită” → reluare (imagine instabilă).
+- **Pupilă prea mică în imagine** (sub 1,2% din zona centrală, `ROOM.smallPupil`): ochiul e prea departe sau încăperea luminoasă a strâns deja pupila, iar un pixel de margine schimbă suprafața cu zeci de procente. Dacă rezultatul n-ar trece sau reacția e neplauzibil de mare pentru lumina dată, testul cere **reluare cu sfaturi** (ochiul la ~8 cm, lumină mai slabă).
 - **Profilul ochiului:** culoarea irisului, nuanța și contrastul pupilă–iris se compară cu istoricul contului. O culoare foarte diferită cere confirmare. Culoarea din ultimul test apare și pe ochii manechinului.
 - **Confidențialitate:** nu salvăm imaginea ochiului și nu facem recunoaștere de identitate, doar seria temporală a mărimii pupilei și culoarea medie a irisului.
 
@@ -183,6 +185,16 @@ După primele teste, fiecare rezultat e comparat cu obiceiul contului, separat p
 | Aburire (a doua rundă, 43 de teste) | 34 din 41 oameni trec | 38 din 41; degetul și simulările rămân respinse |
 | Ritm (14 teste) | 6 din 12 oameni rămâneau la 58 | 12 din 12 trec (67–100); boții au aceleași verdicte |
 | Ochi viu (25 de teste, toate în încăperi luminoase) | 6 oameni primeau „robot” | 5 trec, 3 cer confirmare, 15 cer reluare cu motivul corect, inclusiv proba cu poza |
+
+**Calibrarea din 6 decembrie** (10 teste noi, toate cu oameni, pe un telefon Android; rămân pe server):
+
+| Test | Înainte | După |
+|---|---|---|
+| Aburire (5 teste) | 3 trec; 2 cu telefonul lipit de gură primeau „sintetic” (33) și „incert” (48) | 3 trec (unul urcă de la 68 la 91, expirația se măsoară corect); cei 2 primesc reluare cu sfaturi |
+| Ochi viu (3 teste, pupila de 0,7–0,8% din imagine) | „sintetic” (25), „incert” (56) și „om” (67) pe baza unui salt al petei, nu a reflexului | toate 3 cer reluare cu sfaturi (ochiul mai aproape, lumină mai slabă) |
+| Ritm (2 teste) | ambele trec (72, 67) | neschimbat |
+
+Pe generatorii sintetici din `shared.js` (200 de cazuri de fiecare, aceeași sămânță aleatoare): niciun om sintetic nu pierde trecerea, iar nicio poză sau deget nu trece (o parte primesc acum reluare în loc de „sintetic”).
 
 Analiza se poate repeta în Node pe câmpul `brut` al fiecărui test descărcat: `require('./anti-ai-captcha/api/_lib/scoring.js').score('breath' | 'pupil' | 'rhythm', brut)`.
 

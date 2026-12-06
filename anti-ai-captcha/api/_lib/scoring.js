@@ -74,7 +74,9 @@ const CC = (function () {
   }
   const smoothSeries = (arr) => movingAvg(despike(arr), 3);
 
-  function detectExhale(breath, sSm, S0) {
+  // bSm/B0 (opțional): cât timp lentila e acoperită (gura lipită de telefon, imagine întunecată), expirația continuă;
+  // zgomotul clarității din acea fază nu înseamnă că suflul s-a oprit.
+  function detectExhale(breath, sSm, S0, bSm, B0) {
     const frames = breath.frames || [];
     const promptAt = breath.promptAt ?? 2500;
     const au = breath.audio || [];
@@ -100,6 +102,7 @@ const CC = (function () {
       if (t < promptAt) continue;
       if (start == null) { if (sSm[i] < 0.92 * S0) start = t; else continue; }
       if (sSm[i] < sMinSoFar) { sMinSoFar = sSm[i]; riseFrom = null; continue; }
+      if (bSm && B0 && bSm[i] < BREATH.fingerBright * B0) { riseFrom = null; continue; }
       if (sSm[i] > sMinSoFar * (1 + BREATH.opticRise)) {
         if (riseFrom == null) riseFrom = t;
         if (t - riseFrom >= 300) { optEx = { startT: start, endT: riseFrom, durMs: riseFrom - start, source: 'cameră' }; break; }
@@ -334,7 +337,7 @@ const CC = (function () {
 
     // 3. Durata expirației (măsurată automat, cu minim)
     const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
-    const ex = detectExhale(breath, sSm, S0);
+    const ex = detectExhale(breath, sSm, S0, bSm, B0);
     if (!ex || rS > fogLimit) {
       f.push(feature('Durata expirației', 'nedetectată', 0.2, 'Nu s-a detectat o expirație continuă pe cameră.', 0.05));
     } else {
@@ -498,7 +501,7 @@ const CC = (function () {
     const audioFt = features.find((x) => x.name.includes('audio'));
     const brightFt = features.find((x) => x.name.includes('luminozității'));
     const evapFt = features.find((x) => x.name.includes('revenire'));
-    const ex = detectExhale(breath, sSm, S0);
+    const ex = detectExhale(breath, sSm, S0, bSm, B0);
     const minEx = BREATH.scoreExhaleFrac * (breath.minExhaleMs ?? BREATH.minExhaleMs); // la scor: jumătate din minimul cerut live (măsurarea offline subestimează)
     const fit = minIdx >= 0 && drop >= (1 - fogLim) * S0 ? fitRecovery(frames, sSm, Math.max(frames[minIdx].t, ex ? ex.endT : 0), S0) : null;
     const tel = {
@@ -520,6 +523,24 @@ const CC = (function () {
       expiratieMs: ex ? Math.round(ex.durMs) : 0, expiratieSursa: ex ? ex.source : 'nedetectată', minimExpiratieMs: minEx,
       tauS: fit ? +fit.tau.toFixed(2) : null, r2: fit ? +fit.r2.toFixed(2) : null, laptop: !!breath.laptop,
     };
+    // Lentila acoperită (buze sau deget: imagine întunecată), iar după îndepărtare imaginea e clară în cel mult 1 s:
+    // nu s-a depus abur, deci nu avem ce măsura. Date reale (6 dec.): oameni care au lipit telefonul de gură primeau
+    // „sintetic”. Cerem reluarea cu sfaturi, fără verdict; scorul rămâne mic (simulările îl folosesc ca atare).
+    if (brightFt && brightFt.score <= 0.15) {
+      let lastCovered = -1;
+      for (let i = 0; i < frames.length; i++) if (frames[i].t >= promptAt && bSm[i] < BREATH.fingerBright * B0) lastCovered = i;
+      if (lastCovered >= 0) {
+        const tCheck = frames[lastCovered].t + 1000;
+        const after = frames.findIndex((fr) => fr.t >= tCheck);
+        if (after >= 0 && sSm[after] >= 0.85 * S0) {
+          diag.lentilaAcoperita = true;
+          return {
+            features, score: capped, tel, S0, B0, diag, conditions: true,
+            message: 'Lentila a fost acoperită (telefon lipit de gură sau un deget), iar imaginea s-a limpezit imediat ce ai îndepărtat telefonul: nu s-a depus abur pe care să-l putem măsura. Ține telefonul la 3–5 cm de gură, fără să atingi lentila, și expiră aer cald cu gura deschisă („haaa”, ca pe ochelari) 2–3 secunde, apoi ține-l nemișcat cât se limpezește.',
+          };
+        }
+      }
+    }
     return { features, score: capped, tel, S0, B0, diag };
   }
 
@@ -653,6 +674,7 @@ const CC = (function () {
     levels: [[0.45, 'întunecată'], [0.25, 'normală'], [0.12, 'luminoasă'], [0, 'foarte luminoasă']],
     fullLnR: 0.7,      // ln(raport) de la care așteptăm reacția completă (ecranul cel puțin dublează lumina)
     maxOutliers: 0.28, // peste 28% cadre cu pupila „sărită” (gene, ochelari, reflexii) → imagine instabilă
+    smallPupil: 0.012, // pupila sub 1,2% din zona centrală: rezoluție prea mică, se acceptă doar o reacție clară
   };
   const roomName = (share) => ROOM.levels.find(([v]) => share >= v)[1];
 
@@ -799,6 +821,16 @@ const CC = (function () {
     let wsum = 0, ssum = 0;
     for (const ft of f) if (ft.w > 0) { wsum += ft.w; ssum += ft.score * ft.w; }
     const score = wsum ? ssum / wsum : 0;
+    // Pupilă mică în imagine (sub ~1,2% din zona centrală, adică o rază de ~8 px): ochi prea departe de cameră sau
+    // pupilă deja strânsă de o încăpere luminoasă. Un pixel de margine schimbă atunci suprafața cu zeci de procente,
+    // deci zgomotul acoperă reflexul. Date reale (5–6 dec., telefon, încăperi luminoase): trei oameni cu pupila de
+    // 0,7–0,8% au primit „sintetic”, „incert” și un „om” bazat pe un salt al petei, nu pe reflex.
+    // Dacă rezultatul n-ar trece sau reacția e neplauzibil de mare pentru lumina dată, cerem reluarea, fără verdict.
+    const plausibleMax = Math.max(40, 150 * expected);   // o schimbare mică de lumină nu poate dubla pupila
+    if (p0 < ROOM.smallPupil && (score < 0.65 || resp > plausibleMax)) {
+      diag.pupilaMica = true;
+      return { ...base, message: 'Pupila a apărut prea mică în imagine ca să-i putem măsura reflexul (ochiul e prea departe de cameră sau încăperea e foarte luminoasă). Apropie ochiul la ~8 cm de camera frontală, ține-l în mijlocul imaginii, micșorează lumina din încăpere și pune ecranul la luminozitate maximă, apoi reîncearcă.' };
+    }
     const tel = {
       constrictPct: glint ? 0 : Math.max(0, Math.round(conPct)),
       latencyMs,

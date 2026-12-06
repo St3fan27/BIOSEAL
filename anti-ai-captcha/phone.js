@@ -185,6 +185,7 @@
     $('#p-breath-title').textContent = 'Testul aburirii camerei';
     $('#p-breath-live').hidden = false;
     $('#p-breath-err').hidden = true;
+    $('#p-err-ds').hidden = true;
 
     const banner = $('#p-breath-banner');
     const hint = $('#p-breath-hint');
@@ -421,6 +422,16 @@
   async function onBreathComplete(breath) {
     let sum;
     try { sum = await CC.summarizeBreath(breath); } catch (e) { return fail('Scorul nu a putut fi calculat', e.message); }
+    if (sum.conditions) {
+      // Lentila acoperită fără abur (telefon lipit de gură): cerem reluarea cu sfaturi, fără verdict.
+      $('#p-breath-live').hidden = true;
+      $('#p-breath-err').hidden = false;
+      $('#p-breath-err-msg').textContent = sum.message;
+      const dsId = recordPhone({ test: 'breath', title: 'Testul aburirii', result: 'reluare', sum, raw: breath, message: sum.message });
+      $('#p-err-ds').hidden = false;
+      CC.renderDatasetPanel($('#p-err-ds'), dsId, { prefix: `set-date-telefon-${user || 'solo'}` });
+      return;
+    }
     finishTest(sum, {
       hasCam: !!(breath && breath.frames && breath.frames.length >= 25),
       hasMic: !!(breath && breath.audio && breath.audio.length >= 10),
